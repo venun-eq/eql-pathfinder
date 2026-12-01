@@ -56,4 +56,61 @@ public class DddTests
         Assert.True(RouteAnalysis.IsDdd("Denon`s Desperate Dirge X"));
         Assert.False(RouteAnalysis.IsDdd("Denon's Disruptive Discord"));
     }
+
+    [Fact]
+    public void ACrawlThatIsPreNerfDddAndDuringABonusEventIsLeftOutOnce()
+    {
+        var v = Crawl(BeforeNerf, ddd: 9_000, other: 1_000);
+        var state = new PathfinderEngine("Venun", new TrackerOptions(), new NullSink()).State;
+        state.BonusXp.Add(new BonusXpSpan { Start = v.Start.AddMinutes(-5), End = v.Start.AddMinutes(20) });
+        var (segments, ddd, _, bonus) = PlayFacts.From([v], state).Segments([], [], [], new TrackerOptions());
+        Assert.Empty(segments);
+        Assert.Equal(1, ddd);
+        Assert.Equal(0, bonus);
+    }
+
+    private static Pages.AskAnswer Ask(Visit v, AskQuery q)
+    {
+        var state = new PathfinderEngine("Venun", new TrackerOptions(), new NullSink()).State;
+        var outs = new List<(string, LevelingSegment)>();
+        var (segments, ddd, open, bonus) = PlayFacts.From([v], state).Segments([], [], [], new TrackerOptions(), outs);
+        return Pages.AskPage.Build(q, new Pages.AskInputs(segments, ddd, open, new TrackerOptions(), 47, null, 0, null, AfterNerf.AddDays(30), bonus, LeftOutSegments: outs));
+    }
+
+    [Fact]
+    public void LeftOutCountsOnlyTheVisitsInTheQuestionsLevels()
+    {
+        var v = Crawl(BeforeNerf, ddd: 9_000, other: 1_000);   // levels from 47
+        var inside = Ask(v, new AskQuery("level", 45, 50, null, null, "all", null));
+        Assert.Equal(1, inside.DddLeftOut);
+        Assert.Equal(1, inside.LeftOut);
+        var outside = Ask(v, new AskQuery("level", 10, 20, null, null, "all", null));
+        Assert.Equal(0, outside.DddLeftOut);
+        Assert.Equal(0, outside.LeftOut);
+    }
+
+    [Fact]
+    public void LeftOutCountsOnlyTheVisitsTheWhereFilterKeeps()
+    {
+        var v = Crawl(BeforeNerf, ddd: 9_000, other: 1_000);   // an instance visit
+        Assert.Equal(1, Ask(v, new AskQuery("level", 45, 50, null, null, "all", null, "instances")).LeftOut);
+        Assert.Equal(0, Ask(v, new AskQuery("level", 45, 50, null, null, "all", null, "open")).LeftOut);
+    }
+
+    [Fact]
+    public void LeftOutOnTheFarmAnswerCountsOnlyTheVisitsAtItsLevelAndSincePatchWhenAsked()
+    {
+        var v = Crawl(BeforeNerf, ddd: 9_000, other: 1_000);   // levels from 47, before the patch
+        Assert.Equal(0, Ask(v, new AskQuery("farm", null, null, null, 47, "patch", null)).LeftOut);   // "since the patch" reads nothing older
+        Assert.Equal(1, Ask(v, new AskQuery("farm", null, null, null, 47, "all", null)).LeftOut);
+        Assert.Equal(0, Ask(v, new AskQuery("farm", null, null, null, 20, "all", null)).LeftOut);
+    }
+
+    private sealed class NullSink : ITrackerSink
+    {
+        public void OnVisitClosed(Visit v) { }
+        public void OnVisitUpdated(Visit v) { }
+        public void OnKill(KillRecord k) { }
+        public void OnHighTier(HighTierDrop d) { }
+    }
 }

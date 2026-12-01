@@ -41,6 +41,7 @@ public sealed class HomeGoalPages : IAsyncLifetime
             ["end"] = end,
             ["levelFrom"] = 1,
             ["levelNow"] = levelNow,
+            ["level"] = levelNow,
             ["done"] = done,
             ["activeHours"] = hours,
             ["wallHours"] = hours + 2,
@@ -145,6 +146,7 @@ public sealed class HomeGoalPages : IAsyncLifetime
             legs.Count > 0 ? route!["t5"]!.GetValue<double>() : null, legs);
         reinc["journeys"] = JsonSerializer.SerializeToNode(journeys, PageJson.Options);
         reinc["journeyRaces"] = JsonSerializer.SerializeToNode(races, PageJson.Options);
+        m.WithRelevelVisits();
         return m;
     }
 
@@ -156,6 +158,8 @@ public sealed class HomeGoalPages : IAsyncLifetime
     /// <summary>Leveling at 30 with the latest crawl finished (played at 22, with a place verdict), and then the same with a crawl going now.</summary>
     internal PageRun FinishedPlace { get; private set; } = null!;
     internal PageRun LivePlace { get; private set; } = null!;
+    /// <summary>Leveling at 30, 40 seconds behind your best.</summary>
+    internal PageRun Behind { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -170,6 +174,11 @@ public sealed class HomeGoalPages : IAsyncLifetime
         Put(noRelevel, "reinc.homeKind", null);
         var lv = await Leveling("motes", "D4");
         var lvNone = await Leveling("fast", "D2");
+        // docs/specs/even-and-durations.md: 40 s behind your best is "1 min behind" (not even), and the race card's legend says the same.
+        var lvBehind = WithRaces(await Leveling("motes", "D4"));
+        var behindNow = lvBehind["reinc"]!["journeyRaces"]!["now"]!["now"]!.AsObject();
+        behindNow["ahead"] = -40.0 / 3600; behindNow["way"] = "behind"; behindNow["gap"] = -40.0 / 3600; behindNow["gapWay"] = "behind";
+        behindNow["curveBestAt"] ??= 3.0;
         var many = await AtTheCap("motes", "D2");
         var finishedPlace = await Leveling("motes", "D4");
         foreach (var row in finishedPlace["history"]!.AsArray().OfType<JsonObject>()) { row["start"] = "2026-11-18T13:00:00"; row["difficulty"] = 4; row["kind"] = "leveling"; row["levelStart"] = 22; row["placeVerdict"] = null; row["betterPlace"] = null; }
@@ -199,9 +208,10 @@ public sealed class HomeGoalPages : IAsyncLifetime
             h => h.Run("home", PageStep.Send(WithRaces(lvNone)), PageStep.Read("nothing to race")),
             h => h.Run("home", PageStep.Send(WithRaces(many)), PageStep.Click(between), PageStep.Read("many")),
             h => h.Run("home", PageStep.Send(WithRaces(finishedPlace)), PageStep.Read("finished place")),
-            h => h.Run("home", PageStep.Send(WithRaces(livePlace)), PageStep.Read("live place")));
+            h => h.Run("home", PageStep.Send(WithRaces(livePlace)), PageStep.Read("live place")),
+            h => h.Run("home", PageStep.Send(lvBehind), PageStep.Read("behind")));
         (Motes, Farming, Level, LevelFast, Many) = (opened.Runs[0], opened.Runs[1], opened.Runs[2], opened.Runs[3], opened.Runs[4]);
-        (FinishedPlace, LivePlace) = (opened.Runs[5], opened.Runs[6]);
+        (FinishedPlace, LivePlace, Behind) = (opened.Runs[5], opened.Runs[6], opened.Runs[7]);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -323,6 +333,17 @@ public class HomeGoalPageTests(HomeGoalPages pages) : IClassFixture<HomeGoalPage
         var live = pages.LivePlace.At("live place").Text("homeHero");
         Assert.Contains("Befallen D1 is clearly faster at the same difficulty at 30: 1.6 levels/h against 1.0 here.", live);
         Assert.DoesNotContain("by your crawls before it", live);
+    }
+
+    /// <summary>40 s behind is not even: the hero and the race card's legend both say "1 min behind your best", in the warning colour (even-and-durations).</summary>
+    [Fact]
+    public void FortySecondsBehindReadsOneMinuteBehindInTheHeroAndTheLegend()
+    {
+        var run = pages.Behind.At("behind");
+        var hero = run.Text("homeHero");
+        Assert.Contains("1 min behind your best", hero);
+        Assert.DoesNotContain("Even with your best", hero);
+        Assert.Contains("1 min behind your", run.Text("homeMain"));
     }
 
     /// <summary>Leveling now: the pace line, the sentence, Splits and the race all name the difficulty and the D4 best.</summary>

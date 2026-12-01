@@ -64,7 +64,7 @@ function renderRoster() {
   $("#raceCount").innerHTML = `<b style="color: var(--text)">${racesDone}</b> of ${r.races.length} reincarnated`;
   $("#raceTiles").innerHTML = r.races.map(x => {
     const now = act && act.race === x.key, lv = x.level;
-    const status = now ? `leveling now · ${act.levelNow}` : x.rank > 0 ? `rank ${x.rank}${lv != null ? " · " + lv : ""}` : lv != null ? `at ${lv} · not yet` : "not played";
+    const status = now ? `leveling now · ${act.level}` : x.rank > 0 ? `rank ${x.rank}${lv != null ? " · " + lv : ""}` : lv != null ? `at ${lv} · not yet` : "not played";
     const color = now ? "var(--gold)" : x.rank > 0 ? "var(--muted)" : lv != null ? "var(--warn)" : "var(--faint)";
     return `<button class="tile${x.rank === 0 ? " dark" : ""}${now ? " now" : ""}${x.key === rosterSel ? " sel" : ""}" data-pick="${esc(x.key)}" aria-pressed="${x.key === rosterSel}" style="padding: 8px 10px">
       <div class="between" style="gap: 4px"><b class="ellip" style="font-size: 12.5px">${esc(x.name)}</b>${pips(x.rank)}</div>
@@ -86,7 +86,7 @@ function rosterDetail(r, act) {
   const race = c ? null : r.races.find(x => x.key === rosterSel);
   if (!c && !race) return "";
   const relevels = js => js.length
-    ? js.map(j => `${esc(j.trio)} ${esc(j.race ?? "")}: ${j.done ? fmt(j.activeHours) + " h" + (j === finishedJourneys()[0] ? ", your fastest" : "") : "leveling now, " + j.levelNow}`).join("<br>")
+    ? js.map(j => `${esc(j.trio)} ${esc(j.race ?? "")}: ${j.done ? fmt(j.activeHours) + " h" + (j === finishedJourneys()[0] ? ", your fastest" : "") : "leveling now, " + j.level}`).join("<br>")
     : "Not in a relevel since reincarnation began.";
   if (c) {
     const js = r.journeys.filter(j => j.trioKey.split("/").includes(c.key));
@@ -99,7 +99,7 @@ function rosterDetail(r, act) {
       <div><div class="lbl">In your relevels</div><div style="margin-top: 6px; line-height: 1.55; color: var(--soft)">${relevels(js)}</div></div>
       <div class="dim" style="font-size: 12px; line-height: 1.45; margin-top: auto">${c.rank === 0
         ? `Reincarnating it adds rank 1${lastNever ? " and completes Completionist" : ""}.`
-        : `Next reincarnation: rank ${c.rank + 1}${c.rank >= 3 ? ", past its passive's 3 ranks: it adds XP to level and no passive" : ""}. A trio and its race relevel at their highest rank, so that relevel needs at least ${xpWords(xpOf(c.rank + 1))}: every level takes that much more XP (mobs give the same; the bar is bigger).`}</div>`;
+        : `Next reincarnation: rank ${c.rank + 1}${c.rank >= 3 ? ", past its passive's 3 ranks: it adds XP to level and no passive" : ""}. A trio relevels at its most-reincarnated class's rank, so that relevel needs at least ${xpWords(xpOf(c.rank + 1))}: every level takes that much more XP (mobs give the same; the bar is bigger).`}</div>`;
   }
   const js = r.journeys.filter(j => j.race === race.key);
   return `

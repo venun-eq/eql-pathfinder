@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="EqlPathfinder.Engine.Tests" />
+    <InternalsVisibleTo Include="sharers" /><!-- tools/analysis/sharers.cs calls Ask.Chain -->
   </ItemGroup>
 
   <ItemGroup>

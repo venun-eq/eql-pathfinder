@@ -10,7 +10,7 @@ namespace EqlPathfinder.Engine.Pages;
 public sealed record AskAnswer(string Kind, string Q, string Where, string With, int Level, int LevelCap, int Visits, int DddLeftOut,
     int OpenLeftOut, double FarmRate, int Rank, string? Trio, int XpExtra, double HalfLifeDays, AskSources Sources, AskRoute Route,
     AskFarm Farm, AskDamage Damage, AskDifficulty Difficulty, AskPool? Community, bool CommunityOpenWorld, AskPlaces? Places = null,
-    string? CommunityGap = null, double? DriftPerMonth = null, int BonusLeftOut = 0, int NoRateLeftOut = 0);
+    string? CommunityGap = null, double? DriftPerMonth = null, int BonusLeftOut = 0, int NoRateLeftOut = 0, int LeftOut = 0);
 
 /// <summary>Every place you leveled, level by level (the "Every place" question; null for the others).</summary>
 /// <param name="Levels">Levels 1–49, each with every place open there that was played within a level of it.</param>
@@ -62,7 +62,11 @@ public sealed record AskRouteSummary(double Minutes, double T5, IReadOnlyList<st
 
 public sealed record AskSide(double Minutes, double T5, IReadOnlyList<string> Places, int Covered);
 
-public sealed record AskAlternative(string Place, double Minutes, bool Whole, int From, int To);
+public sealed record AskAlternative(string Place, double Minutes, bool Whole, int From, int To, string? Way)
+{
+    /// <summary>An alternative's word against the chosen route (positive minutes ahead is quicker): "even" when they round to the same minute.</summary>
+    public static string WayAgainst(double minutes, double routeMinutes) => Rates.Way(routeMinutes - minutes)!;
+}
 
 public sealed record AskPoolRoute(double Minutes, double T5, int Covered, IReadOnlyList<string> Places, IReadOnlyList<AskPoolLeg> Legs);
 
@@ -105,16 +109,16 @@ public sealed record AskPool(int Players, int Crawls, DateTime Generated, int Pl
 // FarmRate stays trailing-optional: the tests build AskInputs positionally; the one app caller (TrackerService) always passes it.
 public sealed record AskInputs(IReadOnlyList<LevelingSegment> Segments, int LeftOut, int OpenLeftOut, TrackerOptions Options, int Level,
     string? Trio, int Rank, CommunityData? Community, DateTime Now, int BonusLeftOut = 0, int NoRateLeftOut = 0, double FarmRate = TrackerOptions.DefaultFarmRate,
-    Func<int, int>? RankAtLevel = null);
+    Func<int, int>? RankAtLevel = null, IReadOnlyList<(string Reason, LevelingSegment Segment)>? LeftOutSegments = null);
 
 public static class AskPage
 {
     private sealed record BuildContext(
         string Q, string Where, string With, int From, int To, bool Motes, int At, bool Patch,
         List<LevelingSegment> Picked, AskData Data, Xp Xp, CommunityView? Pool,
-        List<LevelingSegment> Counted, List<LevelingSegment> InRange, int FarmUnrated, int LevelUnrated)
+        List<LevelingSegment> Counted, List<LevelingSegment> InRange, int FarmUnrated, int LevelUnrated, int Cap)
     {
-        public string Around => At < Expansions.All[0].LevelCap ? AskData.WindowOf(At) : AskData.BandOf(At);
+        public string Around => At < Cap ? AskData.WindowOf(At, Cap) : AskData.BandOf(At, Cap);
     }
 
     /// <summary>
@@ -133,9 +137,21 @@ public static class AskPage
         string? communityGap = input.Community != null && ctx.Pool == null
             ? (ctx.Where == "open" ? "the open world" : "solo and grouped play apart") : null;
 
+        int noRate = ctx.Q == "farm" ? ctx.FarmUnrated : ctx.Q == "dmg" ? 0 : ctx.LevelUnrated;   // Damage has no "no rate" reason
+        // The other three reasons count over the question's own scope too (its levels and Where/Who with), when the visits are given.
+        int ddd = input.LeftOut, open = input.OpenLeftOut, bonus = input.BonusLeftOut;
+        if (input.LeftOutSegments is { } outs)
+        {
+            var inScope = outs.Where(x => InScope(ctx, x.Segment, o.CapOn(input.Now))).ToList();
+            ddd = inScope.Count(x => x.Reason == "ddd");
+            open = inScope.Count(x => x.Reason == "open");
+            bonus = inScope.Count(x => x.Reason == "bonus");
+        }
+        // The count and its percent are one answer: the rank at the bar the answer is for (below the first cap, the trio's whole count).
+        int penaltyRank = input.RankAtLevel?.Invoke(Math.Min(ctx.At, o.BaseCap - 1)) ?? input.Rank;
         return new AskAnswer("ask", ctx.Q, ctx.Where, ctx.With, input.Level, o.CapOn(input.Now), ctx.Data.Visits,
-            input.LeftOut, input.OpenLeftOut, Math.Round(input.FarmRate),
-            input.Rank, input.Trio, (int)Math.Round((ctx.Xp.At(Math.Min(ctx.At, o.BaseCap - 1)) - 1) * 100), AskData.HalfLifeDays,
+            ddd, open, Math.Round(input.FarmRate),
+            penaltyRank, input.Trio, (int)Math.Round((Planner.XpMultiplier(penaltyRank) - 1) * 100), AskData.HalfLifeDays,
             BuildSources(ctx),
             BuildRoute(ctx, input),
             BuildFarm(ctx),
@@ -145,7 +161,19 @@ public static class AskPage
             openWithoutPool,
             ctx.Q == "places" ? Places(ctx.Data, ctx.Picked, ctx.Patch, o.CapOn(input.Now), ctx.Xp, input.FarmRate, input.Trio) : null,
             communityGap,
-            ctx.Data.Drift?.PerMonthPercent, input.BonusLeftOut, ctx.Q == "farm" ? ctx.FarmUnrated : ctx.LevelUnrated);
+            ctx.Data.Drift?.PerMonthPercent, bonus, noRate,
+            // One total for the card: each visit is in one reason only (Segments stops at the first).
+            ddd + open + bonus + noRate);
+    }
+
+    /// <summary>A left-out visit is in the question's scope when the Where/Who filter lets it through and it sits in the levels the answer reads.</summary>
+    private static bool InScope(BuildContext ctx, LevelingSegment s, int cap)
+    {
+        if (!LevelingSegment.Filter([s], ctx.Where, ctx.With).Any() || s.LevelStart is not { } level) return false;
+        if (ctx.Patch && ctx.Q is "farm" or "places" && s.Start < RouteAnalysis.FarmPatch) return false;   // "since the patch" answers read nothing older
+        return ctx.Q is "farm" or "dmg" or "places" or "diff"
+            ? (ctx.At >= cap ? level >= cap : Math.Abs(level - ctx.At) <= AskData.WindowLevels)
+            : level < ctx.To && level >= ctx.From - 5;
     }
 
     private static BuildContext CreateContext(AskQuery query, AskInputs input)
@@ -175,7 +203,7 @@ public static class AskPage
             && (!patch || u.Start >= RouteAnalysis.FarmPatch));
         int levelUnrated = d.UnratedAt.Count(u => u.Level < to && u.Level >= from - 5);
 
-        return new BuildContext(q, where, with, from, to, motes, at, patch, picked, d, xp, pool, counted, inRange, farmUnrated, levelUnrated);
+        return new BuildContext(q, where, with, from, to, motes, at, patch, picked, d, xp, pool, counted, inRange, farmUnrated, levelUnrated, cap);
     }
 
     private static AskSources BuildSources(BuildContext ctx) => new(
@@ -218,7 +246,7 @@ public static class AskPage
             BuildLegs(route, pool), route.Gaps, Summary(fast), Summary(withMotes),
             Side(Ask.Chain(SliceData("solo"), from, to, ctx.Motes, input.FarmRate, xp, PoolFor("solo"))),
             Side(Ask.Chain(SliceData("group"), from, to, ctx.Motes, input.FarmRate, xp, PoolFor("group"))),
-            Ask.Alternatives(d, from, to, route, xpMultiplier: xp).Select(a => new AskAlternative(a.Place, a.Minutes, a.Whole, a.From, a.To)).ToList(),
+            Ask.Alternatives(d, from, to, route, xpMultiplier: xp).Select(a => new AskAlternative(a.Place, a.Minutes, a.Whole, a.From, a.To, a.Whole ? AskAlternative.WayAgainst(a.Minutes, route.Minutes) : null)).ToList(),
             d.Places.Count(p => Enumerable.Range(from, to - from).Any(L => p.At(L) != null)),
             Ask.SwitchMinutes, poolRoute, versus, overall, Math.Abs(overall) < Ask.VersusNoise);
     }
@@ -237,21 +265,21 @@ public static class AskPage
     {
         var d = ctx.Data;
         var pool = ctx.Pool;
-        var farms = Ask.Farms(d, ctx.At, ctx.Patch);
-        var before = ctx.Patch && farms.Count == 0 ? Ask.Farms(d, ctx.At, false).FirstOrDefault() : null;
-        var poolFarms = pool == null ? null : Ask.Farms(pool.Ask, ctx.At, ctx.Patch);
+        var farms = Ask.Farms(d, ctx.At, ctx.Patch, ctx.Cap);
+        var before = ctx.Patch && farms.Count == 0 ? Ask.Farms(d, ctx.At, false, ctx.Cap).FirstOrDefault() : null;
+        var poolFarms = pool == null ? null : Ask.Farms(pool.Ask, ctx.At, ctx.Patch, ctx.Cap);
 
         AskBand ToBand(BandStat b) => new(b.Place, b.Crawls, b.Hours, Math.Round(b.LevelsPerHour / ctx.Xp.At(ctx.At), 2), b.T5PerHour,
             b.HighTierPerHour, b.FragmentsPerHour, b.DeathsPerHour, b.Dps);
         AskPoolBand ToPoolBand(BandStat b) => new(b.Place, b.Crawls, b.Hours, Math.Round(b.LevelsPerHour / ctx.Xp.At(ctx.At), 2), b.T5PerHour,
-            b.HighTierPerHour, b.FragmentsPerHour, b.DeathsPerHour, b.Dps, pool!.PlayersFor(b, ctx.At));
+            b.HighTierPerHour, b.FragmentsPerHour, b.DeathsPerHour, b.Dps, pool!.PlayersFor(b, ctx.At, ctx.Cap));
 
         return new AskFarm(ctx.At, ctx.Around, ctx.Patch ? "patch" : "all",
             farms.Take(8).Select(ToBand).ToList(),
             before == null ? null : ToBand(before),
             poolFarms?.Take(8).Select(ToPoolBand).ToList(),
-            pool != null && ctx.Patch && poolFarms!.Count == 0 ? Ask.Farms(pool.Ask, ctx.At, false).Take(8).Select(ToPoolBand).ToList() : null,
-            Ask.FarmCrawls(d, ctx.At, ctx.Patch), Ask.MinCrawls, Ask.MinHours, ctx.FarmUnrated);
+            pool != null && ctx.Patch && poolFarms!.Count == 0 ? Ask.Farms(pool.Ask, ctx.At, false, ctx.Cap).Take(8).Select(ToPoolBand).ToList() : null,
+            Ask.FarmCrawls(d, ctx.At, ctx.Patch, ctx.Cap), Ask.MinCrawls, Ask.MinHours, ctx.FarmUnrated);
     }
 
     private static AskDamage BuildDamage(BuildContext ctx)
@@ -262,13 +290,13 @@ public static class AskPage
         (double Dps, int Players)? Typical(string place)
         {
             if (pool == null) return null;
-            var t = ctx.At < Expansions.All[0].LevelCap && poolPerLevel
-                ? pool.Ask.Near(ctx.At, false).FirstOrDefault(x => x.Place == place && x.Dps > 0)
-                : pool.Ask.Bands.FirstOrDefault(x => x.Place == place && x.Band == AskData.BandOf(ctx.At) && !x.SincePatch && x.Dps > 0);
-            return t == null ? null : (t.Dps, ctx.At < Expansions.All[0].LevelCap && poolPerLevel ? pool.PlayersNear(place, ctx.At) : pool.PlayersFor(t));
+            var t = ctx.At < ctx.Cap && poolPerLevel
+                ? pool.Ask.Near(ctx.At, false, ctx.Cap).FirstOrDefault(x => x.Place == place && x.Dps > 0)
+                : pool.Ask.Bands.FirstOrDefault(x => x.Place == place && x.Band == AskData.BandOf(ctx.At, ctx.Cap) && !x.SincePatch && x.Dps > 0);
+            return t == null ? null : (t.Dps, ctx.At < ctx.Cap && poolPerLevel ? pool.PlayersNear(place, ctx.At, ctx.Cap) : pool.PlayersFor(t));
         }
 
-        var rows = Ask.Damage(ctx.Data, ctx.At).Take(8).Select(b =>
+        var rows = Ask.Damage(ctx.Data, ctx.At, ctx.Cap).Take(8).Select(b =>
         {
             var typical = Typical(b.Place);
             return new AskDamageRow(b.Place, b.Crawls, b.Dps, typical?.Dps, typical?.Players ?? 0);
@@ -302,7 +330,7 @@ public static class AskPage
     {
         if (ctx.Pool == null) return null;
         var file = input.Community!.File;
-        return new AskPool(file.Players, file.Crawls, file.Generated, file.Places.Count,
+        return new AskPool(file.Players, file.Crawls, file.Generated, file.Places.Concat(file.PlacesPast49 ?? []).Select(p => p.Place).Distinct().Count(),
             file.Rules.MinPlayers, file.Rules.MinCrawls, file.Rules.MaxShare, file.Stretches, input.Community.HasSoloGroup,
             ctx.Pool.LeftYouOut, ctx.Pool.YouAndOne.ToList());
     }
@@ -314,8 +342,8 @@ public static class AskPage
     /// </summary>
     private static AskPlaces Places(AskData d, IReadOnlyList<LevelingSegment> picked, bool patch, int cap, Xp xp, double farmRate, string? trio)
     {
-        var levels = Enumerable.Range(1, Math.Min(AskData.BarCount, cap - 1)).Select(L => new AskPlaceLevel(L, AskData.WindowOf(L),
-            d.Near(L, patch).Select(b => new AskPlaceRow(b.Place, b.Crawls, b.Hours, Math.Round(b.LevelsPerHour / xp.At(L), 2), b.T5PerHour,
+        var levels = Enumerable.Range(1, Math.Min(AskData.BarCount, cap - 1)).Select(L => new AskPlaceLevel(L, AskData.WindowOf(L, cap),
+            d.Near(L, patch, cap).Select(b => new AskPlaceRow(b.Place, b.Crawls, b.Hours, Math.Round(b.LevelsPerHour / xp.At(L), 2), b.T5PerHour,
                 b.HighTierPerHour, b.FragmentsPerHour, b.DeathsPerHour, b.KillsPerMinute, Ask.Enough(d, b), b.Last.ToString("yyyy-MM-dd"), b.Exact,
                 PlaceCheck.At(d, b.Place, L, xp.At(L), ZoneGates.Open)?.Kind == "fading", RouteAnalysis.CostPerLevel(farmRate, b.T5PerHour, b.LevelsPerHour / xp.At(L))))
                 .ToList())).ToList();

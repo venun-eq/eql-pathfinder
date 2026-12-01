@@ -6,8 +6,10 @@ using System.Windows.Threading;
 using EqlPathfinder.Engine.Analysis;
 using EqlPathfinder.Engine.IO;
 using EqlPathfinder.Engine.Live;
+using EqlPathfinder.Engine.Pages;
 using EqlPathfinder.Engine.Storage;
 using EqlPathfinder.Engine.Tracking;
+using EqlPathfinder.Engine.Updates;
 
 namespace EqlPathfinder.App;
 
@@ -27,7 +29,6 @@ public partial class App : Application
     private GameWatcher? _game;
     private EventWaitHandle? _showSignal;
     private RegisteredWaitHandle? _showWait;
-    private DispatcherTimer? _autoUpdate;
     private ClientDebugLog? _clientLog;
     private bool _rebuilding;
     private bool _logOff;
@@ -35,14 +36,15 @@ public partial class App : Application
     private DateTime _lastChime;
     private DateTime _gameClosedAt = DateTime.Now;
     private readonly TrackerOptions _options = new();
+    /// <summary>The saved route the overlay and the page both read: one reference (docs/specs/now-answer.md).</summary>
+    internal EqlPathfinder.Engine.Analysis.RoutePrefs? SavedRoute => _options.Route;
 
-    /// <summary>How long the game must have been closed (or Pathfinder running without it) before an update installs itself.</summary>
-    private static readonly TimeSpan QuietBeforeUpdate = TimeSpan.FromMinutes(10);
-
-    /// <summary>Set by Velopack's restart hook when this launch follows an in-app update.</summary>
-    internal static string? UpdatedTo { get; set; }
-    /// <summary>"Tray" or "Minimized" when this start follows an update Pathfinder installed by itself (see MaybeInstallUpdate).</summary>
+    /// <summary>"Open", "Minimized" or "Tray" when this start follows "Restart to update": it comes back the way it was.</summary>
     internal static string? StartOverride { get; set; }
+    /// <summary>The page that was open at "Restart to update" (a name MainWindow.Go knows), or null.</summary>
+    internal static string? StartPage { get; set; }
+    /// <summary>"checking", "latest" or "failed" after a check the player asked for (the Settings row says so).</summary>
+    private string? _updateCheck;
     internal const string StartAfterUpdateArg = "--start-after-update";
 
     internal AppSettings Settings => _settings;
@@ -53,7 +55,9 @@ public partial class App : Application
     internal LiveSnapshot? LastSnapshot { get; private set; }
     internal bool GameRunning => _game?.Running == true;
     internal bool UpdatesEnabled => _updater?.Enabled == true;
-    internal bool OnBetaBuild => _updater?.OnBetaBuild == true;
+    /// <summary>This build is a beta. Read without the updater so first-run setup, before it starts, knows too.</summary>
+    internal bool OnBetaBuild => _updater?.OnBetaBuild ?? (_betaBuild ??= new Updater(_settings.UpdateFeedUrl).OnBetaBuild);
+    private bool? _betaBuild;
     internal string? AppVersion => _updater?.CurrentVersion;
     internal string? PendingUpdate => _updater?.Pending?.Version.ToString();
 
@@ -75,6 +79,7 @@ public partial class App : Application
         };
 
         _settings = AppSettings.Load();
+        if (AppSettings.IsolatedDataDir != null && Environment.GetEnvironmentVariable("EQLPATHFINDER_SELFTEST") == "tourmark") { SelfTestTourMark(); return; }   // needs no window
         _usage = new UsageService(this, _settings);
         _usage.Listen();   // from here, so a first run's setup steps count too
         _options.FragmentValue = _settings.FragmentValueNow;
@@ -94,11 +99,13 @@ public partial class App : Application
             return;
         }
 
+        // The PC's cap list, once, before any service reads with it (TryResume and the tour share _options): proof from every character's dings and kills, then the choice.
+        ReapplyOwnership();
         var svc = TryResume();
         bool setUp = svc == null;
         if (setUp && !RunSetup(WelcomeMode.FirstRun, out svc)) { _usage.SetupQuit(); _usage.Dispose(); Shutdown(); return; }
+        StartUpdater(setUp);   // before tracking: What's new comes from the version change, and the re-read needs to know
         StartTracking(svc!);
-        StartUpdater();
         _sharing = new SharingService(this, _settings);
         _sharing.Changed += () => Dispatcher.BeginInvoke(() => _main?.SendShareStatus());
         if (_settings.SharePending) ChooseSharing(_settings.SharePendingCode);   // chosen in the welcome tour, before sharing could start
@@ -117,6 +124,7 @@ public partial class App : Application
             case "Minimized": OpenMain(minimized: true); break;
             default: OpenMain(); break;
         }
+        if (StartPage != null) _main?.Go(StartPage);
         // Copies installed before the tour existed see it once (the friend whose log was off, for one).
         if (!setUp && _settings.WelcomeSeen < WelcomeWindow.TourVersion)
             Dispatcher.BeginInvoke(ShowTour, DispatcherPriority.ApplicationIdle);
@@ -131,7 +139,7 @@ public partial class App : Application
         UsageService.Metrics.Feature("tour");
         _tour = new WelcomeWindow(this, _store!, _settings, _options, WelcomeMode.Tour);
         if (_main is { IsVisible: true } m) { _tour.Owner = m; _tour.WindowStartupLocation = WindowStartupLocation.CenterOwner; }
-        _tour.Closed += (_, _) => _tour = null;
+        _tour.Closed += (_, _) => { _tour = null; _main?.Refresh(); };   // What's new waited for it
         _tour.Show();
     }
 
@@ -206,10 +214,12 @@ public partial class App : Application
     {
         _service = svc;
         svc.ModeSetting = _settings.Overlay(OverlayKinds.Crawl).Option("mode", "Auto");
+        _options.Routes = RouteSwitch.On(_settings.Beta);
+        _options.Route = _settings.RoutesFor(svc.Logs.Key);
         svc.Community = _community?.Current;
         svc.SharedFrom = () => _sharing?.SharedFrom;   // when you share, your own play leaves the community numbers you read
         _overlay ??= new OverlayWindow(_settings);
-        _game ??= new GameWatcher();
+        _game ??= new GameWatcher(() => _settings.LogsDir);
         _game.Changed -= OnGameChanged;
         _game.Changed += OnGameChanged;
         svc.GameRunning = _game.Running;
@@ -243,7 +253,7 @@ public partial class App : Application
         svc.Error += ex => AppSettings.LogError("tracker", ex);
         _tray ??= new TrayIcon(this);
         _tray.Refresh();
-        if (svc.NeedsRebuild || !svc.HasHistory) _ = RebuildThenStartAsync(svc);
+        if (svc.NeedsRebuild || !svc.HasHistory) _readTask = RebuildThenStartAsync(svc);
         else svc.Start();
         StartMeter();
         ApplyOverlayVisibility();
@@ -254,17 +264,33 @@ public partial class App : Application
     private async Task RebuildThenStartAsync(TrackerService svc)
     {
         _rebuilding = true;
-        if (!svc.HasHistory)
-            _tray?.Notify("Reading your logs", "The last read was closed before it finished, so it's starting again. A few minutes.");
-        else
-            _tray?.Notify(UpdatedTo is { } v ? $"Updated to {v}: updating your history" : "Updating your history",
-                "This version tracks more from your logs, so it's re-reading them once. A few minutes.");
+        // A re-read of history already there (after an update, or an engine change) starts without a balloon, so it ends without one.
+        bool hadHistory = svc.HasHistory;
+        if (!hadHistory)
+            Notify("Reading your logs", svc.ReadFailed ? "Setup couldn't finish reading your history, so it's trying again. A few minutes."
+                : "The last read was closed before it finished, so it's starting again. A few minutes.");
         try { await svc.ImportHistoryAsync(); }
         catch (Exception ex) { AppSettings.LogError("rebuilding history", ex); }
         _rebuilding = false;
         svc.Start();
-        _tray?.Notify("History updated", "EQL Pathfinder is tracking again.");
+        if (svc.ReadFailed)
+            Notify("Couldn't read your history", "Pathfinder is following your log live. Help → Send feedback, with the error log ticked, tells us what went wrong.");
+        else if (!hadHistory)
+            Notify("History updated", "EQL Pathfinder is tracking again.");
+        AnswerAfterRead(svc);
         _main?.Refresh();
+    }
+
+    /// <summary>The title of the last tray balloon (the setup self-test reads it).</summary>
+    internal string? LastBalloon { get; private set; }
+
+    /// <summary>The setup page's own report of what it showed, in the setup self-test.</summary>
+    internal string? SelfTestNote { get; set; }
+
+    private void Notify(string title, string text)
+    {
+        LastBalloon = title;
+        _tray?.Notify(title, text);
     }
 
     private void OnGameChanged(bool running)
@@ -323,88 +349,83 @@ public partial class App : Application
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppSettings.DataDir}\"") { UseShellExecute = true });
     }
 
-    // ------------------------------------------------------------------ updates that install themselves
+    // ------------------------------------------------------------------ updates: downloaded by themselves, installed on a click
 
-    private void StartUpdater()
+    /// <summary>
+    /// Starts the Updater, which checks for and downloads a newer release by itself. Nothing installs from here: the player
+    /// clicks "Restart to update" (title bar, Settings, tray), or Velopack installs it at the next start the player makes.
+    /// Also decides What's new from the version change, before any window.
+    /// </summary>
+    private void StartUpdater(bool newInstall)
     {
         _updater = new Updater(_settings.UpdateFeedUrl) { Beta = _settings.Beta };
-        _updater.Downloaded += asset => Dispatcher.BeginInvoke(() =>
+        var state = WhatsNew.OnStart(_settings.WhatsNew, _updater.CurrentVersion, newInstall);
+        if (state != _settings.WhatsNew) { _settings.WhatsNew = state; _settings.Save(); }
+        _updater.Downloaded += _ => Dispatcher.BeginInvoke(() => { _tray?.Refresh(); _main?.Refresh(); });
+        // A later background check replaces what the player's own check said ("latest", "couldn't check").
+        _updater.BackgroundCheckEnded += () => Dispatcher.BeginInvoke(() =>
         {
-            _tray?.Refresh();
+            if (_updateCheck == "checking") return;
+            _updateCheck = null;
             _main?.Refresh();
-            var head = Updater.Headline(asset.NotesMarkdown);
-            _tray?.Notify($"Update {asset.Version} is ready",
-                (head.Length > 0 ? head + "\n" : "") + "It installs by itself once the game is closed and Pathfinder is in the background, or right-click the compass → Restart to update.");
         });
         _updater.Start();
-        _autoUpdate = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        _autoUpdate.Tick += (_, _) => MaybeInstallUpdate();
-        _autoUpdate.Start();
-        if (UpdatedTo is { } v && !_rebuilding)
-        {
-            var head = Updater.Headline(Updater.NotesFor(v));
-            _tray?.Notify($"Updated to {v}", head.Length > 0 ? head : "EQL Pathfinder is up to date.");
-        }
     }
 
-    internal async void CheckForUpdates()
+    /// <summary>"checking", "latest" or "failed" after a check the player asked for; null otherwise.</summary>
+    internal string? UpdateCheck => _updateCheck;
+
+    /// <summary>The What's new waiting for this version, unless the tour is open (its close sends the page data again).</summary>
+    internal PageWhatsNew? WhatsNewForPage()
     {
-        if (_updater is not { Enabled: true })
-        {
-            MessageBox.Show(_updater?.Feed is { Length: > 0 }
-                    ? "This copy wasn't installed with Setup, so it can't update itself."
-                    : "This copy has no update source.", "EQL Pathfinder");
-            return;
-        }
-        switch (await _updater.CheckAsync(interactive: true))
-        {
-            case Updater.Outcome.UpToDate:
-                _tray?.Notify("You're up to date", $"EQL Pathfinder {_updater.CurrentVersion} is the latest version.");
-                break;
-            case Updater.Outcome.Ready:
-                _tray?.Refresh();
-                var p = _updater.Pending!;
-                var head = Updater.Headline(p.NotesMarkdown);
-                if (MessageBox.Show($"Version {p.Version} is ready.{(head.Length > 0 ? "\n\n" + head : "")}\n\n" +
-                                    "Restart EQL Pathfinder now to install it? Otherwise it installs by itself once the game is closed and Pathfinder is in the background.",
-                        "EQL Pathfinder", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                    RestartToUpdate();
-                break;
-            case Updater.Outcome.Failed:
-                MessageBox.Show($"Couldn't check for updates:\n{_updater.LastError}", "EQL Pathfinder");
-                break;
-        }
+        if (_tour != null || AppVersion is not { } v || WhatsNew.ToShow(_settings.WhatsNew, v) is not { } n) return null;
+        return new PageWhatsNew(n.Version, n.From, Updater.NotesFor(v), _rebuilding);
     }
 
-    /// <summary>Closes cleanly, then Velopack installs the downloaded update and starts the new version.</summary>
-    internal void RestartToUpdate()
+    /// <summary>The player closed What's new: saved at once, so a crash neither loses nor repeats it.</summary>
+    internal void WhatsNewSeen(string version)
     {
-        if (_updater?.Pending == null) return;
-        CloseDown();
-        _updater.RestartToUpdate();
-        Shutdown();
+        if (WhatsNew.ToShow(_settings.WhatsNew, AppVersion)?.Version != version) return;
+        _settings.WhatsNew = WhatsNew.Seen(_settings.WhatsNew);
+        _settings.Save();
     }
 
     /// <summary>
-    /// Pathfinder lives in the tray for days, and a downloaded update only installed at the next start, so copies fell
-    /// a dozen versions behind. Once a minute: if an update is waiting, the game has been closed for
-    /// <see cref="QuietBeforeUpdate"/>, the window is hidden or minimized, and nothing is half done (reading history or
-    /// past fights, a tour or setup, an upload, arranging overlays), it installs the update and comes back the same way:
-    /// in the tray, or minimized. The "Updated to" balloon says what happened.
+    /// Check for updates, answered in Settings → Updates (no message box, no balloon). The tray's opens Settings there first.
+    /// A found update downloads and shows as the title-bar pill and the ready row.
     /// </summary>
-    private void MaybeInstallUpdate()
+    internal async void CheckForUpdates(bool openSettings = false)
     {
-        if (_updater is not { Enabled: true, Pending: not null }) return;
-        if (GameRunning || DateTime.Now - _gameClosedAt < QuietBeforeUpdate) return;
-        if (_main is { IsVisible: true, WindowState: not WindowState.Minimized }) return;
-        if (_rebuilding || _service?.Importing == true || _meter?.Frame?.ImportPercent != null) return;
-        if (_sharing?.Busy == true || _arranging) return;
-        if (Windows.OfType<WelcomeWindow>().Any(w => w.IsVisible)) return;
-        var how = _main is { IsVisible: true } ? "Minimized" : "Tray";
-        UsageService.Metrics.Feature("autoupdate");
-        _autoUpdate?.Stop();
+        if (openSettings)
+        {
+            OpenMain();
+            _main?.Go("settings", "updatesRow");
+        }
+        if (_updater is not { Enabled: true }) return;
+        _updateCheck = "checking";
+        _main?.Refresh();
+        _updateCheck = await _updater.CheckAsync(interactive: true) switch
+        {
+            Updater.Outcome.UpToDate => "latest",
+            Updater.Outcome.Failed => "failed",
+            _ => null,
+        };
+        _tray?.Refresh();
+        _main?.Refresh();
+    }
+
+    /// <summary>
+    /// The player's click: closes cleanly, then Velopack installs the downloaded update and starts the new version the way
+    /// this one was: window open (on the same page), minimized, or in the tray. It restarts even in the middle of a
+    /// re-read or an upload: the player asked, and both start again after.
+    /// </summary>
+    internal void RestartToUpdate()
+    {
+        if (_updater?.Pending == null) return;
+        var how = _main is { IsVisible: true } m ? (m.WindowState == WindowState.Minimized ? "Minimized" : "Open") : "Tray";
+        var page = how == "Tray" ? null : _main?.CurrentPage;
         CloseDown();
-        _updater.RestartToUpdate([StartAfterUpdateArg, how]);
+        _updater.RestartToUpdate(page != null ? [StartAfterUpdateArg, how, page] : [StartAfterUpdateArg, how]);
         Shutdown();
     }
 

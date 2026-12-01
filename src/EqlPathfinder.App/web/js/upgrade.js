@@ -21,8 +21,7 @@ let upReq = (() => {
 const upTier = t => upReq.target === "spell" ? `tier ${t}` : `+${t}`;
 const tierPts = t => 2 ** t;
 const n0 = v => Math.round(v).toLocaleString();
-const hoursText = h => h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 10 ? `${h.toFixed(1)} h` : `${Math.round(h).toLocaleString()} h`;
-const atRate = t5 => { const r = data?.reinc?.farmRate; return r > 0 && t5 > 0 ? `≈ ${hoursText(t5 / r)} at ${fmt(r, 0)} T5-eq/h` : ""; };
+const atRate = t5 => { const r = data?.reinc?.farmRate; return r > 0 && t5 > 0 ? `≈ ${timeWords(t5 / r * 60)} at ${fmt(r, 0)} T5-eq/h` : ""; };
 const cumPts = (t, p) => tierPts(t) - 1 + p;
 
 /** The row the other copies merge into: the one with the most points (the first, on a tie). */
@@ -276,7 +275,7 @@ function renderUpPlan() {
   const name = spell ? "the spell" : (upReq.item ? esc(upReq.item) : "the item");
   if (p.goal <= p.fromTier) { el.innerHTML = `<div class="empty">${name} is already at ${upTier(p.fromTier)}. Pick a higher goal.</div>`; return; }
 
-  const bankMoteT5 = p.motesFromBank.reduce((s, n, r) => s + (r ? n * 2 ** (r - 5) : 0), 0);
+  const bankMoteT5 = p.motesFromBankT5;
   const bankFrags = p.fragmentsFromBank.reduce((s, n) => s + n, 0);
   const c = p.costByVtps, v = p.vtpsUsed;
   const vtpSave = v + 1 < c.length ? c[v] - c[v + 1] : null;
@@ -399,7 +398,7 @@ function renderUpBank() {
   const el = $("#upBank"), b = upg?.bank;
   if (!b) return;
   const sum = a => (a ?? []).reduce((s, n) => s + n, 0);
-  const t5 = b.motes.reduce((s, n, r) => s + (r ? n * 2 ** (r - 5) : 0), 0);
+  const t5 = b.moteT5;
   const s = b.since, looted = sum(s?.motesLooted) + sum(s?.fragmentsLooted), offered = sum(s?.motesOffered) + sum(s?.fragmentsOffered);
   const rows = [];
   for (let r = 10; r >= 1; r--)

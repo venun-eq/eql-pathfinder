@@ -22,6 +22,9 @@ public sealed class RatePages : IAsyncLifetime
         return row;
     }
 
+    /// <summary>The window's answer to the one short visit shown: Visits' tiles over it, with no rate (CrawlTiles.Of).</summary>
+    private static readonly JsonObject NoRateTiles = JsonNode.Parse("""{ "kind": "crawlTiles", "answer": { "tiles": { "visits": 1, "activeHours": 0.03, "levels": 0, "t5PerHour": null, "t5": 0, "highTierT5": 0 } } }""")!.AsObject();
+
     public async Task InitializeAsync()
     {
         Message = await PageMessage.FromFixture();
@@ -36,7 +39,7 @@ public sealed class RatePages : IAsyncLifetime
         var opened = await PageRuns.AtOnce(h => h.Run("crawls",
             PageStep.Send(both), PageStep.Read("hidden"),
             PageStep.Click("#hideShort"), PageStep.Read("all"),
-            PageStep.Send(shortOnly), PageStep.Read("only short"),
+            PageStep.Send(shortOnly), PageStep.Send(NoRateTiles), PageStep.Read("only short"),
             PageStep.Click("#hideShort"), PageStep.Read("only short, box on"),
             PageStep.Send(atCap), PageStep.Read("cap visit")));
         Crawls = opened.Runs[0];

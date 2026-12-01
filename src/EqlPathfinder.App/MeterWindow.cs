@@ -40,7 +40,7 @@ public sealed class MeterWindow : Window
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.Height;
-        Width = 328;
+        Width = 410;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 12;
         Foreground = Text;
@@ -123,7 +123,7 @@ public sealed class MeterWindow : Window
             _body.Children.Add(new TextBlock { Text = EmptyText(v), Foreground = Dim, Margin = new Thickness(0, 10, 0, 4), TextWrapping = TextWrapping.Wrap });
         else
         {
-            if (v.Rows[0].Layout is "table" or "ability") _body.Children.Add(ColumnHeads(v.Rows[0].Layout, v.By));
+            if (v.Rows[0].Layout is "table" or "ability") _body.Children.Add(ColumnHeads(v.Rows[0].Layout, v.By, v.ShowsLanded, v.LandedHeadTip));
             foreach (var r in v.Rows.Take(MaxRows)) _body.Children.Add(Row(r, v));
             if (v.Rows.Count > MaxRows)
                 _body.Children.Add(new TextBlock { Text = $"+{v.Rows.Count - MaxRows} more", Foreground = Dim, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) });
@@ -252,20 +252,20 @@ public sealed class MeterWindow : Window
         return t;
     }
 
-    private static UIElement ColumnHeads(string layout, string by)
+    private static UIElement ColumnHeads(string layout, string by, bool landed, string landedTip)
     {
-        var g = Columns(layout);
-        string[] heads = layout == "table" ? [by == "fight" ? "Fight" : "Mob", "Time", "DPS", "Usual"] : ["Spell or ability", "Hits", "Crit", "Max", "DPS"];
+        var g = Columns(layout, landed);
+        string[] heads = layout == "table" ? [by == "fight" ? "Fight" : "Mob", "Time", "DPS", "Usual"] : landed ? ["Spell or ability", "Hits", "Landed", "Crit", "Max", "DPS"] : ["Spell or ability", "Hits", "Crit", "Max", "DPS"];
         for (int i = 0; i < heads.Length; i++)
-            Cell(g, i, new TextBlock { Text = heads[i], Foreground = Dim, FontSize = 11, HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right });
+            Cell(g, i, new TextBlock { Text = heads[i], Foreground = Dim, FontSize = 11, HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, ToolTip = heads[i] == "Landed" ? landedTip : null });
         return new Border { BorderBrush = B("#252E38"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 0, 3), Child = g };
     }
 
-    private static Grid Columns(string layout)
+    private static Grid Columns(string layout, bool landed = false)
     {
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        foreach (var w in layout == "table" ? new[] { 40.0, 44, 44 } : [34.0, 36, 40, 40])
+        foreach (var w in layout == "table" ? new[] { 40.0, 44, 44 } : landed ? [40.0, 42, 34, 40, 36] : [34.0, 36, 40, 40])
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         return g;
     }
@@ -283,7 +283,7 @@ public sealed class MeterWindow : Window
             "bar" => BarRow(r, v),
             "usual" => UsualRow(r),
             "table" => TableRow(r),
-            _ => AbilityRow(r),
+            _ => AbilityRow(r, v.ShowsLanded),
         };
         if (r.Open != null)
         {
@@ -370,21 +370,28 @@ public sealed class MeterWindow : Window
         return new Border { Padding = new Thickness(0, 3, 0, 3), Background = Brushes.Transparent, Child = g };
     }
 
-    private static FrameworkElement AbilityRow(MeterRow r)
+    private static FrameworkElement AbilityRow(MeterRow r, bool landed)
     {
-        var g = Columns("ability");
-        var label = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
-        label.Inlines.Add(new Run(r.Label));
-        label.Inlines.Add(new Run($" {r.Share:P0}") { Foreground = Dim });
+        var g = Columns("ability", landed);
+        // The name and its share are two pieces: the name is cut with "…" and the share stays.
+        var share = new TextBlock { Text = $" {r.Share:P0}", Foreground = Dim };
+        share.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var name = new TextBlock { Text = r.Label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(20, 160 - share.DesiredSize.Width) };
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        label.Children.Add(name);
+        label.Children.Add(share);
         Cell(g, 0, label);
+        int c = landed ? 1 : 0;
+        if (landed && r.Landed is { } l)
+            Cell(g, 2, new TextBlock { Text = l, Foreground = r.LandedFew ? Dim : Text, HorizontalAlignment = HorizontalAlignment.Right, ToolTip = r.LandedTip });
         if (r.Hits > 0)
         {
             Cell(g, 1, Num(r.Hits.ToString("N0"), Text));
-            Cell(g, 2, Num(((double)r.Crits / r.Hits).ToString("P0"), Text));
-            Cell(g, 3, Num(r.Max.ToString("N0"), Text));
+            Cell(g, 2 + c, Num(((double)r.Crits / r.Hits).ToString("P0"), Text));
+            Cell(g, 3 + c, Num(r.Max.ToString("N0"), Text));
         }
-        else Cell(g, 3, Num(r.Amount.ToString("N0"), Soft));
-        Cell(g, 4, Num(r.PerSecond.ToString("N0"), r.UsualPct is { } p ? PctBrush(p) : Text, true));
+        else Cell(g, 3 + c, Num(r.Amount.ToString("N0"), Soft));
+        Cell(g, 4 + c, Num(r.PerSecond.ToString("N0"), r.UsualPct is { } p ? PctBrush(p) : Text, true));
         return new Border { Padding = new Thickness(0, 3, 0, 3), BorderBrush = B("#1F2731"), BorderThickness = new Thickness(0, 0, 0, 1), Child = g };
     }
 

@@ -19,12 +19,28 @@ public sealed record TrioIdea(IReadOnlyList<string> Classes, int RankAfter, doub
 
 /// <summary>
 /// What to reincarnate next and why. Facts used: the FAQ's XP rule (each rank makes every level need 10% more XP, capped
-/// at +300%, and a trio and its race need the XP of their highest rank), the Completionist passive (every class reincarnated), and
+/// at +300%, and a trio needs the XP of its highest class rank; the race never counts), the Completionist passive (every class reincarnated), and
 /// your own finished journeys.
 /// </summary>
 public static class Planner
 {
     public static double XpMultiplier(int rank) => 1 + Math.Min(3.0, 0.1 * rank);
+
+    /// <summary>The XP multiplier of a trio's next relevel at level <paramref name="level"/>: <paramref name="belowCapXp"/> below the first cap, past it one more than the classes' own count there. The race never counts.</summary>
+    public static double NextRunXpAt(Roster roster, IEnumerable<string> classes, int level, int baseCap, double belowCapXp) =>
+        level < baseCap ? belowCapXp : XpMultiplier(1 + roster.TrioRankAt(classes, level, baseCap));
+
+    /// <summary>
+    /// What a run's XP costs over the bars: the mean of each zone's multiplier at its count (<paramref name="tops"/>, the highest count of
+    /// the run's classes there; the race doesn't count) weighted by <paramref name="weights"/> (<see cref="RankZones"/>). Rounded to 6 places so a tie never
+    /// moves by float noise; one zone is <see cref="XpMultiplier"/>.
+    /// </summary>
+    public static double RunCost(IReadOnlyList<double> weights, IReadOnlyList<int> tops)
+    {
+        double sum = 0;
+        for (int z = 0; z < weights.Count; z++) sum += weights[z] * XpMultiplier(tops[z]);
+        return Math.Round(sum, 6);
+    }
 
     /// <summary>The XP penalty at each rank from 0 to the one where it stops growing, for the pages to read (the last holds beyond).</summary>
     public static IReadOnlyList<double> XpByRank { get; } = Enumerable.Range(0, 31).Select(XpMultiplier).ToList();
@@ -57,9 +73,9 @@ public static class Planner
         // The XP rule, made concrete for this roster.
         var ranks = ClassNames.All.GroupBy(c => Rank(c.Abbrev)).OrderBy(g => g.Key)
             .Select(g => $"rank {g.Key}: {string.Join(" ", g.Select(c => c.Abbrev))}").ToList();
-        advice.Add(new("rule", "A relevel needs the XP of its most-reincarnated class or race",
+        advice.Add(new("rule", "A relevel needs the XP of its most-reincarnated class",
             $"Each reincarnation makes every level need 10% more XP (up to +300%). Mobs give the same XP; the bar is bigger. " +
-            $"A trio and its race level together, so all four need the XP of the highest rank among them. " +
+            $"A trio levels together, so all three need the XP of the highest rank among them (the race doesn't count). " +
             $"Group classes of the same rank so none drags the others. Now: {string.Join(" · ", ranks)}."));
 
         // What finished journeys say.

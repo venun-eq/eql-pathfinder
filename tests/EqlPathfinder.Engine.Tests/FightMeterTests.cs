@@ -136,14 +136,18 @@ public class FightMeterTests
     public void SwingsAndResistsParse()
     {
         LogEvent? P(string body) => CombatParser.Parse(new LogLine(T0, body));
-        Assert.Equal(new Swing(T0, "You", "a zombie"), P("You try to crush a zombie, but miss!"));
-        Assert.Equal(new Swing(T0, "You", "a zombie"), P("You try to pierce a zombie, but a zombie parries!"));
-        Assert.Equal(new Swing(T0, "a zombie", "YOU"), P("A zombie tries to hit YOU, but YOU dodge!"));
-        Assert.Equal(new Swing(T0, "a zombie", "YOU"), P("A zombie tries to hit YOU, but misses! (Riposte)"));
-        Assert.Equal(new Swing(T0, "Hellsfury", "a zombie"), P("Hellsfury tries to slash a zombie, but misses!"));
-        Assert.Equal(new Swing(T0, "You", "a one-eyed gnoll"), P("A one-eyed gnoll resisted your Ignite!"));
-        Assert.Equal(new Swing(T0, "Labtik", "a gnoll"), P("A gnoll resisted Labtik's Spirit of Vermin Strike III!"));
-        Assert.Equal(new Swing(T0, "a Rosch Mas Gnoll", "YOU"), P("You resist a Rosch Mas Gnoll's Instill!"));
+        Assert.Equal(new Swing(T0, "You", "a zombie", "Melee", SwingStop.Miss), P("You try to crush a zombie, but miss!"));
+        Assert.Equal(new Swing(T0, "You", "a zombie", "Melee", SwingStop.Parry), P("You try to pierce a zombie, but a zombie parries!"));
+        Assert.Equal(new Swing(T0, "a zombie", "YOU", "Melee", SwingStop.Dodge), P("A zombie tries to hit YOU, but YOU dodge!"));
+        Assert.Equal(new Swing(T0, "a zombie", "YOU", "Melee", SwingStop.Miss), P("A zombie tries to hit YOU, but misses! (Riposte)"));
+        Assert.Equal(new Swing(T0, "Hellsfury", "a zombie", "Melee", SwingStop.Miss), P("Hellsfury tries to slash a zombie, but misses!"));
+        Assert.Equal(new Swing(T0, "You", "a one-eyed gnoll", "Ignite", SwingStop.Resist), P("A one-eyed gnoll resisted your Ignite!"));
+        Assert.Equal(new Swing(T0, "Labtik", "a gnoll", "Spirit of Vermin Strike", SwingStop.Resist), P("A gnoll resisted Labtik's Spirit of Vermin Strike III!"));
+        Assert.Equal(new Swing(T0, "a Rosch Mas Gnoll", "YOU", "Instill", SwingStop.Resist), P("You resist a Rosch Mas Gnoll's Instill!"));
+        Assert.Equal(new CastStopped(T0, null), P("Your spell is interrupted."));
+        Assert.Equal(new Swing(T0, "You", "a gnoll", "Kick", SwingStop.Dodge), P("You try to kick a gnoll, but a gnoll dodges!"));
+        Assert.Equal(new Swing(T0, "You", "a gnoll", "Archery", SwingStop.Block), P("You try to shoot a gnoll, but a gnoll blocks!"));
+        Assert.Equal(new Swing(T0, "You", "a gnoll", "Melee", SwingStop.Riposte), P("You try to slash a gnoll, but a gnoll ripostes!"));
         Assert.Null(P("Kutsuu tries to cast a spell on you, but you are protected."));
     }
 

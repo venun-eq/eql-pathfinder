@@ -25,6 +25,15 @@ param(
     [switch]$LocalOnly,
     # Release to the beta channel (releases.beta.json) instead of the regular one.
     [switch]$Beta,
+    # A beta's record in its note (docs/specs/beta-channel.md): when it shipped (the run's start, UTC "o"), and whether
+    # its release asked for the NAS job (run at the promotion).
+    [string]$Shipped = "",
+    [switch]$Job,
+    # A promotion (docs/specs/beta-channel.md): pack the files of a build already published (a beta's
+    # artifacts\publish-<version>) under this version, which is the same code the beta copies ran. Skips the version
+    # bump, the tests and the build. -From names that beta; its note records it.
+    [string]$FromBuild = "",
+    [string]$From = "",
     # Don't code-sign (a local test build). Releases are signed whenever tools\signing.json exists.
     [switch]$NoSign
 )
@@ -66,18 +75,26 @@ if ((Test-Path $signing) -and -not $NoSign) {
 }
 
 # Bump <Version>. .NET file APIs keep the encoding and line endings as they are.
-$text = [IO.File]::ReadAllText($proj)
-$text = [regex]::Replace($text, "<Version>[^<]*</Version>", "<Version>$Version</Version>")
-[IO.File]::WriteAllText($proj, $text)
+if (-not $FromBuild) {
+    $text = [IO.File]::ReadAllText($proj)
+    $text = [regex]::Replace($text, "<Version>[^<]*</Version>", "<Version>$Version</Version>")
+    [IO.File]::WriteAllText($proj, $text)
+}
 
-if (-not $SkipTests) {
+if (-not $SkipTests -and -not $FromBuild) {
     dotnet test (Join-Path $root "tests\EqlPathfinder.Engine.Tests") -c Release --nologo -v q --logger "console;verbosity=minimal"
     if ($LASTEXITCODE) { throw "Tests failed; nothing was released." }
 }
 
-$pub = Join-Path $root "artifacts\publish-$Version"
-dotnet publish $proj -c Release -r win-x64 --self-contained -o $pub "-p:UpdateFeed=$Feed" --nologo -v q
-if ($LASTEXITCODE) { throw "Publish failed." }
+if ($FromBuild) {
+    if (-not (Test-Path -LiteralPath $FromBuild)) { throw "$FromBuild isn't there, so $Version can't be packed from it." }
+    $pub = $FromBuild
+}
+else {
+    $pub = Join-Path $root "artifacts\publish-$Version"
+    dotnet publish $proj -c Release -r win-x64 --self-contained -o $pub "-p:UpdateFeed=$Feed" --nologo -v q
+    if ($LASTEXITCODE) { throw "Publish failed." }
+}
 
 $notesFile = Join-Path $root "artifacts\notes-$Version.md"
 if (-not $Notes) { $Notes = "EQL Pathfinder $Version" }
@@ -120,7 +137,7 @@ if ($signArgs) {
 # The note, kept in the repo with its day and channel: the website's What's new is built from docs\releases (site\).
 if ($Feed -ne $releases) {
     $kept = Join-Path $root "docs\releases\$Version.md"
-    $front = "---`nversion: $Version`ndate: $((Get-Date).ToString('yyyy-MM-dd'))`nchannel: $(if ($Beta) { 'beta' } else { 'stable' })`n---`n"
+    $front = "---`nversion: $Version`ndate: $((Get-Date).ToString('yyyy-MM-dd'))`nchannel: $(if ($Beta) { 'beta' } else { 'stable' })`n$(if ($From) { "from: $From`n" })$(if ($Shipped) { "shipped: $Shipped`n" })$(if ($Job) { "job: true`n" })---`n"
     [IO.File]::WriteAllText($kept, $front + $Notes.Trim().Replace("`r`n", "`n") + "`n", (New-Object Text.UTF8Encoding $false))
 }
 }

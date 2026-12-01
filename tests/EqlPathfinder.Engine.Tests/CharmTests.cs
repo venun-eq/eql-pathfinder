@@ -59,6 +59,18 @@ public class CharmTests
     }
 
     [Fact]
+    public void AMobOfItsNameThatHitYouBeforeTheCharmStillEndsItWhenItHitsYouAgain()
+    {
+        var (pet, parser, _) = Run(null,
+            "-20 Innoruuk`s Chosen hits YOU for 80 points of damage.",                   // a wild one, before the charm
+            "0 Innoruuk`s Chosen told you, 'Attacking a turmoil toad Master.'",
+            "5 Innoruuk`s Chosen hits YOU for 80 points of damage.",                     // broke, no worn-off line
+            "6 Innoruuk`s Chosen slashes a turmoil toad for 999 points of damage.");
+        Assert.Empty(pet);
+        Assert.Null(parser.CharmedPet);
+    }
+
+    [Fact]
     public void ItIsYoursAgainWhenItSpeaksOrTheSongLandsAgain()
     {
         var (pet, _, _) = Run(null,
@@ -157,12 +169,12 @@ public class CharmTests
         At(q, 0, "Dread hits YOU for 300 points of damage.");
         Assert.True(Assert.IsType<PetIdentified>(At(q, 60, "Dread told you, 'Attacking a turmoil toad Master.'")).Charmed);
 
-        // No sign of a charm: a summoned pet. If it ever hits you it was a mob after all, and it's forgotten.
+        // A remembered pet name that hits you was a mob after all, and it's forgotten. No sign of a charm: a summoned pet.
         var pets2 = new HashSet<string> { "Dread" };
         var r = new LineParser("Venun", pets2);
-        Assert.False(Assert.IsType<PetIdentified>(At(r, 0, "Labtik told you, 'Attacking a turmoil toad Master.'")).Charmed);
-        At(r, 5, "Dread hits YOU for 300 points of damage.");
+        At(r, 0, "Dread hits YOU for 300 points of damage.");
         Assert.Empty(pets2);
-        Assert.Null(At(r, 6, "Dread slashes a turmoil toad for 50 points of damage."));
+        Assert.Null(At(r, 1, "Dread slashes a turmoil toad for 50 points of damage."));
+        Assert.False(Assert.IsType<PetIdentified>(At(r, 5, "Labtik told you, 'Attacking a turmoil toad Master.'")).Charmed);
     }
 }

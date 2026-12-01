@@ -9,8 +9,12 @@ public sealed class Checkpoint
 {
     public Dictionary<string, long> Offsets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public DateTime? LastTime { get; set; }
+    /// <summary>The time of the first line of the file at the live path that its offset names: a log only grows, so another first line is a new log (log-moved-aside). Null: an older app saved the offset, or no file was there.</summary>
+    public DateTime? LiveStart { get; set; }
     public EngineState State { get; set; } = new();
     public DateTime SavedAt { get; set; }
+    /// <summary>The key of the list of caps the history was read with (<see cref="Ownership.Key"/>), set only when a whole read ends; null is the shipped list (kunark-owned-answer).</summary>
+    public string? ReadWith { get; set; }
 }
 
 /// <summary>
@@ -41,6 +45,7 @@ public sealed class PathfinderStore : IDisposable
                 character TEXT NOT NULL, time TEXT NOT NULL, visit_id TEXT, zone TEXT, difficulty INTEGER,
                 level INTEGER, mob TEXT, pct REAL NOT NULL, party INTEGER NOT NULL, secs REAL);
             CREATE INDEX IF NOT EXISTS kills_by_mob ON kills (character, zone, mob, level);
+            CREATE INDEX IF NOT EXISTS kills_by_time ON kills (time);
             CREATE TABLE IF NOT EXISTS loot (
                 character TEXT NOT NULL, time TEXT NOT NULL, visit_id TEXT, zone TEXT, kind INTEGER NOT NULL,
                 tier INTEGER NOT NULL, count INTEGER NOT NULL, source TEXT, chest INTEGER NOT NULL, spent INTEGER NOT NULL);
@@ -71,6 +76,7 @@ public sealed class PathfinderStore : IDisposable
         internal readonly List<LootRecord> Loot = new();
         internal readonly List<LevelRecord> Levels = new();
         public int Count => Visits.Count + Kills.Count + Loot.Count + Levels.Count;
+        internal void Clear() { Visits.Clear(); Kills.Clear(); Loot.Clear(); Levels.Clear(); }
     }
 
     /// <summary>Writes a batch of records and (optionally) the checkpoint atomically.</summary>
@@ -221,7 +227,7 @@ public sealed class PathfinderStore : IDisposable
     public List<LootRow> AllLoot(string character)
     {
         using var cmd = Cmd("""
-            SELECT l.time, l.kind, l.tier, l.count, l.chest, l.source, l.zone, v.zone, v.difficulty FROM loot l
+            SELECT l.time, l.kind, l.tier, l.count, l.chest, l.source, l.zone, v.zone, v.difficulty, json_extract(v.json, '$.OpenWorld') FROM loot l
             LEFT JOIN visits v ON v.character = l.character AND v.id = l.visit_id
             WHERE l.character = $c AND l.spent = 0 ORDER BY l.time DESC
             """);
@@ -231,7 +237,8 @@ public sealed class PathfinderStore : IDisposable
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            bool inInstance = !r.IsDBNull(7);
+            // The loot of an open-world visit has a visit too, and is outside an instance (docs/specs/open-world-visits.md, decision 1).
+            bool inInstance = !r.IsDBNull(7) && (r.IsDBNull(9) || r.GetInt32(9) == 0);
             string? place = inInstance ? Short(r.GetString(7)) + (r.IsDBNull(8) ? "" : $" D{r.GetInt32(8)}")
                           : r.IsDBNull(6) ? null : Short(r.GetString(6));
             list.Add(new LootRow(DateTime.Parse(r.GetString(0)), (Model.LootKind)r.GetInt32(1), (Model.MoteTier)r.GetInt32(2),
@@ -293,17 +300,65 @@ public sealed class PathfinderStore : IDisposable
         return list;
     }
 
-    /// <summary>Kills outside any instance, oldest first: open-world hunting.</summary>
-    public List<KillRecord> OpenWorldKills(string character)
+    /// <summary>Every character's dings to a level above <paramref name="cap"/>, oldest first: the proof an expansion is owned (<see cref="Ownership.EvidenceIn"/>).</summary>
+    public List<LevelRecord> DingsPast(int cap)
     {
-        using var cmd = Cmd("SELECT time, zone, difficulty, level, mob, pct, party, secs, xp_unknown FROM kills WHERE character = $c AND visit_id IS NULL ORDER BY time");
-        cmd.Parameters.AddWithValue("$c", character);
-        var list = new List<KillRecord>();
+        using var cmd = Cmd("SELECT time, kind, level, detail FROM levels WHERE kind = 'ding' AND level > $l ORDER BY time");
+        cmd.Parameters.AddWithValue("$l", cap);
+        var list = new List<LevelRecord>();
         using var r = cmd.ExecuteReader();
         while (r.Read())
-            list.Add(new KillRecord(DateTime.Parse(r.GetString(0)), null, r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetInt32(2),
-                r.IsDBNull(3) ? null : r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetDouble(5), r.GetInt32(6) == 1, r.IsDBNull(7) ? null : r.GetDouble(7), r.GetInt32(8) == 1));
+            list.Add(new LevelRecord(DateTime.Parse(r.GetString(0)), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt32(2), r.IsDBNull(3) ? null : r.GetString(3)));
         return list;
+    }
+
+    /// <summary>
+    /// What every character's kills say about each expansion past the first (<see cref="OwnershipEvidence.Of"/>): each one's kills at the
+    /// old cap (and in the expansion's zones), and whether any kill of it ever had an XP line. Read once at start.
+    /// </summary>
+    public List<OwnershipEvidence> KillEvidence(IReadOnlyList<Expansion> shipped)
+    {
+        var found = new List<OwnershipEvidence>();
+        var seen = new Dictionary<string, bool>();   // asked only of characters with kills to judge
+        bool XpSeen(string character)
+        {
+            if (seen.TryGetValue(character, out var yes)) return yes;
+            using var q = Cmd("SELECT EXISTS (SELECT 1 FROM kills WHERE character = $c AND (xp_unknown = 1 OR pct > 0))");
+            q.Parameters.AddWithValue("$c", character);
+            return seen[character] = Convert.ToInt64(q.ExecuteScalar()) == 1;
+        }
+        for (int i = 1; i < shipped.Count; i++)
+        {
+            int cap = shipped[i - 1].LevelCap;
+            var zones = shipped[i].Zones ?? [];
+            var sql = "SELECT character, time, zone, level, pct, xp_unknown FROM kills WHERE time >= $t AND (level >= $l" +
+                string.Concat(zones.Select((_, z) => $" OR zone = $z{z}")) + ") ORDER BY character, time";
+            using var cmd = Cmd(sql);
+            // Every proof and every silent run falls on or after the expansion's day, so older kills are never read.
+            cmd.Parameters.AddWithValue("$t", Iso(shipped[i].From));
+            cmd.Parameters.AddWithValue("$l", cap);
+            for (int z = 0; z < zones.Count; z++) cmd.Parameters.AddWithValue($"$z{z}", zones[z]);
+            var byCharacter = new Dictionary<string, List<KillRecord>>();
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                {
+                    if (!byCharacter.TryGetValue(r.GetString(0), out var list)) byCharacter[r.GetString(0)] = list = [];
+                    list.Add(new KillRecord(DateTime.Parse(r.GetString(1)), null, r.IsDBNull(2) ? null : r.GetString(2), null,
+                        r.IsDBNull(3) ? null : r.GetInt32(3), null, r.GetDouble(4), false, null, r.GetInt32(5) == 1));
+                }
+            foreach (var (character, kills) in byCharacter)
+                if (OwnershipEvidence.Of(OwnershipFacts.From(kills, [], XpSeen(character)), shipped[i], cap) is { } e) found.Add(e);
+        }
+        return found;
+    }
+
+    /// <summary>The first ding above <paramref name="cap"/> on any character, and whose it was: what the Settings row names as the proof (kunark-owned-choice). Null with none.</summary>
+    public (string Character, LevelRecord Ding)? FirstDingPast(int cap)
+    {
+        using var cmd = Cmd("SELECT character, time, kind, level, detail FROM levels WHERE kind = 'ding' AND level > $l ORDER BY time LIMIT 1");
+        cmd.Parameters.AddWithValue("$l", cap);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetString(0), new LevelRecord(DateTime.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4))) : null;
     }
 
     /// <summary>Drops above T5 (Greater and up).</summary>

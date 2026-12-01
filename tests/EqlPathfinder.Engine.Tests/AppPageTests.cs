@@ -178,4 +178,30 @@ public class AppPageTests
         Assert.True(string.IsNullOrWhiteSpace(own.Groups["body"].Value), "the render's OnStartup does something: " + own.Groups["body"].Value.Trim());
         Assert.Matches(new Regex(@"\bnew\s+" + own.Groups["name"].Value + @"\s*\("), preview);
     }
+
+    /// <summary>
+    /// The window's messages are a JsonDocument that OnMessage disposes when it returns. An async handler that reads
+    /// its JsonElement after its first await reads a disposed document, throws, and the page never hears back: Ask's
+    /// route preview sat on "Working it out…" for ever (report #29, 0.10.38). No test can load the window, so this
+    /// reads its source: each async handler that takes a JsonElement is handed a Clone() at every call, or reads the
+    /// element only before it first waits.
+    /// </summary>
+    [Fact]
+    public void AWindowHandlerReadsItsMessageBeforeItWaits()
+    {
+        var window = File.ReadAllText(Path.Combine(WebDir(), "..", "MainWindow.xaml.cs"));
+        var handlers = new Regex(@"async\s+(?:void|Task)\s+(?<name>\w+)\s*\(\s*JsonElement\??\s+(?<p>\w+)\s*\)\s*\{(?<body>.*?)\n    \}", RegexOptions.Singleline);
+        var found = handlers.Matches(window);
+        var late = new List<string>();
+        foreach (Match h in found)
+        {
+            string name = h.Groups["name"].Value, p = h.Groups["p"].Value, body = h.Groups["body"].Value;
+            var calls = Regex.Matches(window, @"\b" + name + @"\((?<arg>[^;]*)\);").Select(c => c.Groups["arg"].Value).ToList();
+            if (calls.Count > 0 && calls.All(a => a.Contains(".Clone()"))) continue;
+            int wait = body.IndexOf("await ", StringComparison.Ordinal);
+            if (wait >= 0 && Regex.IsMatch(body[wait..], @"\b" + p + @"\b")) late.Add(name);
+        }
+        Assert.True(found.Count >= 2, "the handlers' pattern no longer finds SendAsk and SendRoutePreview");
+        Assert.Empty(late);
+    }
 }

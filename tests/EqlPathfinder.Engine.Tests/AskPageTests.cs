@@ -30,6 +30,11 @@ public sealed class AskPages : IAsyncLifetime
     internal JsonObject TooLittle { get; private set; } = null!;
     /// <summary>The same level with crawls played and none with a rate (sample-gates): too little, not none.</summary>
     internal JsonObject AllUnrated { get; private set; } = null!;
+    /// <summary>The farm at the new cap of 55 with no farming there (ask-bands-past-cap): read as "new cap".</summary>
+    internal PageRun FarmAtNewCap { get; private set; } = null!;
+    internal PageRun DamageAtNewCap { get; private set; } = null!;
+    internal JsonObject NoFarmAt55 { get; private set; } = null!;
+    internal JsonObject DamageAt55 { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -39,10 +44,15 @@ public sealed class AskPages : IAsyncLifetime
         var first = await PageMessage.Answer(PageMessage.LevelFromHere);
         RouteAsLogged = await PageMessage.Answer(PageMessage.Level1To20);
         RouteCountsSet = await PageMessage.Answer(PageMessage.Level1To20, countsSet: true);
+        // An equal way: the engine says "even" (docs/specs/even-and-durations.md); the page writes "even", never "+0 min".
+        var route = RouteAsLogged["route"]!.AsObject();
+        route["alternatives"] = new JsonArray(new JsonObject { ["place"] = "Equal Hollow", ["difficulty"] = 4, ["whole"] = true, ["minutes"] = route["minutes"]!.GetValue<double>(), ["way"] = "even" });
         NoFarm = await PageMessage.Answer(PageMessage.FarmAtMyLevel);
         TooLittle = await PageMessage.Answer(PageMessage.FarmOneLevelDown);
-        AllUnrated = ((JsonObject)TooLittle.DeepClone()).With("farm.crawls", 0).With("farm.unrated", 3).With("noRateLeftOut", 3);
+        AllUnrated = ((JsonObject)TooLittle.DeepClone()).With("farm.crawls", 0).With("farm.unrated", 3).With("noRateLeftOut", 3).With("leftOut", 3);
+        NoFarmAt55 = ((JsonObject)NoFarm.DeepClone()).With("level", 55).With("levelCap", 55).With("farm.at", 55).With("farm.band", "55");
 
+        DamageAt55 = ((JsonObject)NoFarmAt55.DeepClone()).With("q", "dmg").With("damage.at", 55).With("damage.band", "55");
         var opened = await PageRuns.AtOnce(
             h => h.Run("ask",
                 PageStep.Send(countsSet), PageStep.Send(firstCountsSet),
@@ -52,8 +62,14 @@ public sealed class AskPages : IAsyncLifetime
             h => h.Run("ask",
                 PageStep.Send(AsLogged), PageStep.Send(first),
                 PageStep.Click("#askBody [data-ask-q=\"farm\"]"), PageStep.Send(NoFarm), PageStep.Read("none"),
-                PageStep.Click("#askBody [data-ask-step=\"at\"][data-d=\"-1\"]"), PageStep.Send(TooLittle), PageStep.Read("too little"), PageStep.Send(AllUnrated), PageStep.Read("unrated")));
-        (Level, Farm) = (opened.Runs[0], opened.Runs[1]);
+                PageStep.Click("#askBody [data-ask-step=\"at\"][data-d=\"-1\"]"), PageStep.Send(TooLittle), PageStep.Read("too little"), PageStep.Send(AllUnrated), PageStep.Read("unrated"), PageStep.Click("#askBody [data-info=\"askLeftOut\"]"), PageStep.Read("unrated tip")),
+            h => h.Run("ask",
+                PageStep.Send(AsLogged), PageStep.Send(first),
+                PageStep.Click("#askBody [data-ask-q=\"farm\"]"), PageStep.Send(NoFarmAt55), PageStep.Read("new cap")),
+            h => h.Run("ask",
+                PageStep.Send(AsLogged), PageStep.Send(first),
+                PageStep.Click("#askBody [data-ask-q=\"dmg\"]"), PageStep.Send(DamageAt55), PageStep.Read("damage at cap")));
+        (Level, Farm, FarmAtNewCap, DamageAtNewCap) = (opened.Runs[0], opened.Runs[1], opened.Runs[2], opened.Runs[3]);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -115,6 +131,15 @@ public class AskPageTests(AskPages pages) : IClassFixture<AskPages>
         Assert.DoesNotContain("Set counts", ask);
     }
 
+    /// <summary>An equal way reads "even" in the Other ways column, never "+0 min".</summary>
+    [Fact]
+    public void AnEqualWayReadsEvenNotPlusZeroMinutes()
+    {
+        var ask = pages.Level.At("asks").Text("askBody");
+        Assert.Matches(@"Equal Hollow the whole way\s+\S+ \S+\s+even", ask);
+        Assert.DoesNotContain("+0 min", ask);
+    }
+
     /// <summary>Set counts in Ask's answer opens Roster with its count entry ready.</summary>
     [Fact]
     public void SetCountsOnAskOpensRostersCountEntry()
@@ -134,6 +159,28 @@ public class AskPageTests(AskPages pages) : IClassFixture<AskPages>
         Assert.DoesNotContain("Too little farming", ask);
         Assert.DoesNotContain("to rank a place", ask);
         Assert.DoesNotContain("a place ranks once", ask);
+    }
+
+    /// <summary>
+    /// At the cap of 55 the farm answer is the cap's own, so it reads "at 55" as it read "at 50", with no "counts levels"
+    /// beside the stepper (ask-bands-past-cap). ask.js reads the band "50" as the cap, so a band "55" would come out "levels 55".
+    /// </summary>
+    [Fact]
+    public void TheDamageNoteAtTheNewCapReadsAt55()
+    {
+        var ask = pages.DamageAtNewCap.At("damage at cap").Text("askBody");
+        Assert.Contains("per active second at 55", ask);
+        Assert.DoesNotContain("levels 55", ask);
+    }
+
+    [Fact]
+    public void NoFarmingAtTheNewCapReadsAt55()
+    {
+        var ask = pages.FarmAtNewCap.At("new cap").Text("askBody");
+        Assert.Contains("Best mote farm at level", ask);
+        Assert.Contains("No farming at 55 since the patch in your logs\n", ask);
+        Assert.DoesNotContain("levels 55", ask);
+        Assert.DoesNotContain("counts levels", ask);
     }
 
     /// <summary>
@@ -160,7 +207,10 @@ public class AskPageTests(AskPages pages) : IClassFixture<AskPages>
         var ask = pages.Farm.At("unrated").Text("askBody");
         Assert.Contains($"Too little farming at {Where(pages.AllUnrated)} since the patch in your logs to rank a place", ask);
         Assert.Contains("Your logs have 3 crawls there, none with a rate yet: a rate starts at 8 kills, or when the crawl is finished.", ask);
-        Assert.Contains("Left out: 3 crawls at", ask);
+        Assert.Contains("Left out: 3 of your visits", ask);
+        var tip = pages.Farm.At("unrated tip").Text("infoPop");
+        Assert.Contains("No rate: crawls at ", tip);
+        Assert.Contains(" you didn't finish, under 8 kills", tip);
         Assert.DoesNotContain("No farming", ask);
     }
 }

@@ -43,11 +43,15 @@ public static partial class Campaign
         private readonly List<int> _skip = [];
         private readonly int _kept;
         private readonly ComboPlacement _combos;
+        private readonly RankZones _zones;
+        private readonly int[] _tops;
 
         public PlanBuilder(CampaignPlan plan, IReadOnlyDictionary<string, int> classRanks, IReadOnlyDictionary<string, int> raceRanks,
             IReadOnlyList<int>? done, Func<IReadOnlyList<string>, double>? quality, IReadOnlyList<CampaignOffPlan>? off)
         {
             _plan = plan;
+            _zones = plan.Zones ?? RankZones.Single;
+            _tops = new int[_zones.Count];
             _classRanks = classRanks;
             _raceRanks = raceRanks;
             _quality = quality;
@@ -69,7 +73,7 @@ public static partial class Campaign
             BuildClassRuns();
             BuildRaceRuns();
             var skip = _result.Select((_, i) => i < _skip.Count ? _skip[i] : 0).ToArray();
-            Improve(_result, _kept, skip, _plan, _classRanks, _raceRanks, QualityOf, Prio);
+            Improve(_result, _kept, skip, _plan, _classRanks, _raceRanks, QualityOf, Prio, _zones);
             return _result;
         }
 
@@ -145,13 +149,7 @@ public static partial class Campaign
             }
         }
 
-        private int Prio(string key)
-        {
-            if (!_ranked) { int i = _plan.First.IndexOf(key); return i < 0 ? 0 : _plan.First.Count - i; }
-            if (!key.StartsWith("class:")) return 0;
-            int k = _rankedClasses.FindIndex(w => w.Key == key[6..]);
-            return k < 0 ? 0 : _rankedClasses.Count - k;
-        }
+        private int Prio(string key) => PrioOf(_plan, key);
 
         private int RaceRankOrder(string race)
         {
@@ -164,6 +162,18 @@ public static partial class Campaign
             if (_quality == null) return 0;
             var k = ClassNames.TrioKey(trio);
             return _qualityCache.TryGetValue(k, out var v) ? v : _qualityCache[k] = _quality(trio);
+        }
+
+        /// <summary>The XP of a run of <paramref name="trio"/> after the reincarnation it adds, over the bars (<see cref="Planner.RunCost"/>); the race never counts.</summary>
+        private double RunCost(string[] trio)
+        {
+            for (int z = 0; z < _tops.Length; z++)
+            {
+                int top = 0;
+                foreach (var c in trio) top = Math.Max(top, _pc[c] + _zones.ClassOff[z][ClassIndex[c]] + 1);
+                _tops[z] = Math.Max(0, top);
+            }
+            return Planner.RunCost(_zones.Weights, _tops);
         }
 
         private int FewestAfter(string[] trio) =>
@@ -200,13 +210,13 @@ public static partial class Campaign
         {
             int k = 3 - must.Count;
             string[]? best = null;
-            (int Top, double K, double Q, int Sum) bestKey = default;
+            (double Top, double K, double Q, int Sum) bestKey = default;
             bool check = _combos.HasConstraints && !anyTrio;
             void TryCandidate(string[] t)
             {
                 if (check && !_combos.Allowed(t, _pc)) return;
-                var key = (t.Max(c => _pc[c] + 1), _combos.KeptScore(t, _result), QualityOf(t), t.Sum(c => _pc[c]));
-                if (best == null || key.Item1 < bestKey.Top || key.Item1 == bestKey.Top && (key.Item2 > bestKey.K + 1e-9
+                var key = (RunCost(t), _combos.KeptScore(t, _result), QualityOf(t), t.Sum(c => _pc[c]));
+                if (best == null || key.Item1 < bestKey.Top - 1e-9 || Math.Abs(key.Item1 - bestKey.Top) <= 1e-9 && (key.Item2 > bestKey.K + 1e-9
                     || Math.Abs(key.Item2 - bestKey.K) <= 1e-9 && (key.Item3 > bestKey.Q + 1e-9
                     || Math.Abs(key.Item3 - bestKey.Q) <= 1e-9 && key.Item4 < bestKey.Sum))) { best = t; bestKey = key; }
             }
@@ -221,14 +231,14 @@ public static partial class Campaign
         private string[]? AnyAllowed(List<string> must)
         {
             string[]? best = null;
-            (int Fewest, int Top, double K, double Q, int Sum) bestKey = default;
+            (int Fewest, double Top, double K, double Q, int Sum) bestKey = default;
             for (int a = 0; a < Abbrevs.Count; a++)
                 for (int b = a + 1; b < Abbrevs.Count; b++)
                     for (int c = b + 1; c < Abbrevs.Count; c++)
                     {
                         string[] t = [Abbrevs[a], Abbrevs[b], Abbrevs[c]];
                         if (!must.All(t.Contains) || !_combos.Allowed(t, _pc)) continue;
-                        var key = (FewestAfter(t), t.Max(x => _pc[x] + 1), _combos.KeptScore(t, _result), QualityOf(t), t.Sum(x => _pc[x]));
+                        var key = (FewestAfter(t), RunCost(t), _combos.KeptScore(t, _result), QualityOf(t), t.Sum(x => _pc[x]));
                         bool better = best == null || key.Item1 != bestKey.Fewest ? best == null || key.Item1 < bestKey.Fewest
                             : key.Item2 != bestKey.Top ? key.Item2 < bestKey.Top
                             : Math.Abs(key.Item3 - bestKey.K) > 1e-9 ? key.Item3 > bestKey.K
@@ -244,11 +254,9 @@ public static partial class Campaign
             if (open.Count == 0) open = [.. ClassNames.Races];
             if (_ranked)
             {
-                int top = trio.Max(c => _pc[c] + 1);
                 var now = _rankedRaces.FirstOrDefault(w => w.UnlockNow && open.Contains(w.Key) && _dr[w.Key] > 0);
                 if (now != null) return now.Key;
-                return open.OrderBy(r => Math.Max(_pr[r] + 1, top))
-                    .ThenBy(r => _dr[r] > 0 ? 0 : 1)
+                return open.OrderBy(r => _dr[r] > 0 ? 0 : 1)
                     .ThenBy(r => _dr[r] > 0 ? RaceRankOrder(r) : int.MaxValue)
                     .ThenBy(r => _dr[r] > 0 && RaceRankOrder(r) == int.MaxValue ? _raceRanks.GetValueOrDefault(r) : 0)
                     .ThenBy(r => _dr[r] > 0 ? 0 : _pr[r])
@@ -277,7 +285,7 @@ public static partial class Campaign
     /// Plan cost comparison order: every class goal met, lowest XP to level, earlier class ranks and Completionist,
     /// combo retention, preferences, then earlier race ranks.
     /// </summary>
-    private readonly record struct Cost(bool Met, double Xp, double ClassSoon, double Kept, double Prefer, double RaceSoon)
+    internal readonly record struct Cost(bool Met, double Xp, double ClassSoon, double Kept, double Prefer, double RaceSoon)
     {
         public bool BetterThan(Cost o) =>
             Met != o.Met ? Met
@@ -287,6 +295,23 @@ public static partial class Campaign
             : Math.Abs(Prefer - o.Prefer) > 1e-9 ? Prefer > o.Prefer
             : RaceSoon > o.RaceSoon + 1e-9;
     }
+
+    /// <summary>How much you want a "class:XXX" first: the ranked order when ranked, else What you want first.</summary>
+    private static int PrioOf(CampaignPlan plan, string key)
+    {
+        if (!plan.Ranked) { int i = plan.First.IndexOf(key); return i < 0 ? 0 : plan.First.Count - i; }
+        if (!key.StartsWith("class:")) return 0;
+        var ranked = (plan.ClassOrder ?? []).Where(w => ClassIndex.ContainsKey(w.Key)).ToList();
+        int k = ranked.FindIndex(w => w.Key == key[6..]);
+        return k < 0 ? 0 : ranked.Count - k;
+    }
+
+    /// <summary>The classes an Unlock now row keeps in their back-to-back runs: <see cref="Improve"/> never trades them.</summary>
+    private static HashSet<string> StayPut(CampaignPlan plan) => plan.Ranked ? (plan.ClassOrder ?? []).Where(w => w.UnlockNow).Select(w => w.Key).ToHashSet() : [];
+
+    /// <summary>True when <see cref="Improve"/> would not trade <paramref name="earlier"/> (in the earlier loadout) with <paramref name="later"/>.</summary>
+    private static bool TradeBarred(CampaignPlan plan, HashSet<string> stay, string earlier, string later) =>
+        PrioOf(plan, "class:" + earlier) > PrioOf(plan, "class:" + later) || stay.Contains(earlier) || stay.Contains(later);
 
     private static readonly Dictionary<string, int> ClassIndex = Abbrevs.Select((c, i) => (c, i)).ToDictionary(x => x.c, x => x.i);
     private static readonly Dictionary<string, int> RaceIndex = ClassNames.Races.Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i);
@@ -298,7 +323,7 @@ public static partial class Campaign
     /// </summary>
     private static void Improve(List<CampaignLoadout> ls, int from, int[] skip, CampaignPlan plan,
         IReadOnlyDictionary<string, int> classRanks, IReadOnlyDictionary<string, int> raceRanks,
-        Func<string[], double> quality, Func<string, int> prio)
+        Func<string[], double> quality, Func<string, int> prio, RankZones zones)
     {
         if (ls.Count - from < 2) return;
         var startC = Abbrevs.Select(c => classRanks.GetValueOrDefault(c)).ToArray();
@@ -307,10 +332,10 @@ public static partial class Campaign
         var combos = plan.Combos ?? [];
         var wanted = combos.Where(c => !c.Apart).ToList();
         var protectedTrios = combos.Where(c => !c.Apart && c.IsHeld() && c.Classes.Count == 3).ToList();
-        var stay = plan.Ranked ? (plan.ClassOrder ?? []).Where(w => w.UnlockNow).Select(w => w.Key).ToHashSet() : [];
+        var stay = StayPut(plan);
         bool Protected(CampaignLoadout l) => protectedTrios.Any(c => c.Classes.All(l.Classes.Contains));
 
-        Cost Measure() => MeasurePlanCost(ls, from, skip, startC, startR, goals, wanted, quality);
+        Cost Measure() => MeasurePlanCost(ls, from, skip, startC, startR, goals, wanted, quality, zones);
 
         var best = Measure();
         int broke = ComboPlacement.CountBrokenRuns(combos, ls, skip, startC, ClassIndex);
@@ -325,8 +350,8 @@ public static partial class Campaign
                         for (int b = 0; b < 3; b++)
                         {
                             string x = ls[i].Classes[a], y = ls[j].Classes[b];
-                            if (x == y || ls[i].Classes.Contains(y) || ls[j].Classes.Contains(x) || prio("class:" + x) > prio("class:" + y)) continue;
-                            if (stay.Contains(x) || stay.Contains(y)) continue;   // an Unlock now class keeps its back-to-back runs
+                            if (x == y || ls[i].Classes.Contains(y) || ls[j].Classes.Contains(x)) continue;
+                            if (TradeBarred(plan, stay, x, y)) continue;   // a class you want first moves no later; an Unlock now class keeps its back-to-back runs
                             ls[i].Classes[a] = y; ls[j].Classes[b] = x;
                             int nb = broke == 0 && combos.Count == 0 ? 0 : ComboPlacement.CountBrokenRuns(combos, ls, skip, startC, ClassIndex);
                             var v = Measure();
@@ -338,9 +363,10 @@ public static partial class Campaign
         }
     }
 
-    private static Cost MeasurePlanCost(List<CampaignLoadout> ls, int from, int[] skip, int[] startC, int[] startR,
-        (int I, int T)[] goals, List<CampaignCombo> wanted, Func<string[], double> quality)
+    internal static Cost MeasurePlanCost(List<CampaignLoadout> ls, int from, int[] skip, int[] startC, int[] startR,
+        (int I, int T)[] goals, List<CampaignCombo> wanted, Func<string[], double> quality, RankZones zones)
     {
+        var tops = new int[zones.Count];
         var pc = (int[])startC.Clone();
         var pr = (int[])startR.Clone();
         int total = 0;
@@ -357,18 +383,19 @@ public static partial class Campaign
             {
                 if (p < skip[i]) continue;
                 n++;
-                int top = 0;
                 foreach (var c in ci)
-                {
                     if (++pc[c] <= ClassNames.MaxPassiveRank) classSoon += total - n;
-                    top = Math.Max(top, pc[c]);
-                }
                 if (++pr[ri] <= ClassNames.MaxPassiveRank) raceSoon += total - n;
-                top = Math.Max(top, pr[ri]);
                 int c2 = pc.Min();
                 if (c2 > comp && c2 <= ClassNames.MaxPassiveRank) classSoon += total - n;
                 comp = c2;
-                xp += Planner.XpMultiplier(top);
+                for (int z = 0; z < tops.Length; z++)
+                {
+                    int top = 0;
+                    foreach (var c in ci) top = Math.Max(top, pc[c] + zones.ClassOff[z][c]);
+                    tops[z] = Math.Max(0, top);
+                }
+                xp += Planner.RunCost(zones.Weights, tops);
                 q += lq;
                 foreach (var c in wanted) if (c.Classes.All(l.Classes.Contains)) kept++;
             }

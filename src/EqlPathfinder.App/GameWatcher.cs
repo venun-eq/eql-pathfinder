@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
+using EqlPathfinder.Engine.IO;
 
 namespace EqlPathfinder.App;
 
@@ -13,8 +14,14 @@ internal sealed class GameWatcher : IDisposable
     private const string ProcessName = "eqgame";
     private readonly DispatcherTimer _timer;
 
-    public GameWatcher()
+    private readonly Func<string?> _logsDir;
+    private DateTime? _processSeenAt;
+    // The game logs right up to its close, after the last 3 s sighting; nothing writes the log once it has closed.
+    private static readonly TimeSpan CloseGrace = TimeSpan.FromSeconds(30);
+
+    public GameWatcher(Func<string?>? logsDir = null)
     {
+        _logsDir = logsDir ?? (() => null);
         (Running, var started) = Check();
         if (Running) StartedAt = started ?? DateTime.Now;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -34,9 +41,18 @@ internal sealed class GameWatcher : IDisposable
     public DateTime? StartedAt { get; private set; }
     public event Action<bool>? Changed;
 
-    public static bool IsRunning() => Check().Running;
+    public static bool IsRunning() => CheckProcess().Running;
 
-    private static (bool Running, DateTime? Started) Check()
+    /// <summary>The process first; failing that, a log written in the last few minutes (a client in Windows Sandbox can't be seen).</summary>
+    private (bool Running, DateTime? Started) Check()
+    {
+        var (found, started) = CheckProcess();
+        if (found) _processSeenAt = DateTime.Now;
+        else if (GameLogActivity.IsFresh(_logsDir(), DateTime.Now, _processSeenAt + CloseGrace)) return (true, null);
+        return (found, started);
+    }
+
+    private static (bool Running, DateTime? Started) CheckProcess()
     {
         var ps = Process.GetProcessesByName(ProcessName);
         DateTime? started = null;

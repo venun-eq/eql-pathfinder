@@ -35,22 +35,22 @@ public class StoreUpgradeTests
 
             using (var first = new PathfinderStore(db))
             {
-                var old = Assert.Single(first.OpenWorldKills("Old_oggok"));
+                var old = Assert.Single(first.KillsSince("Old_oggok", DateTime.MinValue));
                 Assert.False(old.XpUnknown);
                 Assert.Equal(1.5, old.Percent);
             }
             using (var second = new PathfinderStore(db))   // the column is there now: no second ALTER
             {
-                Assert.False(Assert.Single(second.OpenWorldKills("Old_oggok")).XpUnknown);
+                Assert.False(Assert.Single(second.KillsSince("Old_oggok", DateTime.MinValue)).XpUnknown);
 
                 var log = Path.Combine(dir, TestLog.LiveName);
                 File.WriteAllLines(log, [
                     "[Sun Nov 15 10:01:00 2026] You gain experience!",
                     "[Sun Nov 15 10:01:00 2026] You have slain a ghoul!",
                 ]);
-                using (var svc = new TrackerService(second, TestLog.Logs(log), new TrackerOptions()))
+                using (var svc = new TrackerService(second, TestLog.Logs(log), new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 15, 11, 0, 0))))
                     await svc.ImportHistoryAsync();
-                Assert.True(Assert.Single(second.OpenWorldKills(TestLog.Key)).XpUnknown);
+                Assert.True(Assert.Single(second.KillsSince(TestLog.Key, DateTime.MinValue)).XpUnknown);
             }
         }
         finally

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Routes: your choices</title>
+<style>
+  body { margin: 0; background: #0f1318; color: #e7e9ec; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; padding: 28px 32px 80px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .intro { color: #aab1ba; max-width: 900px; }
+  section.choice { background: #171c23; border: 1px solid #262d36; border-radius: 12px; padding: 20px 22px; margin-top: 22px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .why { color: #aab1ba; margin: 0 0 12px; max-width: 980px; }
+  label.opt { display: block; border: 1px solid #2c343e; border-radius: 10px; padding: 10px 14px; margin-top: 8px; cursor: pointer; }
+  label.opt:has(input:checked) { border-color: #d9b46a; background: #2a2417; }
+  label.opt b { font-weight: 650; }
+  .pick { color: #d9b46a; font-size: 12.5px; margin-left: 6px; }
+  .cost { color: #aab1ba; display: block; margin: 2px 0 0 24px; font-size: 14px; }
+  .pics { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+  .pics figure { margin: 0; flex: 1 1 360px; }
+  .pics img { width: 100%; border: 1px solid #262d36; border-radius: 8px; cursor: zoom-in; }
+  .pics figcaption { color: #8a929c; font-size: 12.5px; margin-top: 4px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 64px; margin-top: 12px; background: #0f1318; color: #e7e9ec; border: 1px solid #2c343e; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  .bar { position: sticky; bottom: 0; background: #0f1318ee; border-top: 1px solid #262d36; padding: 12px 32px; display: flex; gap: 12px; align-items: center; justify-content: center; }
+  button { background: #d9b46a; color: #15120a; border: 0; border-radius: 8px; padding: 9px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+  button.plain { background: #232a33; color: #e7e9ec; }
+  #status { color: #aab1ba; }
+  pre#out { display: none; white-space: pre-wrap; background: #171c23; border: 1px solid #262d36; border-radius: 8px; padding: 12px; margin-top: 18px; }
+  .zoom { position: fixed; inset: 0; background: #000d; display: none; align-items: center; justify-content: center; cursor: zoom-out; }
+  .zoom img { max-width: 96vw; max-height: 96vh; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Routes: your choices</h1>
+  <p class="intro">Five choices for the routes feature, as the player sees it once every draft has shipped. My pick is preselected in each. The numbers are made up, and consistent with the table in routes-design.md (a relevel 1&ndash;50 at +30% XP to level). Change a pick, add a note if you like, then press Save: the page keeps your picks in this browser and downloads them as <code>routes-choices.json</code> for the next session to read. Click a picture to see it full size.</p>
+
+  <section class="choice" data-id="shape">
+    <h2>1. The shape of the setting</h2>
+    <p class="why">One personal setting says how a player relevels; the route, Home and the overlay follow it. Which kind of control is it?</p>
+    <label class="opt"><input type="radio" name="shape" value="A-presets" checked> <b>A. Three choices, each with its trade</b><span class="pick">my pick</span>
+      <span class="cost">Most motes / Balanced / Fastest, each showing the player's own hours and T5-eq. A regular takes any switch level from the table as their own ("Yours: D4 to 45"). One click for a casual player; nothing hidden from a regular.</span></label>
+    <label class="opt"><input type="radio" name="shape" value="B-hour-worth"> <b>B. What's an hour worth to you?</b>
+      <span class="cost">A T5-eq-per-hour number. Exact, but game math: nobody knows their number before they see the table, so it needs a recommended default anyway (rule 7).</span></label>
+    <label class="opt"><input type="radio" name="shape" value="C-switch-level"> <b>C. D4 until level N, then fastest</b>
+      <span class="cost">How players say it ("D4 from 1-35"). But the number doesn't follow their rates or a new cap, and shows no cost until they look.</span></label>
+    <div class="pics">
+      <figure><img src="setting-options.png" alt="The three shapes side by side"><figcaption>A, B and C side by side</figcaption></figure>
+      <figure><img src="settings-how-you-play.png" alt="Settings, How you play"><figcaption>A in Settings &rarr; How you play</figcaption></figure>
+      <figure><img src="tour-how-you-level.png" alt="Tour step"><figcaption>A in the tour</figcaption></figure>
+      <figure><img src="ask-route.png" alt="Ask, your route"><figcaption>A in Ask, with every switch level, pins, token crawls and travel</figcaption></figure>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="words">
+    <h2>2. The words</h2>
+    <p class="why">The names on the three choices.</p>
+    <label class="opt"><input type="radio" name="words" value="most-motes-balanced-fastest" checked> <b>Most motes / Balanced / Fastest</b><span class="pick">my pick</span>
+      <span class="cost">Each says what it gives the most of. "Fastest" is the word the app already uses for the fastest place.</span></label>
+    <label class="opt"><input type="radio" name="words" value="motes-balanced-speed"> <b>Motes / Balanced / Speed</b>
+      <span class="cost">Shorter. "Motes" reads as a topic rather than a choice, and "Speed" is a word the app doesn't use elsewhere.</span></label>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="default">
+    <h2>3. The default</h2>
+    <p class="why">What a player who never opens the setting gets.</p>
+    <label class="opt"><input type="radio" name="default" value="like-you-play" checked> <b>Like you play</b><span class="pick">my pick</span>
+      <span class="cost">The difficulty the player's last 3 relevels played most at each band; Balanced until they've finished one. Nobody is told their own way is wrong (rule 19), and nothing changes for them on day one.</span></label>
+    <label class="opt"><input type="radio" name="default" value="fastest"> <b>Fastest</b>
+      <span class="cost">Matches the app's motto (rule 8, relevel faster). A D4 player would see their route say D0 from the start and be "off route" all the time.</span></label>
+    <label class="opt"><input type="radio" name="default" value="balanced"> <b>Balanced</b>
+      <span class="cost">One rule for everyone, easy to explain. Still puts some players off their own route on day one.</span></label>
+    <div class="pics">
+      <figure><img src="home-beta-notice.png" alt="Beta notice on Home"><figcaption>The one-time beta notice offers the choice, with Like I play first</figcaption></figure>
+      <figure><img src="home-new-player.png" alt="New player Home"><figcaption>A new player: Balanced until a relevel is finished</figcaption></figure>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="yardstick">
+    <h2>4. Home's yardstick</h2>
+    <p class="why">What "ahead" and "behind" on Home are measured against, now band by band.</p>
+    <label class="opt"><input type="radio" name="yardstick" value="usual-plus-best-same-way" checked> <b>Your usual at each band and difficulty, and your best only when a relevel was played the same way</b><span class="pick">my pick</span>
+      <span class="cost">Like for like (rule 18). The best line appears only when it's a fair race; otherwise it's left off rather than shown against a different way of playing.</span></label>
+    <label class="opt"><input type="radio" name="yardstick" value="usual-only"> <b>Your usual only</b>
+      <span class="cost">Simpler. Loses the "race your best" line the regulars use.</span></label>
+    <div class="pics">
+      <figure><img src="home-before.png" alt="Home today"><figcaption>Before: Home today</figcaption></figure>
+      <figure><img src="home-after.png" alt="Home after"><figcaption>After: band by band, the route dashed ahead</figcaption></figure>
+      <figure><img src="home-kunark.png" alt="Home at Kunark"><figcaption>Kunark: cap 55, usual XP from 51</figcaption></figure>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="offroute">
+    <h2>5. Off your route</h2>
+    <p class="why">The player has played at least 1 h and 2 crawls at a difficulty their route doesn't have there.</p>
+    <label class="opt"><input type="radio" name="offroute" value="notice" checked> <b>A notice on Home: "Fastest from here" or "Keep my route"</b><span class="pick">my pick</span>
+      <span class="cost">The player sees what happened and decides; comparisons stay fair either way, band by band. One more card, once a relevel at most.</span></label>
+    <label class="opt"><input type="radio" name="offroute" value="silent"> <b>Follow silently for this relevel; only the route line says so</b>
+      <span class="cost">No card. The route changes under the player without asking, which they may not notice until "to go" jumps.</span></label>
+    <div class="pics">
+      <figure><img src="home-off-route.png" alt="Off route notice"><figcaption>The notice</figcaption></figure>
+      <figure><img src="overlay-after.png" alt="Overlay"><figcaption>The overlay follows the route (NEXT, to go)</figcaption></figure>
+      <figure><img src="relevels-after.png" alt="Relevels"><figcaption>History &rarr; Relevels by band</figcaption></figure>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+  <pre id="out"></pre>
+</main>
+<div class="bar"><button id="save">Save</button><button class="plain" id="copy">Copy as text</button><span id="status"></span></div>
+<div class="zoom" id="zoom"><img alt=""></div>
+<script>
+  const KEY = "eqlpf-routes-choices";
+  const sections = [...document.querySelectorAll("section.choice")];
+  function collect() {
+    const o = { page: "routes-design/choices.html", saved: new Date().toISOString().slice(0, 10), choices: {} };
+    for (const s of sections) {
+      const r = s.querySelector("input:checked");
+      o.choices[s.dataset.id] = { pick: r ? r.value : null, note: s.querySelector("textarea").value.trim() };
+    }
+    return o;
+  }
+  function restore() {
+    let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { return; }
+    if (!o) return;
+    for (const s of sections) {
+      const c = o.choices && o.choices[s.dataset.id]; if (!c) continue;
+      const r = s.querySelector(`input[value="${c.pick}"]`); if (r) r.checked = true;
+      s.querySelector("textarea").value = c.note || "";
+    }
+    document.getElementById("status").textContent = "Your saved picks are back.";
+  }
+  function show(o) { const p = document.getElementById("out"); p.textContent = JSON.stringify(o, null, 2); p.style.display = "block"; }
+  document.getElementById("save").onclick = () => {
+    const o = collect();
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch {}
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(o, null, 2)], { type: "application/json" }));
+    a.download = "routes-choices.json"; a.click();
+    show(o);
+    document.getElementById("status").textContent = "Saved: kept in this browser and downloaded as routes-choices.json.";
+  };
+  document.getElementById("copy").onclick = async () => {
+    const o = collect(); show(o);
+    try { await navigator.clipboard.writeText(JSON.stringify(o, null, 2)); document.getElementById("status").textContent = "Copied."; }
+    catch { document.getElementById("status").textContent = "Select the text below and copy it."; }
+  };
+  const z = document.getElementById("zoom");
+  document.querySelectorAll(".pics img").forEach(i => i.onclick = () => { z.querySelector("img").src = i.src; z.style.display = "flex"; });
+  z.onclick = () => z.style.display = "none";
+  restore();
+</script>
+</body>
+</html>

@@ -24,7 +24,7 @@ add the new form here, keep the old one (archived logs still use it), and add a 
 | Untiered mote | `You looted a Mote of Potential from …` (tier 4) | 2026-11-14 |
 | Condense | `You offered 12 Mote of Major Potential to Constructed Potential.` Fragments since the 11-17 patch: `You offered 2 Fragment of Major Potential to Constructed Potential.` (2026-11-17) | 2026-11 |
 | VTP | `You have been given: Void-Touched Potential` | 2026-11 |
-| Pet | `Jarann told you, 'Attacking a ghoul Master.'` (learns the pet name) | 2026-11-14 |
+| Pet | `Jarann told you, 'Attacking a ghoul Master.'` (learns the pet name). A summoned pet's name is yours until another pet tells you Master, it is slain, `Welcome to EverQuest Legends!` (a new session) or a reincarnation line; summoned names repeat between players | 2026-11-26 |
 | Melee | `You crush Garanel Rucksif for 113 points of damage.` (+ ` (Critical)`) | 2026-11-14 |
 | One point | `You slash Garanel Rucksif for 1 point of damage.` (the singular, in every shape above: "point", not "points") | 2026-11-19 |
 | Spell | `You hit Garanel Rucksif for 1297 points of fire damage by Bolt of Flame VI. (Critical)` | 2026-11-14 |
@@ -36,6 +36,20 @@ add the new form here, keep the old one (archived logs still use it), and add a 
 | Instance | `Player Venun creating instance Befallen 780.` / `X has asked you to join the instance: …` | 2026-11-14 |
 
 Chat (`Name tells General:1, '…'`, `Name says, '…'`, `You tell …`) is never parsed, except your pet's `told you, 'Attacking … Master.'`.
+
+
+## Casts that stop, and swings that don't land (fight meter only, 11-25)
+
+Read by `CombatParser`, for the fight meter's Landed column (docs/specs/hit-percentage.md).
+
+| Line | Meaning | Observed |
+|---|---|---|
+| `Your Odium X spell is interrupted.` | the cast of that spell stopped: not a try | yes, 71 on Venun's logs (Odium, Envenomed Bolt, Plague, Cessation of Life) |
+| `Your spell fizzles!` (19 characters, under the parser's usual length guard) | the cast last begun stopped | **not observed**: Venun's logs have none of his own |
+| `Your <spell> spell fizzles!` | that spell's cast stopped | **not observed** for you: the 105 on his logs are other players', all naming the spell |
+| `You regain your concentration and continue your casting.` | nothing changes: the cast goes on | yes |
+| `You try to kick a gnoll, but a gnoll dodges!` / `…, but miss!` / `parries!` / `ripostes!` / `blocks!` | a swing that didn't land, on the row its verb names (`LineParser.MeleeSkill`; slash, hit, crush, pierce are Melee) | yes |
+| `…, but you are protected.` | not a swing | yes |
 
 ## XP lines around a kill (checked 11-18)
 
@@ -100,7 +114,15 @@ at the NPC when it's made: **crawl or respawning**, and **solo or multiplayer**.
 **Zoning out and back in** (to get back to the entrance) is common, and is the same instance. In that log, 116
 entries went back into the same instance with no new one made and no crawl done: 40 within 2 minutes, 25 within 2 to
 10, 26 within 10 to 30 and 25 after longer. The crawl tracker and the fight meter continue the same visit within 10
-minutes, so the last 51 are split today. A new instance or a crawl done always starts the next one.
+minutes, so the last 51 were split before open-world-visits. The rule now (the user, 11-30): back into the same zone
+name (difficulty included) is the same visit while no removal line (`Standin has been removed from Befallen.`, always a
+Quit, written in or out, never at completion) for the place has come since, no crawl is done, no new instance of it is
+made or joined, no camp (a new session's welcome), no change of loadout (a level that isn't the next one, or a swap row) and it is
+within 30 minutes (`EngineState.ResumeMinutes`); the minutes outside are the visit's pause. The log can't say a loadout changed
+before it shows, so a /who, ding or swap that shows it after the return, with no kill or loot since, undoes the return
+(`Tracker.EndTheReturn`: the crawl stays as it ended, the stay since is a visit of its own; Aug 10 East Freeport, 42 then 50). From the log (Jul 31 to Nov 30): 83 returns, 83 right; the old 10-minute rule: 78.
+A new instance or a crawl done always starts the next one. Every stay in the open world is a visit as well, zone line to
+zone line, from its first kill, XP or loot; the stay before the log's first zone line is "Unknown zone" (`/log on` mid-hunt).
 
 **A D0 instance enters under the open world's name, so the way back goes through the open world.** A zone line from a
 neighbour lands in the open world; the instance is entered from there. In the log (Jul 31 to Nov 19), a named
@@ -164,6 +186,24 @@ What that means:
   there is no swap at the reincarnation, only the level dropping to 1. The slot's classes are the ones set before it
   (a class change then shows in `dbg.txt` as usual). On 11-19 at 01:15 `LO7` then `LO3` were written just before the
   reincarnation lines: that was the swap to the slot, not the reincarnation.
+  **A full burst names the slot** (burst-names-loadout, 11-30): three different classes reincarnated within 5 s (`Roster.Burst`) are the loadout you are in, set as a /who sets it (`Tracker.NoteBurstClass`); the race line may come anywhere in the burst, and one or two class lines name nothing. Not while a login swap is held, and not without slot files.
+- **A login is never a swap** (the user, 11-30): a player can't change loadout by camping and logging back in. After a
+  camp the game always loads the loadout you were on, so every swap is made in game. A slot file seen at a login can
+  say which slot is on (a guess, below), never that it changed.
+- **The rules for swaps** (the user, 11-30):
+  1. Levels belong to characters (each class and the race), not trios. XP goes to the lowest-level character(s) in the
+     trio, and the trio's level is the lowest.
+  2. A character's level only goes forward, +1 at a time, never skipping and never back, except by reincarnation.
+  3. Reincarnation needs the whole loadout at 50 (all three classes and the race). Then all four go to 1, and the
+     loadout keeps its slot (LO#).
+  4. Loadouts are mutable: any classes can go into a slot after reincarnating, so a class changed inside a slot can
+     move the trio's level at once. The game writes no file for that (see the 11-19 table); only a /who shows it.
+  5. A camp never swaps: the game loads the loadout you camped on.
+- **A jump in levels doubts the slot, it doesn't wipe it** (loadout-swap-relevel, 11-30). At any level, a level that isn't
+  the next is a swap the files missed or a class changed inside the slot (at 50, also a reincarnation whose lines were missed). The slot's trio is cleared as before, but its
+  memory is kept aside (`SlotMemory.Aside`). A swap row to that slot, timed after the jump, brings it back, even when the
+  slot is already on, unproven: the first ding after must be +1 or the same level, or the memory was stale and is dropped
+  for good. A /who or a full burst naming the slot ends the doubt. A login's row never brings it back.
 - **Not checked yet:** another character on the same PC, the game crashing.
 
 Reading the game's memory instead was looked at and not done: [game-memory.md](game-memory.md).
@@ -173,4 +213,4 @@ Reading the game's memory instead was looked at and not done: [game-memory.md](g
 At launch the newest slot file can be the slot of the run before (on 11-24 it was slot 4 while the player was on slot 3,
 16 s before "Welcome to EverQuest Legends!"). The engine (`Tracker.OnSwap`) holds the first swap from 2 min before to 30 s
 after a Welcome line as `State.PendingSwap`; a /who or a later swap row confirms it (a zone that shows another slot is a later swap row), and
-a ding at or below its slot's known level drops it. The stored row stays; only the reading changes.
+a ding at or below its slot's known level drops it. A /who of the slot on's own trio drops it too, also when the held slot has no memory (visit-after-complete, 11-30: the play was the slot on's); a held slot never met is confirmed by a /who of any other trio. The stored row stays; only the reading changes.

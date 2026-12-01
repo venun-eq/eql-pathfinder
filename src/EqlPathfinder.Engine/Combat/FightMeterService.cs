@@ -12,9 +12,9 @@ public sealed class FightMeterService : IDisposable
 {
     /// <summary>
     /// Increment when fight parsing rules change so history is re-read.
-    /// 4: D0 instances under plain zone names. 5: Frenzy target parsing &amp; named melee skill rows.
+    /// 4: D0 instances under plain zone names. 5: Frenzy target parsing &amp; named melee skill rows. 10: every log the game moved aside is read once, oldest first (log-moved-aside). 8: a summoned pet is yours only until the next session, another pet, its death or a reincarnation (forget-old-pets).
     /// </summary>
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 10;
 
     private readonly CharacterLogs _logs;
     private readonly FightStore _store;
@@ -130,6 +130,7 @@ public sealed class FightMeterService : IDisposable
                 done += SafeLength(file);
             }
             _tracker.CloseAll();
+            _checkpoint.LiveStart = File.Exists(_logs.LivePath) ? FirstTimeOf(_logs.LivePath) : null;
             _checkpoint.Version = CurrentVersion;
             Commit(_checkpoint);
             _session.Clear();
@@ -168,30 +169,50 @@ public sealed class FightMeterService : IDisposable
                 catch (Exception ex) { Error?.Invoke(ex); }
                 try { await Task.Delay(_gameRunning ? 250 : 5000, ct); } catch (OperationCanceledException) { break; }
             }
-            try { _tracker.CloseAll(); _checkpoint.Offsets[_logs.LivePath] = _liveOffset; Commit(_checkpoint); }
+            try
+            {
+                _tracker.CloseAll();
+                if (_liveOffset >= 0) { _checkpoint.Offsets[_logs.LivePath] = _liveOffset; _checkpoint.LiveStart = _liveStart; }
+                Commit(_checkpoint);
+            }
             catch (Exception ex) { Error?.Invoke(ex); }
         }, ct);
     }
 
     private long _liveOffset = -1;
+    /// <summary>The first line's time of the file <see cref="_liveOffset"/> is in.</summary>
+    private DateTime? _liveStart;
+    private bool _followChecked;
+
+    private static DateTime? FirstTimeOf(string f) { try { return LogReader.FirstTime(f); } catch (IOException) { return null; } }
 
     private void Step()
     {
         if (Interlocked.Exchange(ref _pendingTimeline, null) is { } timeline) ApplyTimeline(timeline);
         var live = _logs.LivePath;
         bool changed = false;
-        if (File.Exists(live))
+        if (_liveOffset < 0) { _liveOffset = _checkpoint.Offsets.GetValueOrDefault(live); _liveStart = _checkpoint.LiveStart; }
+        var plan = LogFollow.Next(_logs, _liveOffset, _liveStart, _tracker.Context.LastLine, !_followChecked);
+        _followChecked = true;
+        if (plan.Reads.Count > 0)
         {
-            if (_liveOffset < 0) _liveOffset = _checkpoint.Offsets.GetValueOrDefault(live);
-            long len = SafeLength(live);
-            if (len < _liveOffset) _liveOffset = 0;
-            if (len > _liveOffset)
+            int openBefore = _tracker.Open.Count;
+            long damageBefore = _tracker.Open.Sum(f => f.Damage + f.Taken + f.Healing);
+            foreach (var r in plan.Reads)
             {
-                int openBefore = _tracker.Open.Count;
-                long damageBefore = _tracker.Open.Sum(f => f.Damage + f.Taken + f.Healing);
-                _liveOffset = LogReader.ReadFrom(live, _liveOffset, ProcessLine);
-                changed = _closed.Count > 0 || _tracker.Open.Count != openBefore || _tracker.Open.Sum(f => f.Damage + f.Taken + f.Healing) != damageBefore;
+                _skipThrough = r.From == 0 ? _tracker.Context.LastLine : null;   // a log read from its top may repeat lines already read
+                long end = LogReader.ReadFrom(r.Path, r.From, ProcessLine);
+                if (r.Path.Equals(live, StringComparison.OrdinalIgnoreCase)) _liveOffset = end;
+                else { _liveOffset = 0; _liveStart = null; }   // the moved tail is read: a retry reads the fresh log from its top
             }
+            _skipThrough = null;
+            changed = _closed.Count > 0 || _tracker.Open.Count != openBefore || _tracker.Open.Sum(f => f.Damage + f.Taken + f.Healing) != damageBefore;
+        }
+        if (plan.Replaced)
+        {
+            bool there = File.Exists(live);
+            if (!there) _liveOffset = 0;
+            _liveStart = there ? FirstTimeOf(live) : null;
         }
         if (_tracker.Open.Count > 0)
         {
@@ -203,6 +224,7 @@ public sealed class FightMeterService : IDisposable
         if (_tracker.Open.Count == 0 && _liveOffset >= 0 && _checkpoint.Offsets.GetValueOrDefault(live) != _liveOffset)
         {
             _checkpoint.Offsets[live] = _liveOffset;
+            _checkpoint.LiveStart = _liveStart;   // the pair names one file
             Commit(_checkpoint);
         }
         else if (_closed.Count > 0) Commit(null);

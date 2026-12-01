@@ -14,12 +14,6 @@ public class HomeBelowCapTests
 {
     private static readonly DateTime Now = new(2026, 11, 19, 12, 0, 0);
 
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(now, TimeZoneInfo.Local.GetUtcOffset(now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
-    }
-
     private static string Stamp(DateTime t) => t.ToString("ddd MMM dd HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>One relevel played from 20 to <paramref name="to"/> in one crawl, the loadout on now, under the given cap.</summary>

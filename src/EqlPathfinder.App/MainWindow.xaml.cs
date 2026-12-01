@@ -114,12 +114,15 @@ public partial class MainWindow : Window
         {
             StatusDot.Fill = game ? Green : Grey;
             StatusText.Foreground = game ? Green : Grey;
-            StatusText.Text = game ? "Tracking · EverQuest is running" : "Waiting for EverQuest Legends";
-            StatusText.ToolTip = null;
+            // With the update pill showing, the status is short so the pill stays whole at the narrowest window.
+            bool pill = _app.PendingUpdate != null;
+            StatusText.Text = game ? (pill ? "Tracking" : "Tracking · EverQuest is running") : (pill ? "Waiting for EverQuest" : "Waiting for EverQuest Legends");
+            StatusText.ToolTip = game && pill ? "Tracking · EverQuest is running" : null;
         }
         var pending = _app.PendingUpdate;
         UpdateBtn.Visibility = pending != null ? Visibility.Visible : Visibility.Collapsed;
-        UpdateText.Text = $"Update {pending} ready · Restart";
+        UpdateText.Text = $"Restart to update to {pending}";
+        UpdateBtn.ToolTip = $"{pending} is downloaded. Pathfinder closes, installs it and opens again in a few seconds. Tracking picks up where it left off.";
     }
 
     private async Task InitAsync()
@@ -190,7 +193,12 @@ public partial class MainWindow : Window
                     return;
                 case "routeMetric": _app.SetGoal(m.GetProperty("value").GetString() ?? "balanced"); break;
                 case "setting": _app.ApplySetting(m.GetProperty("key").GetString() ?? "", m.GetProperty("value")); break;
+                case "whatsNewSeen" when m.TryGetProperty("version", out var wv) && wv.GetString() is { } wver:
+                    _app.WhatsNewSeen(wver);
+                    return;
                 case "loot": SendLoot(); return;
+                case "lootTiles": SendTiles(m, "lootTiles"); return;
+                case "crawlTiles": SendTiles(m, "crawlTiles"); return;
                 case "upgrade": SendUpgrade(m.TryGetProperty("value", out var uv) ? uv.Clone() : null); return;
                 case "upgradeBank":
                     _app.SetBank(m.GetProperty("value"));
@@ -200,6 +208,7 @@ public partial class MainWindow : Window
                 // Usage counts: a page opened (the page's own names only), and Settings → See what's sent.
                 case "seen" when m.TryGetProperty("page", out var sp) && sp.GetString() is "home" or "ask" or "campaign" or "classroles" or "roster" or "crawls"
                     or "loot" or "relevels" or "upgrade" or "help" or "settings":
+                    CurrentPage = sp.GetString();
                     UsageService.Metrics.Page(sp.GetString()!);
                     return;
                 case "notice" when m.TryGetProperty("id", out var ni) && ni.GetString() is { Length: > 0 and <= 40 } nid && nid.All(c => c is (>= 'a' and <= 'z') or '-')
@@ -212,6 +221,7 @@ public partial class MainWindow : Window
                     return;
                 case "share": _app.Sharing?.Handle(m); SendShareStatus(); return;
                 case "ask": SendAsk(m); return;
+                case "routePreview" when RouteSwitch.On(_app.Settings.Beta): SendRoutePreview(m); return;
                 // Help: what's coming (with votes), a vote, feedback and your reports, all on the community server.
                 case "roadmap": PostAsync(Feedback.RoadmapAsync()); return;
                 case "myReports": PostAsync(Feedback.MineAsync()); return;
@@ -259,6 +269,31 @@ public partial class MainWindow : Window
             Web.CoreWebView2?.PostWebMessageAsJson(json);
         }
         catch (Exception ex) { AppSettings.LogError("loot rows", ex); }
+    }
+
+    /// <summary>Loot's and Visits' tiles: the engine's answer to the filter (or the ids) the page posted, carrying its number back so the page can drop an old one.</summary>
+    private async void SendTiles(JsonElement m, string kind)
+    {
+        var svc = _app.Service;
+        if (!_ready || svc == null || Web.CoreWebView2 == null) return;
+        try
+        {
+            int n = m.TryGetProperty("n", out var nn) && nn.ValueKind == JsonValueKind.Number ? nn.GetInt32() : 0;
+            object answer;
+            if (kind == "lootTiles")
+            {
+                var filter = m.Deserialize<LootFilter>(PageJson.Query) ?? new LootFilter();
+                answer = await svc.Query(s => s.LootTilesFor(filter));
+            }
+            else
+            {
+                var ids = m.GetProperty("ids").EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+                answer = new { tiles = await svc.Query(s => s.CrawlTilesFor(ids)) };
+            }
+            var json = await Task.Run(() => JsonSerializer.Serialize(new { kind, n, answer }, PageJson.Options));
+            Web.CoreWebView2?.PostWebMessageAsJson(json);
+        }
+        catch (Exception ex) { AppSettings.LogError("page tiles", ex); }
     }
 
     /// <summary>Campaign → Swap… and the picker: what each change to one loadout would do, from the plan as the page has it.</summary>
@@ -316,7 +351,7 @@ public partial class MainWindow : Window
         if (!_ready || svc == null || Web.CoreWebView2 == null) return;
         try
         {
-            // Deserialize synchronously before the first await so every field the page sends reaches the engine directly.
+            // Deserialize synchronously, before anything waits, so every field the page sends reaches the engine directly.
             EqlPathfinder.Engine.Analysis.AskQuery? query;
             try { query = m.Deserialize<EqlPathfinder.Engine.Analysis.AskQuery>(PageJson.Query); }
             catch (JsonException) { query = null; }   // a question saved by an older page: start from where you are
@@ -332,6 +367,29 @@ public partial class MainWindow : Window
     }
 
     private EqlPathfinder.Engine.Analysis.AskQuery? _lastAsk;
+
+    /// <summary>Ask's pick before Use: the route the page's unsaved choice and pins would give ({kind:"routePreview", route}); nothing is saved.</summary>
+    private int _previewSeq;
+
+    private async void SendRoutePreview(JsonElement m)
+    {
+        var svc = _app.Service;
+        if (!_ready || svc == null || Web.CoreWebView2 == null) return;
+        // The message is the document OnMessage disposes when it returns: read all of it before the first await.
+        string message = m.GetRawText();
+        string? key = m.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
+        int mine = ++_previewSeq;   // many steps queue many shapings: the ones no longer the latest return at once, and the page waits only on its latest key
+        object? answer;
+        try { answer = await svc.Query(s => mine != Volatile.Read(ref _previewSeq) ? null : RoutePreviewAnswer.For(s, message)); }
+        catch (Exception ex)
+        {
+            AppSettings.LogError("route preview", ex);
+            answer = new { kind = "routePreview", route = (object?)null, key };   // the page stops waiting
+        }
+        if (answer == null) return;   // stale: a later message is on its way
+        try { Web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(answer, PageJson.Options)); }
+        catch (Exception ex) { AppSettings.LogError("route preview", ex); }
+    }
 
     private FeedbackClient? _feedback;
     private FeedbackClient Feedback => _feedback ??= new FeedbackClient(_app.Settings, _app.AppVersion ?? "development");
@@ -408,6 +466,12 @@ public partial class MainWindow : Window
         await Web.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, f);
     }
 
+    /// <summary>The pages Go knows (a restart to update comes back on one of them).</summary>
+    internal static readonly string[] Pages = ["home", "ask", "campaign", "classroles", "roster", "crawls", "loot", "relevels", "upgrade", "help", "settings"];
+
+    /// <summary>The page last opened, as the page told us (null before the first).</summary>
+    internal string? CurrentPage { get; private set; }
+
     /// <summary>Opens a page (and focuses an element on it): the tray's "Send feedback…".</summary>
     internal async void Go(string page, string? focus = null)
     {
@@ -415,7 +479,7 @@ public partial class MainWindow : Window
         try
         {
             var script = $"show({JsonSerializer.Serialize(page)});" +
-                         (focus != null ? $" document.getElementById({JsonSerializer.Serialize(focus)})?.focus();" : "");
+                         (focus != null ? $" {{ const f = document.getElementById({JsonSerializer.Serialize(focus)}); f?.focus(); f?.scrollIntoView({{ block: 'center' }}); }}" : "");
             await Web.CoreWebView2.ExecuteScriptAsync(script);
         }
         catch (Exception ex) { AppSettings.LogError("go to page", ex); }
@@ -499,12 +563,15 @@ public partial class MainWindow : Window
             // The settings are read here, on the UI thread, before the query.
             var settings = App.SettingsForPage(_app.Settings, overlaysLocked: _app.AllOverlaysLocked, arranging: _app.Arranging,
                 version: _app.AppVersion, pendingUpdate: _app.PendingUpdate, updatesEnabled: _app.UpdatesEnabled,
-                gameRunning: _app.GameRunning, onBetaBuild: _app.OnBetaBuild, campaignAnswered: _app.CampaignAnswered);
+                gameRunning: _app.GameRunning, onBetaBuild: _app.OnBetaBuild, campaignAnswered: _app.CampaignAnswered,
+                updateCheck: _app.UpdateCheck, whatsNew: _app.WhatsNewForPage());
             var campaign = PlannerSwitch.PlanFor(_app.Settings, svc.Logs.Key);
             // Built on the tracker thread: the engine state isn't safe to read from here. The engine builds it
             // (PageData), so a test can build the very message a page is sent.
             var planner = PlannerSwitch.PageInput(_app.Settings, svc.Logs.Key);
-            var payload = await svc.Query(s => PageData.Build(s, snap, campaign, settings, planner));
+            bool inBeta = settings.Routes;   // the one switch (RouteSwitch)
+            var routes = inBeta ? _app.SavedRoute : null;   // the one saved route the overlay reads too (TrackerOptions.Route)
+            var payload = await svc.Query(s => PageData.Build(s, snap, campaign, settings, planner, inBeta ? t => t.RouteInForce(routes) : null, routes));
             var json = await Task.Run(() => JsonSerializer.Serialize(payload, PageJson.Options));
             Web.CoreWebView2?.PostWebMessageAsJson(json);
         }

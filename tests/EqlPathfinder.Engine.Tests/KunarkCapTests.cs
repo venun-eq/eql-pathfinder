@@ -55,7 +55,7 @@ public partial class KunarkCapTests
         Assert.Equal(55, o.CapOn(Kunark));
         Assert.Equal(55, o.CapOn(After));
         Assert.Equal(("Classic", 50), (Expansions.All[0].Name, Expansions.All[0].LevelCap));
-        Assert.Equal(new Expansion("Kunark", Kunark, 55), Expansions.All[^1]);
+        Assert.Equal(("Kunark", Kunark, 55), (Expansions.All[^1].Name, Expansions.All[^1].From, Expansions.All[^1].LevelCap));
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public partial class KunarkCapTests
                     .. Crawl(day, 12).Skip(1),
                 ]);
                 using var store = new PathfinderStore(Path.Combine(dir, $"t{day:MMdd}.db"));
-                using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new SetClock(t.AddMinutes(62)));
+                using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(t.AddMinutes(62)));
                 await svc.ImportHistoryAsync();
                 svc.Start();
                 var snap = await svc.Query(s => s.BuildSnapshot());
@@ -227,12 +227,6 @@ public partial class KunarkCapTests
         }
     }
 
-    sealed class SetClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(now, TimeZoneInfo.Local.GetUtcOffset(now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
-    }
-
     static IEnumerable<string> OpenWorld(DateTime day, int hour = 16)
     {
         var t = day.AddHours(hour);
@@ -253,8 +247,9 @@ public partial class KunarkCapTests
         {
             var o = new TrackerOptions();
             var (e, s) = Run(o, lines);
-            var js = Journeys.Build(s.Closed.ToList(), e.State, o, FieldHunts.From(s.Kills, o));
-            return ShareBuilder.Build("0.7.1", "oggok", "Venun_oggok", new byte[16], s.Closed.ToList(), js, s.Kills, [], e.State, o);
+            var all = s.Closed.Concat([e.State.Current, e.State.Left]).OfType<Visit>().ToList();   // the hunt still going is a visit not yet closed
+            var js = Journeys.Build(all, e.State, o);
+            return ShareBuilder.Build("0.7.1", "oggok", "Venun_oggok", new byte[16], all, js, s.Kills, [], e.State, o);
         }
         var early = new List<string>([.. Ding(Before.AddHours(9), 50), .. Crawl(Before), .. OpenWorld(Before)]);
         var late = Share([.. early, .. Crawl(After), .. OpenWorld(After)]);
@@ -265,13 +260,6 @@ public partial class KunarkCapTests
         Assert.Equal(2, late.Crawls.Count);
         Assert.Single(late.Stretches);   // the open-world play on 12-09 is leveling, so it is a stretch
         Assert.Equal("2026-12-09", late.Stretches[0].Day);
-    }
-
-    sealed class MovingClock(DateTime now) : TimeProvider
-    {
-        public DateTime Now { get; set; } = now;
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(Now, TimeZoneInfo.Local.GetUtcOffset(Now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
     }
 
     [Fact]
@@ -288,7 +276,7 @@ public partial class KunarkCapTests
                 L(day.AddHours(12), "You have entered Nagafen's Lair."),
                 L(day.AddHours(12).AddSeconds(10), "[50 PAL/MNK/SHM] Venun (Ogre) ZONE: Nagafen's Lair"),
             ]);
-            var clock = new MovingClock(day.AddHours(23).AddMinutes(59));
+            var clock = new FixedClock(day.AddHours(23).AddMinutes(59));
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
             using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), clock);
             await svc.ImportHistoryAsync();

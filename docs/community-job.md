@@ -55,6 +55,8 @@ They live in the server's `config` table (missing = default):
 
 Change one with `INSERT OR REPLACE INTO config (key, value) VALUES ('min_players', '3')`; the next run uses it.
 
+**Each sharer is read at their own cap (kunark-owned-community, 11-30).** From 12-08 the job does not read every unit at 50 as below the cap: it works out each sharer's list of caps from the kill rows they shared, as the app does from its log (`CommunityBuilder.SharerList`: `OwnershipEvidence.Of`, then `Ownership.Of` and `ListFor`, no choice). A level past 50 or a Kunark zone proves Kunark; 10 kills at 50 in a row with no XP line, from a sharer whose log printed XP lines, says it is not owned; with neither, it is assumed from 12-08. Nothing new is sent.
+
 Left out every run: flagged players and installs, quarantined units (`units.quarantined != 0`), unreadable or oversized
 fact blobs (`length(u.facts) <= 96 KiB` filtered in SQL over 500-row pages, and each unit is bounded to 96 KiB compressed /
 4 MiB uncompressed and isolated so one bad row never halts the run), runs before the 11-10 patch that were mostly Denon's Desperate Dirge (shared crawls carry only the day, so all of
@@ -117,6 +119,14 @@ that's each player's own: those are applied by the app, when it reads the file.
   motes + its fragment value × fragments and gets what the math would give at that value (`CommunityData.For`).
   `t5PerHour` and `highTierPerHour` stay, at 2.0 (`CommunityBuilder.FragmentValue`), for apps before the split; the
   file's schema is still 2, since the new fields are additions.
+- **Levels past 49 (11-29, docs/specs/ask-bands-past-cap.md):** `places` keeps arrays of exactly 49 for good: every installed
+  app's `CommunityData.Parse` refuses a file whose arrays aren't (and a schema above 2). Levels 50 and up are in
+  `placesPast49`, a list beside `places` (on the file and on `solo` and `group`), each entry the same members with
+  arrays starting at level 50, as long as the highest cap less 49 (5 today). The app joins them once in `CommunityView`;
+  missing, null or empty means nothing past 49, and an entry whose own arrays disagree in length is dropped alone. Bands
+  are named for the cap the play was under: "50" is play at the old cap, "50-54" leveling from 50 to 54, "55" play at
+  the new cap (`AskData.BandOf`, from `Expansions.All`). Old apps ask for "50" only. Taking it back: stop writing the
+  list and the new bands; a field or band is never given another meaning once released.
 - Still modelling, and rebuilt from facts every run, so they're fine: times at rank 0 (the app applies its rank),
   recency weighting, the level window, and leaving out pre-nerf DDD runs and impossible numbers.
 - Still taken from the app, as labels beside their facts: the trio (the casts it was judged by are shared too), the

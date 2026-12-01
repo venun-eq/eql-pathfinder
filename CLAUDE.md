@@ -40,7 +40,8 @@ and what it costs.
 | Standard | Anything bigger that isn't risky | One `engineer` writes the spec, the failing tests and the code. The `architect` reviews |
 | Risky | What's stored, what's sent, the server, the infrastructure, how updates arrive, the release scripts | `qa` writes the spec and failing tests, the `architect` decides before code, the `engineer` builds, the `architect` reviews |
 
-- **The `designer`** goes first and reviews after, in any tier, when players will see or read something new.
+- **The `designer`** goes first and reviews after, in any tier, when players will see or read something new. Such a
+  change is standard at least, and the designer's two passes add 200k to its budget.
 - **Each role has its model,** whatever the session runs on: the reviewers and `qa` on Opus, the `engineer` on Sonnet.
   Fable is named for one call, a decision that can't be taken back.
 - **The paths set the floor.** The lead may go up a tier, and stays at or above the floor. `finish` refuses code without a spec, a test
@@ -61,8 +62,9 @@ docs/engineering.md) in the same branch.
 ## A release note for every app change
 
 A branch that changes anything under `src/` must add `docs/releases/next/<name>.md`. The front matter is `title`,
-`reread`, `job` and `bump`, then text for players. `docs/releases/next/README.md` has the format and when each flag
-is true. `docs/releases/<version>.md` stay as they were released: they are history.
+`reread`, `job` and `bump`, then text for players, written by the `release-notes` skill. `docs/releases/next/README.md` has the
+front matter and when each flag is true. `docs/releases/<version>.md` keep what shipped (features, version, date)
+and may be reworded for clarity by the same skill.
 
 ## Finish
 
@@ -77,22 +79,30 @@ is true. `docs/releases/<version>.md` stay as they were released: they are histo
 4. Removes the worktree and branch (`-Keep` keeps them).
 
 If anything fails, nothing changes on main. On a conflict or a red check, fix it in your worktree, commit, and finish
-again. Finish a feature only when it's ready for players: whatever is on main ships within the hour.
+again. Finish a feature only when it's ready for players: whatever is on main reaches the beta within the hour, and
+everyone else a day later.
 
 ## What ships by itself, and what ships by hand
 
 - **By itself (`ship.ps1`):**
-  - the app: version, notes, build, test, sign and publish;
-  - the website's What's new;
-  - the NAS community job, when a note says `job: true`.
+  - the app, to the beta at once: each release goes to copies in the beta as `<version>-beta.1` (version, notes,
+    build, test, sign and publish);
+  - the same code to everyone 24 hours later, unless a new bug report, an error spike on the beta, a pause,
+    a lapsed login or a live database it can't read holds it (an alert on homelab-alerts says which); a note with
+    `hotfix: true` goes to everyone at once;
+  - the whole website as main has it (What's new and every other page), whenever an app release goes to everyone;
+  - the NAS community job, when a note says `job: true`, at that promotion.
   
   You get a notification on ntfy (homelab-updates, or homelab-alerts on a problem).
 - **By hand, after the user says so:**
   - the server: `server/`, with `npm run migrate` then `npm run deploy`, staging first;
   - the infrastructure: `infra/cloudflare` with Terraform, `infra/azure` with Bicep;
-  - website pages other than What's new: `npm run deploy` in `site/`;
+  - a website change on main with no release to everyone coming: `npm run deploy` in `site/`;
   - the community launch switches in the server's config table.
-- **Pausing releases:** `.\tools\ship.ps1 -Pause` stops them; `-Resume` starts them again.
+- **Rolling back:** `.\tools\ship.ps1 -Promote <version>` sends that build's code out again as the next regular
+  version (Velopack never moves a copy to an older one). It also runs while paused, and goes past a hold.
+- **Pausing releases:** `.\tools\ship.ps1 -Pause` stops them and the promotions too; `-Resume` starts them again, and a
+  beta that has had its 24 hours goes out.
 
 ## Before you research, and after
 

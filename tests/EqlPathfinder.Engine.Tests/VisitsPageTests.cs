@@ -109,7 +109,7 @@ public class VisitsPageTests(VisitsPages pages) : IClassFixture<VisitsPages>
         Assert.Contains("Time", table);
         Assert.Contains("17 min", table);
         Assert.Contains("14 min", table);
-        Assert.Contains("1 h 07", table);
+        Assert.Contains("1.1 h", table);
         Assert.Contains("From zoning in to zoning out", pages.Run.At("all").Hover("crawlTable"));
     }
 

@@ -194,4 +194,17 @@ public class LoginSwapTests
         Assert.Null(e.State.PendingSwap);
         Assert.Equal(("PAL/WIZ/BER", 48, 3), On(e));
     }
+
+    [Fact]
+    public void AHeldSlotNeverMetIsConfirmedByAWhoOfAnotherTrioAndDroppedByOneOfTheSlotOn()
+    {
+        // Only slot 3 is known (PAL/WIZ/BER at 47): slot 4 is held with no memory.
+        var d = Day.AddDays(-2);
+        object[] earlier = [new LoadoutSwapped(d.AddHours(19), 3), $"[Sun Nov 22 19:00:30 2026] {Pal}"];
+        var other = Run(Then(earlier, Swap("17:45:32", 4), Welcome("17:45:48"), L("17:50:00", Dru)));
+        Assert.Equal(("DRU/BRD/NEC", 50, 4), On(other));
+        var slotOn = Run(Then(earlier, Swap("17:45:32", 4), Welcome("17:45:48"), L("17:50:00", Pal)));
+        Assert.Null(slotOn.State.PendingSwap);
+        Assert.Equal(("PAL/WIZ/BER", 47, 3), On(slotOn));
+    }
 }

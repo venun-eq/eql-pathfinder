@@ -11,6 +11,8 @@ public sealed record ZoneEntered(DateTime Time, string Zone, string BaseZone, in
 
 public sealed record CrawlCompleted(DateTime Time) : LogEvent(Time);
 public sealed record InstanceRefunded(DateTime Time) : LogEvent(Time);
+/// <summary>"Standin has been removed from Befallen." (the game's Quit of an instance; always written for you, in or out of it). <paramref name="Zone"/> has no number or difficulty.</summary>
+public sealed record RemovedFromInstance(DateTime Time, string Zone) : LogEvent(Time);
 public sealed record InstanceCreated(DateTime Time, string Zone) : LogEvent(Time);
 public sealed record InstanceInvite(DateTime Time, string Inviter, string Zone) : LogEvent(Time);
 
@@ -57,13 +59,19 @@ public sealed record MoteOffered(DateTime Time, LootKind Kind, MoteTier Tier, in
 
 public sealed record VoidTouchedReceived(DateTime Time) : LogEvent(Time);
 
+/// <summary>One of the game's three reincarnation-token quest lines (docs/log-formats.md "Token quest"): assigned, updated, or the token given.</summary>
+public enum TokenLineKind { Assigned, Updated, Given }
+
+public sealed record TokenLine(DateTime Time, TokenLineKind Kind) : LogEvent(Time);
+
 /// <summary>"&lt;pet&gt; told you, 'Attacking X Master.'" identifies your pet.</summary>
 /// <param name="Charmed">A charmed mob (yours only while the charm holds), not a summoned pet.</param>
 public sealed record PetIdentified(DateTime Time, string Pet, bool Charmed = false) : LogEvent(Time);
 
 public enum DamageSource { Melee, Spell, DoT, Pet, DamageShield }
 
-public sealed record DamageDealt(DateTime Time, DamageSource Source, string Target, int Amount, string? Ability, bool Critical)
+/// <param name="Actor">For a pet's hit, the name the pet goes by in the log.</param>
+public sealed record DamageDealt(DateTime Time, DamageSource Source, string Target, int Amount, string? Ability, bool Critical, string? Actor = null)
     : LogEvent(Time);
 
 public sealed record DamageTaken(DateTime Time, string From, int Amount, string? Ability) : LogEvent(Time);

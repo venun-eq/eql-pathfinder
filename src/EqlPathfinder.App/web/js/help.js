@@ -82,3 +82,22 @@ $("#page-help").addEventListener("click", e => {
   }
 });
 renderFeedbackKinds();
+
+// ---------------------------------------------------------------- how your route is picked (beta; docs/specs/routes-help.md)
+/** The routes card: in the beta, with or without a route yet (a new player gets the explanation too); the example is the engine's (route.help.example), or a plain line while there is no route. */
+function renderHelpRoutes() {
+  const rule = $("#helpFarmRule");   // the farm-rate paragraph's rule: as it reads off the beta, kept to put back
+  if (rule) {
+    rule.dataset.off ??= rule.innerHTML;
+    rule.innerHTML = levelsToo() ? `Below the level cap, Pathfinder judges every visit by levels per hour against your usual at that place and difficulty; at the difficulties you farm <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button>),</span> in grouped play and in instances you never finished, by T5-eq per hour too. At the cap, by T5-eq per hour alone.` : rule.dataset.off;
+  }
+  const card = $("#help-routes");
+  if (!card) return;
+  const on = !!data?.settings?.routes;
+  $("#helpRelevelsNote").textContent = on ? "Hours to go on Home are your route's estimate: your usual at each stretch, across all your trios, re-figured for this trio's XP penalty. Where your visits are thin, players who share fill in." : "Ask's hours by place come from crawls, yours and the community's.";
+  card.hidden = !on;
+  $("#routesBetaTag").style.display = data?.settings?.routesForEveryone ? "none" : "";   // 1.0: routes are no longer the beta's
+  if (!on) return;
+  $("#routesExample").textContent = data.route?.help?.example ?? "";
+  $("#routesFarm").innerHTML = farmRateNote();
+}

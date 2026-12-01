@@ -125,4 +125,13 @@ public class NextRankingTests
         var d = Data(Visits("Kedge Keep D4", 50, 60, 200, n: 3), Visits("Kedge Keep D3", 50, 60, 100, n: 3));
         Assert.Equal(["Kedge Keep D4", "Kedge Keep D3"], NextRanking.Farms(d, 50, 1, "").Select(x => x.Label));
     }
+
+    [Fact]
+    public void TheRouteAnswersFirstStopsStartTheOptionsWhateverAskChainWouldTake()
+    {
+        // The route in force (docs/specs/route-one-answer.md D7) is handed over as its first two stops: D2 first though D1 is the faster place.
+        var d = Data(Visits("Kedge Keep D1", 40, 10, 0), Visits("Kedge Keep D2", 40, 30, 0), Visits("Kedge Keep D3", 40, 60, 0));
+        var o = NextRanking.Leveling(d, 40, 50, motes: false, farmRate: 100, xp: 1, lastLabel: "", stops: [("Kedge Keep D2", 40, null), ("Kedge Keep D3", 41, null)]);
+        Assert.Equal("Kedge Keep D2", o[0].Label);
+    }
 }

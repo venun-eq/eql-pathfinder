@@ -61,8 +61,8 @@ public class ReincarnationTests
         Assert.Equal(1, r.Races["Human"].Rank);
         Assert.Equal(1, r.Classes["SHD"].Level);
         // The run that starts now is rank 2 (1.2x XP); the SHD relevel of the 10th was rank 1.
-        Assert.Equal(2, Journeys.RankAt(r.Classes["SHD"], new DateTime(2026, 11, 16, 17, 37, 0)));
-        Assert.Equal(1, Journeys.RankAt(r.Classes["SHD"], new DateTime(2026, 11, 10, 17, 30, 0)));
+        Assert.Equal(2, r.TrioRank(["SHD"], new DateTime(2026, 11, 16, 17, 37, 0)));
+        Assert.Equal(1, r.TrioRank(["SHD"], new DateTime(2026, 11, 10, 17, 30, 0)));
         Assert.Equal(1.2, Planner.XpMultiplier(2), 3);
     }
 
@@ -130,9 +130,10 @@ public class ReincarnationTests
         Assert.Empty(s.Closed); // The crawl is only paused: you might go back in.
         var visits = new List<Visit>(s.Closed);
         if (e.State.Current is { } cur) visits.Add(cur);
+        if (e.State.Left is { } left) visits.Add(left);
         var j = Assert.Single(Journeys.Build(visits, e.State, new TrackerOptions()));
         Assert.Equal(2, j.LevelNow);
-        Assert.Equal(2, j.Curve[^1].Level);
+        Assert.Equal(2.12, j.Curve[^1].Level, 2);   // the 12% after the ding is a visit of its own now, so the curve ends on it
     }
 
     [Fact]

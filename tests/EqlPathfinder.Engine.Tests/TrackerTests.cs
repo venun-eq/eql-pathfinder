@@ -16,6 +16,8 @@ public class TrackerTests
         public void OnVisitUpdated(Visit v) => Updated.Add(v);
         public void OnKill(KillRecord k) => Kills.Add(k);
         public void OnHighTier(HighTierDrop d) => High.Add(d);
+        public List<LevelRecord> Levels { get; } = new();
+        public void OnLevel(LevelRecord l) => Levels.Add(l);
     }
 
     private static (PathfinderEngine e, Sink s) Run(params string[] lines)
@@ -218,7 +220,7 @@ public class TrackerTests
             L("10:03:00", "You gain experience! (2.000%)"),
             L("10:03:00", "You have slain a ghoul!"),
             L("10:30:00", "You have entered Oggok."));
-        Assert.Empty(s.Closed);
+        Assert.DoesNotContain(s.Closed, v => !v.OpenWorld);
     }
 
     [Fact]
@@ -273,7 +275,7 @@ public class TrackerTests
             L("12:50:00", "You gain experience! (2.000%)"),
             L("12:50:00", "You have slain a kobold champion!"),
             L("12:51:00", "You have entered Toxxulia Forest."),
-            L("13:15:00", "You have entered Toxxulia Forest."));    // later: the pause ran out, the visit is closed
+            L("13:30:00", "You have entered Toxxulia Forest."));    // later: the pause ran out, the visit is closed
         var v = Assert.Single(s.Closed);
         Assert.Equal(0, v.Difficulty);
         Assert.Equal(8, v.Kills);
@@ -299,8 +301,8 @@ public class TrackerTests
             L("10:06:05", "You looted a Mote of Infinitesimal Potential from a rat's corpse and stored it in your currency"),
             L("10:07:00", "You have been slain by a rat!"),
             L("10:07:10", "You have entered Neriak - Commons."),
-            L("10:30:00", "You have entered Neriak - Commons."));
-        var v = Assert.Single(s.Closed);
+            L("11:00:00", "You have entered Neriak - Commons."));
+        var v = Assert.Single(s.Closed, x => !x.OpenWorld);
         Assert.Equal(1, v.Kills);
         Assert.Equal(0, v.Loot.MoteCount);
         Assert.Equal(0, v.Deaths);
@@ -334,7 +336,7 @@ public class TrackerTests
             L("10:08:00", "You gain experience! (2.000%)"),
             L("10:08:00", "You have slain a ghoul!"),
             L("10:09:00", "You have entered Dagnor's Cauldron."),
-            L("10:30:00", "You have entered Oggok."));
+            L("11:00:00", "You have entered Oggok."));
         Assert.Equal(2, s.Closed.Count);
         Assert.Equal(1.5, s.Closed[1].ResetMinutes!.Value, 2);
     }
@@ -394,7 +396,7 @@ public class TrackerTests
         e2.ProcessLine(L("10:05:00", "Jarann punches a ghoul for 75 points of damage."));
         e2.ProcessLine(L("10:06:00", "You have entered Befallen."));
         Assert.Empty(s2.Closed);   // unfinished and outside: paused, could still resume
-        e2.ProcessLine(L("10:20:00", "You have entered Oggok."));
+        e2.ProcessLine(L("11:00:00", "You have entered Oggok."));
         var v = Assert.Single(s2.Closed);
         Assert.Equal(75, v.Damage.Total);
     }
@@ -435,6 +437,7 @@ public class TrackerTests
         {
             var visits = run.s.Closed.ToList();
             if (run.e.State.Current is { } c && !visits.Contains(c)) visits.Add(c);
+            if (run.e.State.Left is { } left && !visits.Contains(left)) visits.Add(left);
             return SessionStats.From(SessionStats.CurrentSession(visits), now, o);
         }
         static DateTime At(int h, int m) => new(2026, 11, 14, h, m, 0);

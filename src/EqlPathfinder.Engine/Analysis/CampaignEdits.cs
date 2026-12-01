@@ -4,14 +4,14 @@ namespace EqlPathfinder.Engine.Analysis;
 
 public static partial class Campaign
 {
-    /// <summary>Plan cost tuple for comparing candidate edits: missed goals, remaining runs, XP, class completion, and preference score.</summary>
-    private sealed record Priced(int Missed, int Left, double Xp, int ClassesAt, double Prefer, CampaignView View, double Kept = 0, IReadOnlySet<int>? Broken = null)
+    /// <summary>Plan cost tuple for comparing candidate edits: missed goals, remaining runs, zone cost (what the generator minimises; <c>Xp</c> is the cost to level 50, kept for the words), class completion, and preference score.</summary>
+    private sealed record Priced(int Missed, int Left, double Xp, double ZoneXp, int ClassesAt, double Prefer, CampaignView View, double Kept = 0, IReadOnlySet<int>? Broken = null)
     {
         /// <summary>Negative when this plan is the cheaper one.</summary>
         public int CompareTo(Priced o) =>
             Missed != o.Missed ? Missed.CompareTo(o.Missed)
             : Left != o.Left ? Left.CompareTo(o.Left)
-            : Math.Abs(Xp - o.Xp) > 1e-6 ? Xp.CompareTo(o.Xp)
+            : Math.Abs(ZoneXp - o.ZoneXp) > 1e-6 ? ZoneXp.CompareTo(o.ZoneXp)
             : ClassesAt != o.ClassesAt ? ClassesAt.CompareTo(o.ClassesAt)
             : Math.Abs(Kept - o.Kept) > 1e-6 ? -Kept.CompareTo(o.Kept)
             : Math.Abs(Prefer - o.Prefer) > 1e-6 ? -Prefer.CompareTo(o.Prefer) : 0;
@@ -28,7 +28,10 @@ public static partial class Campaign
         var combos = plan.Combos ?? [];
         double kept = combos.Where(c => !c.Apart).Sum(c => v.Runs.Count(r => r.State is "next" or "planned" && c.Classes.All(r.Classes.Contains)));
         IReadOnlySet<int>? broken = combos.Count == 0 ? null : Broken(plan, v).Select(b => b.Combo).ToHashSet();
-        return new Priced(v.Goals.Sum(g => Math.Max(0, g.Target - g.AtEnd)), v.Left, v.TotalXp, v.ClassesDoneAt ?? 999, prefer, v, kept, broken);
+        var skip = plan.Loadouts.Select((l, k) => k < v.Loadouts.Count ? Math.Min(l.Times, v.Loadouts[k].Done) : 0).ToArray();
+        var zoneXp = MeasurePlanCost(plan.Loadouts, 0, skip, Abbrevs.Select(c => classRanks.GetValueOrDefault(c)).ToArray(),
+            ClassNames.Races.Select(r => raceRanks.GetValueOrDefault(r)).ToArray(), [], [], _ => 0, plan.Zones ?? RankZones.Single).Xp;
+        return new Priced(v.Goals.Sum(g => Math.Max(0, g.Target - g.AtEnd)), v.Left, v.TotalXp, zoneXp, v.ClassesDoneAt ?? 999, prefer, v, kept, broken);
     }
 
     private static CampaignDelta DeltaOf(Priced now, Priced then, IEnumerable<(IReadOnlyList<string> Before, IReadOnlyList<string> After)> trios,
@@ -62,6 +65,7 @@ public static partial class Campaign
         Combos = p.Combos?.Select(c => c.Copy()).ToList(),
         ClassOrder = p.ClassOrder?.Select(w => w.Copy()).ToList(),
         RaceOrder = p.RaceOrder?.Select(w => w.Copy()).ToList(),
+        Zones = p.Zones,
     };
 
     private static string TrioText(CampaignLoadout l) => $"{l.Race} · {string.Join(" / ", l.Classes)}";
@@ -128,7 +132,7 @@ public static partial class Campaign
                 Try($"Drop {TrioText(l)}", x => x.RemoveAt(ii));
                 if (l.Times > 1) Try($"Run {TrioText(l)} {(l.Times == 2 ? "once" : "twice")}", x => x[ii].Times--, ii);
             }
-        Try("Rebuild the rest", x => { var r = Generate(new CampaignPlan { Classes = plan.Classes, Races = plan.Races, Locked = plan.Locked, First = plan.First, Loadouts = [.. x], Prefer = plan.Prefer, Combos = plan.Combos, ClassOrder = plan.ClassOrder, RaceOrder = plan.RaceOrder }, classRanks, raceRanks, done, quality, off); x.Clear(); x.AddRange(r); });
+        Try("Rebuild the rest", x => { var r = Generate(new CampaignPlan { Classes = plan.Classes, Races = plan.Races, Locked = plan.Locked, First = plan.First, Loadouts = [.. x], Prefer = plan.Prefer, Combos = plan.Combos, ClassOrder = plan.ClassOrder, RaceOrder = plan.RaceOrder, Zones = plan.Zones }, classRanks, raceRanks, done, quality, off); x.Clear(); x.AddRange(r); });
 
         var priced = tried.Select(t => (t.Label, t.P, t.Trios, Pr: Price(t.P, classRanks, raceRanks, events, quality))).ToList();
         var good = priced.Where(t => t.Pr.KeepsWhatHeld(now) && (spare ? t.Pr.Missed == 0 && t.Pr.Left < now.Left : t.Pr.Missed < now.Missed && DeltaOf(now, t.Pr, []).Breaks.Count == 0))

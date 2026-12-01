@@ -96,6 +96,12 @@ public sealed class VisitReward
     public bool Estimated { get; set; }
     /// <summary>The level's starting point was unknown (start of log, loadout swap), so the size can't be worked out.</summary>
     public bool Unknown { get; set; }
+    /// <summary>The level the reward line was read at (at-cap-levels); null when no level was known yet.</summary>
+    public int? Level { get; set; }
+    /// <summary>Percent of the level's bar the kills had filled when the line was read; null when the level's start wasn't known.</summary>
+    public double? BarStart { get; set; }
+    /// <summary>A copy of the visit's <see cref="Visit.KillPercentByLevel"/> at the line: a kill paired in its second is in it, a straggler after it isn't. The completion XP's estimate reads it.</summary>
+    public Dictionary<int, double> KillPercentByLevel { get; set; } = new();
 }
 
 /// <summary>
@@ -123,6 +129,15 @@ public sealed class Visit
     public bool Completed { get; set; }
     public bool Refunded { get; set; }
     public bool Closed { get; set; }
+    /// <summary>
+    /// Played outside any instance: a stay in a zone with no difficulty, from its zone line to the next (docs/specs/open-world-visits.md).
+    /// A fact stored in the visit's JSON, no column (an older row reads false); the unknown zone before the log's first zone line has an empty <see cref="Zone"/>.
+    /// </summary>
+    public bool OpenWorld { get; set; }
+    /// <summary>Can't be returned to: removed by the game ("has been removed from", a Quit), or another loadout read while out.</summary>
+    public bool Removed { get; set; }
+    /// <summary>Kills plus motes and fragments the visit had when you came back into it (the return rule); null if it was never come back to. Another loadout read before anything more happened undoes the return.</summary>
+    public int? ReturnMark { get; set; }
     /// <summary>Minutes between leaving the previous instance and entering this one.</summary>
     public double? ResetMinutes { get; set; }
 
@@ -150,6 +165,10 @@ public sealed class Visit
     public double KillPercent { get; set; }
     /// <summary>The percent of XP lines read at the level cap: the bar filling with no level to come, kept as the log says it and left out of <see cref="KillPercent"/> (xp-at-cap).</summary>
     public double CapPercent { get; set; }
+    /// <summary>The kills' percent by the level each XP line was read at, the cap's level too (at-cap-levels). The levels below the cap add up to <see cref="KillPercent"/>.</summary>
+    public Dictionary<int, double> KillPercentByLevel { get; set; } = new();
+    /// <summary>When the ding to that day's cap was read inside the visit: levels an hour stop there (at-cap-levels).</summary>
+    public DateTime? CapDingAt { get; set; }
     /// <summary>Kills whose XP line was read at the cap: left out of XP per kill's divisor, since their percent is not levels.</summary>
     public int CapKills { get; set; }
     public int Deaths { get; set; }
@@ -236,4 +255,13 @@ public static class CapLoadout
 {
     /// <summary>Below the cap every kill moves the bar, so a run whose kills had XP lines and none with a percent was played on a loadout at the cap.</summary>
     public static bool Played(int? level, int levelCap, int unknownXpKills, int percentKills) => level < levelCap && unknownXpKills > 0 && percentKills == 0;
+}
+
+/// <summary>What the game wrote about the reincarnation token in one log second: the quest assigned, how many updates, the token given.</summary>
+public sealed class TokenSecond
+{
+    public DateTime Time { get; set; }
+    public bool Assigned { get; set; }
+    public int Updated { get; set; }
+    public bool Given { get; set; }
 }

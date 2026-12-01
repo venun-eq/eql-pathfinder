@@ -77,19 +77,31 @@ for how to query.
 
    ```sql
    UPDATE feedback SET status = 'done' WHERE id = 7   -- or 'planned', 'wontdo', or 'read' (seen, no action)
-   INSERT INTO feedback_extra (id, reply) VALUES (7, 'Fixed in 0.9.38. Thanks for the report!') ON CONFLICT (id) DO UPDATE SET reply = excluded.reply
+   INSERT INTO feedback_extra (id, reply) VALUES (7, '<the reply, below>') ON CONFLICT (id) DO UPDATE SET reply = excluded.reply
    ```
 
    - **A fix, right after `finish`:** mark it `done` with the version it ships in, both in one query (above). The
      release follows within the hour. For the version, run `.\tools\ship.ps1 -DryRun` (it changes nothing, and
      waits while a finish or ship runs). Its line `Version 0.10.9 -> 0.10.10 (…)` gives the version: the number
      after the arrow. If it says `Nothing waiting`, the hour's release already took the fix. In that case,
-     `git log main --oneline -1 --grep "^v[0-9]"` names the version. The reply is always "Fixed in <version>.
-     Thanks for the report!", which needs no go-ahead and replaces any earlier reply.
+     `git log main --oneline -1 --grep "^v[0-9]"` names the version.
+   - **Write the done reply for this player and this report.** It needs no go-ahead, and it replaces any earlier
+     reply. Quote it in your summary so the user sees what the player will read.
+     - Answer what they wrote, in their words: the thing they hit or asked for, then what changed and where to find
+       it.
+     - Match the kind: a bug is fixed, an idea is added, something confusing is made clearer.
+     - Name the version it ships in, and a limit they'd otherwise run into (a game filter that hides lines, a beta
+       switch).
+     - Keep it to one to three sentences, warm and plain, in the app's voice ("we"). Thank them in your own words.
+     - Leave out names (theirs, the character's, anyone's), and promises past what shipped.
+     - For example, for "the meter should show how often I hit": "Added in 0.10.41: open your row in the fight meter
+       and the new Landed column shows how often your swings and spells land, with the misses split out when you
+       hover. Thanks for the idea, it was a good one."
    - **The version is a prediction.** If the release that ships it gets a different number, correct the reply.
      That happens when a `bump: minor` note finishes first, or the ship fails (homelab-alerts).
-   - **Any other reply** is optional: short, for the player, and only with the user's go-ahead, since the player
-     reads it.
+   - **Any other reply** (planned, wontdo, a question back) is optional, written the same way, and goes to the
+     player after the user's go-ahead.
+   - A reply holds an apostrophe as two in SQL (`it''s`).
    - Each triaged report gets a place in docs/queue.md: its own row, an existing row with its id in From, or Parked.
      Mark it `planned`. Reports not triaged yet wait in the Inbox there.
    - Ideas worth building go on the roadmap as `planned` (below).

@@ -41,6 +41,86 @@ function Enter-PipelineLock([string]$What, [int]$WaitMinutes = 30, [switch]$NoWa
 }
 function Exit-PipelineLock($Lock) { if ($Lock) { $Lock.Dispose() } }
 
+# The clock a release's start and a beta's 24 hours are measured by (docs/specs/beta-channel.md).
+function Get-ShipTime { Get-Date }
+
+# The kept notes in docs\releases (the record of what shipped, docs/specs/beta-channel.md): Version, Channel (stable or
+# beta), Shipped (a beta's run start, UTC "o"), Job, From (a promoted note's beta) and Body. Oldest version first, as
+# Velopack orders them: 0.1.2 is newer than 0.1.2-beta.1, which is newer than 0.1.1.
+function Get-ReleaseRecords([string]$Root) {
+    $dir = Join-Path $Root "docs\releases"
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    $records = foreach ($f in Get-ChildItem -LiteralPath $dir -Filter *.md -File | Where-Object Name -ne "README.md") {
+        $text = [IO.File]::ReadAllText($f.FullName).Replace("`r`n", "`n")
+        $m = [regex]::Match($text, '(?s)^---\n(.*?)\n---\n(.*)$')
+        if (-not $m.Success) { continue }
+        $meta = @{}
+        foreach ($line in $m.Groups[1].Value -split "`n") {
+            $kv = [regex]::Match($line, '^\s*([\w-]+)\s*:\s*(.*?)\s*$')
+            if ($kv.Success) { $meta[$kv.Groups[1].Value] = $kv.Groups[2].Value }
+        }
+        $v = if ($meta.version) { $meta.version } else { $f.BaseName }
+        if ($v -notmatch '^\d+\.\d+\.\d+') { continue }
+        [pscustomobject]@{ Version = $v; Channel = $meta.channel; Shipped = $meta.shipped; Job = ($meta.job -eq "true"); From = $meta.from; Body = $m.Groups[2].Value.Trim() }
+    }
+    @($records | Sort-Object { [version]($_.Version -replace '-.*', '') }, { if ($_.Version -match '-') { 0 } else { 1 } }, { $_.Version })
+}
+
+# The betas still waiting for the regular channel, oldest first: shipped by this pipeline (a note with shipped:, so the
+# 0.9.0 betas never count), above the newest regular version, and not promoted yet. A regular note above a beta (a hotfix,
+# a -Promote) supersedes it, and one with from: it promoted it.
+function Get-PendingBetas([string]$Root) {
+    $all = @(Get-ReleaseRecords $Root)
+    $stable = @($all | Where-Object { $_.Channel -eq "stable" })
+    $top = [version]"0.0.0"
+    foreach ($s in $stable) { $b = [version]($s.Version -replace '-.*', ''); if ($b -gt $top) { $top = $b } }
+    $from = @($stable | ForEach-Object From | Where-Object { $_ })
+    @($all | Where-Object { $_.Channel -eq "beta" -and $_.Shipped -and ([version]($_.Version -replace '-.*', '')) -gt $top -and $from -notcontains $_.Version })
+}
+
+# One read-only query against the production database (D1), from site\, which has the cf tool and is already signed in.
+# It runs in a child powershell under the login time limit (EQLP_SHIP_LOGIN_SECONDS, 60 s): one that never answers is
+# ended with its children. Returns the rows; throws on no answer, a non-zero exit, or output that isn't the answer.
+function Invoke-D1Query([string]$Sql) {
+    if (-not "$env:EQLP_D1_PRODUCTION".Trim()) { throw "EQLP_D1_PRODUCTION isn't set." }
+    $seconds = if ("$env:EQLP_SHIP_LOGIN_SECONDS" -match '^\d{1,3}$' -and [int]$env:EQLP_SHIP_LOGIN_SECONDS -in 1..600) { [int]$env:EQLP_SHIP_LOGIN_SECONDS } else { 60 }
+    $site = Join-Path (Split-Path $PSScriptRoot -Parent) "site"
+    $script = "`$ProgressPreference = 'SilentlyContinue'`n`$global:LASTEXITCODE = 1`nSet-Location '$($site.Replace("'", "''"))'`n& npx.cmd cf d1 query `$env:EQLP_D1_PRODUCTION --sql '$($Sql.Replace("'", "''"))' 2>`$null`nexit `$LASTEXITCODE"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $r = Invoke-WithLimit $seconds "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc"
+    if ($r.TimedOut) { throw "The database didn't answer in $seconds s." }
+    if ($r.Code) { throw "The database query failed (exit $($r.Code)): run 'npx cf auth login' in site\ if the login has lapsed." }
+    $start = [regex]::Match($r.Output, '(?m)^\[').Index
+    try {
+        $parsed = @($r.Output.Substring($start) | ConvertFrom-Json)
+        if (-not $parsed -or $parsed[0].success -ne $true) { throw "not a successful answer" }
+        @($parsed[0].results | Where-Object { $_ })
+    }
+    catch { throw "The database's answer couldn't be read ($($_.Exception.Message))." }
+}
+
+# What the promotion's gate reads about one beta build (docs/specs/beta-channel.md, Decisions 3 and 4): Reports (the ids
+# of its bug reports still `new`), ErrorSpike (why, or "": an error kind and type that any regular version's copies
+# didn't report in the last 14 days, on at least 2 of this build's copies and a quarter of them) and Copies (how many
+# copies ran it). Never the text of a report. Throws when production can't be read. -ReportsOnly asks the first only.
+function Get-BetaSignals([string]$Version, [switch]$ReportsOnly) {
+    if ($Version -notmatch '^[0-9A-Za-z.\-]+$') { throw "'$Version' isn't a version." }
+    $reports = @(Invoke-D1Query "SELECT id FROM feedback WHERE kind = 'bug' AND status = 'new' AND app = '$Version' ORDER BY id" | ForEach-Object { [int]$_.id })
+    if ($ReportsOnly) { return [pscustomobject]@{ Reports = $reports; ErrorSpike = ""; Copies = 0 } }
+    $copies = [int](@(Invoke-D1Query "SELECT COUNT(DISTINCT id) AS n FROM app_usage WHERE app = '$Version'")[0].n)
+    $spike = ""
+    $stable = @(Get-ReleaseRecords (Split-Path $PSScriptRoot -Parent) | Where-Object { $_.Channel -eq "stable" } | Select-Object -Last 1)
+    if ($copies -ge 2 -and $stable.Count -and $stable[0].Version -match '^[0-9A-Za-z.\-]+$') {
+        $known = "SELECT 1 FROM app_usage b, json_each(b.body, '`$.errors') f WHERE instr(b.app, '-') = 0 AND b.day >= date('now', '-14 day') " +
+            "AND json_extract(f.value, '`$.kind') IS json_extract(e.value, '`$.kind') AND json_extract(f.value, '`$.type') IS json_extract(e.value, '`$.type')"
+        $rows = @(Invoke-D1Query ("SELECT json_extract(e.value, '`$.kind') AS kind, json_extract(e.value, '`$.type') AS type, COUNT(DISTINCT a.id) AS n " +
+            "FROM app_usage a, json_each(a.body, '`$.errors') e WHERE a.app = '$Version' AND NOT EXISTS ($known) GROUP BY 1, 2 ORDER BY n DESC"))
+        $top = $rows | Where-Object { [int]$_.n -ge 2 -and [int]$_.n * 4 -ge $copies } | Select-Object -First 1
+        if ($top) { $spike = "a new error ($($top.kind) $($top.type)) on $($top.n) of $copies beta copies" }
+    }
+    [pscustomobject]@{ Reports = $reports; ErrorSpike = $spike; Copies = $copies }
+}
+
 # docs\releases\next\*.md: one release note per finished feature, waiting for the next release (see its README.md).
 function Get-PendingNotes([string]$Root) {
     $dir = Join-Path $Root "docs\releases\next"
@@ -57,12 +137,61 @@ function Get-PendingNotes([string]$Root) {
         }
         $body = $m.Groups[2].Value.Trim()
         if (-not $meta.title) { throw "$($f.Name): needs a title." }
-        if (-not $body) { throw "$($f.Name): has no text for players." }
+        $player = $meta.player -ne "false"
+        if (-not $body -and $player) { throw "$($f.Name): has no text for players." }
         [pscustomobject]@{
-            File = $f.FullName; Name = $f.BaseName; Title = $meta.title; Body = $body
-            Reread = $meta.reread -eq "true"; Job = $meta.job -eq "true"; Minor = $meta.bump -eq "minor"
+            File = $f.FullName; Name = $f.BaseName; Title = $meta.title; Body = $body; Player = $player
+            Reread = $meta.reread -eq "true"; Job = $meta.job -eq "true"; Minor = $meta.bump -eq "minor"; Hotfix = $meta.hotfix -eq "true"
         }
     }
+}
+
+# The release text from the waiting notes (docs\specs\ship-notes-wording.md): the player's notes' bodies, a bump: minor
+# note first, a line "- No re-read." dropped, and the one re-read line when any note re-reads (in the last list when the
+# text ends with one). With only player: false notes: "Small fixes and improvements." tools\check.ps1 "release text" has
+# the cases. The re-read sentence is also in the app's notices.js (check.ps1 keeps the two equal).
+function Format-ReleaseText($Notes) {
+    $all = @($Notes)   # one note arrives bare in PowerShell 5.1
+    $bodies = foreach ($n in $all) {
+        if (-not $n.Player) { continue }
+        $kept = @(($n.Body -split "`n") | Where-Object { $_.Trim() -ne "- No re-read." })
+        $b = ($kept -join "`n").Trim()
+        if ($b) { [pscustomobject]@{ Body = $b; Minor = [bool]$n.Minor } }
+    }
+    $bodies = @($bodies)
+    $ordered = @($bodies | Where-Object { $_.Minor }) + @($bodies | Where-Object { -not $_.Minor })
+    $text = if ($ordered.Count) { ($ordered | ForEach-Object Body) -join "`n`n" } else { "Small fixes and improvements." }
+    if (@($all | Where-Object { $_.Reread }).Count) {
+        $sep = if (($text -split "`n")[-1] -match '^- ') { "`n" } else { "`n`n" }
+        $text += "$sep- After this update, Pathfinder re-reads your logs once. It takes a few minutes, and History fills back in when it's done."
+    }
+    $text
+}
+
+# Runs a cmd.exe command line with a hard time limit. The output goes to a temp file that is returned (no pipes to
+# deadlock), unless -Quiet (the line redirects its own). A run that goes over is ended with its whole process tree
+# (taskkill /T), so no child of a hung login is left holding a file or a connection. Returns TimedOut, Code and Output;
+# a command that won't start comes back with Code -1 and the reason as Output. Never throws.
+function Invoke-WithLimit([int]$Seconds, [string]$CommandLine, [switch]$Quiet) {
+    $out = $null
+    try {
+        $out = [IO.Path]::GetTempFileName()
+        $psi = [Diagnostics.ProcessStartInfo]::new("cmd.exe")
+        $redirect = if ($Quiet) { "" } else { " < nul > `"$out`" 2>&1" }
+        $psi.Arguments = "/c `"$CommandLine$redirect`""
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $p = [Diagnostics.Process]::Start($psi)
+        $null = $p.Handle   # keeps the exit code readable after the process ends
+        $timedOut = -not $p.WaitForExit($Seconds * 1000)
+        if ($timedOut) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null; $null = $p.WaitForExit(10000) }
+        # A killed child's grandchild may still hold the file: an unreadable output is not a failed run.
+        $text = ""
+        if (-not $Quiet) { try { $text = [IO.File]::ReadAllText($out) } catch { $text = "" } }
+        [pscustomobject]@{ TimedOut = $timedOut; Code = $(if ($timedOut) { $null } else { $p.ExitCode }); Output = $text.Trim() }
+    }
+    catch { [pscustomobject]@{ TimedOut = $false; Code = -1; Output = "$_" } }
+    finally { if ($out) { Remove-Item $out -ErrorAction SilentlyContinue } }
 }
 
 # A notification on the NAS's ntfy (topics homelab-updates and homelab-alerts). The script goes to the scheduler
@@ -85,8 +214,10 @@ function Send-Ntfy([string]$Topic, [string]$Title, [string]$Message, [string]$Ta
     $tmp = [IO.Path]::GetTempFileName()
     try {
         [IO.File]::WriteAllText($tmp, $script + "`n", (New-Object Text.UTF8Encoding $false))
-        cmd.exe /c "ssh.exe -o BatchMode=yes -o ConnectTimeout=10 $login $docker exec -i scheduler sh < `"$tmp`" > nul 2>&1"
-        if ($LASTEXITCODE) { Write-Warning "ntfy: not delivered (exit $LASTEXITCODE)"; return $false }
+        # 30 s at most: the alert about a hung ssh login travels over the same ssh, so it can't hang in its turn.
+        $r = Invoke-WithLimit 30 "ssh.exe -o BatchMode=yes -o ConnectTimeout=10 $login $docker exec -i scheduler sh < `"$tmp`" > nul 2>&1" -Quiet
+        if ($r.TimedOut) { Write-Warning "ntfy: not delivered (ssh didn't answer in 30 s)"; return $false }
+        if ($r.Code) { Write-Warning "ntfy: not delivered (exit $($r.Code))"; return $false }
         return $true
     }
     catch { Write-Warning "ntfy: $_"; return $false }

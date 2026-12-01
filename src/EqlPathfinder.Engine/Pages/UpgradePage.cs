@@ -50,7 +50,7 @@ public static class UpgradePage
             kind = "upgrade",
             inventory = new { file = path != null ? Path.GetFileName(path) : null, exists, time = exists ? File.GetLastWriteTime(path!) : (DateTime?)null, error },
             items,
-            bank = new { entered = new { motes = bank.Motes, fragments = bank.Fragments, vtps = bank.Vtps }, enteredAt = bank.EnteredAt, motes, fragments = frags, vtps = bank.Vtps, since },
+            bank = new { entered = new { motes = bank.Motes, fragments = bank.Fragments, vtps = bank.Vtps }, enteredAt = bank.EnteredAt, motes, moteT5 = MoteTiers.T5Of(motes), fragments = frags, vtps = bank.Vtps, since },
             plan,
         };
     }

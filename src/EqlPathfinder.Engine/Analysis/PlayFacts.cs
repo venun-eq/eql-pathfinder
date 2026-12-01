@@ -27,7 +27,15 @@ public sealed class PlayFacts
         _roster = roster;
         SpellClasses = spellClasses;
         _party = party;
-        Calls = TrioInference.Attribute(Visits, spellClasses);
+        // The instances' trios are worked out among instances alone: an open-world visit between two crawls would otherwise fill back
+        // or carry its own slot's trio into them, and the trio and rank a shared crawl or hunt carries would move (open-world-visits, decision 6).
+        var calls = TrioInference.Attribute(Visits.Where(v => !v.OpenWorld).ToList(), spellClasses);
+        if (Visits.Any(v => v.OpenWorld))
+        {
+            var all = TrioInference.Attribute(Visits, spellClasses);
+            foreach (var v in Visits.Where(v => v.OpenWorld)) calls[v.Id] = all[v.Id];
+        }
+        Calls = calls;
         Pairs = Calls.ToDictionary(x => x.Key, x => (x.Value.Trio, x.Value.Race));
     }
 
@@ -68,8 +76,7 @@ public sealed class PlayFacts
     /// The XP rank a trio played at, at <paramref name="time"/>: its most-reincarnated class then (later reincarnations
     /// don't count). 0 for an unknown trio.
     /// </summary>
-    public int RankAt(string? trio, DateTime time) => (trio?.Split('/') ?? [])
-        .Select(c => _roster.Classes.GetValueOrDefault(c) is { } i ? Journeys.RankAt(i, time) : 0).DefaultIfEmpty(0).Max();
+    public int RankAt(string? trio, DateTime time) => _roster.TrioRank(trio?.Split('/'), time);
 
     /// <summary>The count of that trio at each bar (<see cref="RankAt(string?, DateTime)"/> at the levels below the first cap): the reincarnations made after reaching a level, for the levels past it.</summary>
     public Func<int, int> RankByLevel(string? trio, DateTime time, TrackerOptions o) { var cs = trio?.Split('/'); return L => _roster.TrioRankAt(cs, L, o.BaseCap, time); }
@@ -77,7 +84,7 @@ public sealed class PlayFacts
     /// <summary>The trio of the closed visit nearest <paramref name="time"/>, within <paramref name="hours"/>: who was hunting in the open world then.</summary>
     public string? TrioNear(DateTime time, double hours = 6)
     {
-        _timeline ??= Visits.Where(v => v.Closed).Select(v => (v.Start, Trio: Trio(v.Id).Trio)).Where(x => x.Trio != null)
+        _timeline ??= Visits.Where(v => v.Closed && !v.OpenWorld).Select(v => (v.Start, Trio: Trio(v.Id).Trio)).Where(x => x.Trio != null)
             .Select(x => (x.Start, x.Trio!)).ToList();
         var before = _timeline.LastOrDefault(x => x.Start <= time);
         var after = _timeline.FirstOrDefault(x => x.Start > time);
@@ -96,34 +103,42 @@ public sealed class PlayFacts
     /// <param name="openLoot">Loot outside instances.</param>
     /// <param name="deaths">Every death (only those inside a hunt count).</param>
     public (List<LevelingSegment> Segments, int LeftOut, int OpenLeftOut, int BonusLeftOut) Segments(IReadOnlyList<KillRecord> openKills,
-        IReadOnlyList<PathfinderStore.LootRow> openLoot, IReadOnlyList<LevelRecord> deaths, TrackerOptions o)
+        IReadOnlyList<PathfinderStore.LootRow> openLoot, IReadOnlyList<LevelRecord> deaths, TrackerOptions o,
+        List<(string Reason, LevelingSegment Segment)>? leftOutSegments = null)
     {
         var closed = Visits.Where(v => v.Closed).ToList();
         var segments = new List<LevelingSegment>();
         int leftOut = 0, bonusLeftOut = 0;
+        int openVisitsLeftOut = 0;
         foreach (var v in closed)
         {
             if (v.PlayedOnACapLoadout(o.CapOn(v))) continue;   // the stopgap until swap-zones: still in History, not a leveling run
-            if (LeftOutForDdd(v)) { leftOut++; continue; }
-            if (DuringBonus(v.Start, v.EndTime)) { bonusLeftOut++; continue; }
+            if (v.OpenWorld && v.BaseZone.Length == 0) continue;   // the unknown zone before the log's first zone line is no place
             var trio = Trio(v.Id).Trio;
-            segments.Add(LevelingSegment.From(VisitStats.From(v, v.EndTime, o), RankAt(trio, v.Start), PartyShare(v.Id)) with { Trio = trio, RankAtLevel = RankByLevel(trio, v.Start, o), Cap = o.CapOn(v) });
+            var seg = LevelingSegment.From(VisitStats.From(v, v.EndTime, o), RankAt(trio, v.Start), PartyShare(v.Id)) with { Trio = trio, RankAtLevel = RankByLevel(trio, v.Start, o), Cap = o.CapOn(v) };
+            // The open world's own rule for the DDD (damage isn't kept outside instances, so a bard's can't be ruled out there).
+            if (v.OpenWorld && v.Start < RouteAnalysis.FarmPatch && (trio == null || trio.Split('/').Contains("BRD"))) { openVisitsLeftOut++; leftOutSegments?.Add(("open", seg)); continue; }
+            if (v.OpenWorld) { if (DuringBonus(v.Start, v.EndTime)) { bonusLeftOut++; leftOutSegments?.Add(("bonus", seg)); continue; } segments.Add(seg); continue; }
+            if (LeftOutForDdd(v)) { leftOut++; leftOutSegments?.Add(("ddd", seg)); continue; }
+            if (DuringBonus(v.Start, v.EndTime)) { bonusLeftOut++; leftOutSegments?.Add(("bonus", seg)); continue; }
+            segments.Add(seg);
         }
 
         double fv = o.FragmentValue;
         double Value(PathfinderStore.LootRow l) => Valuation.T5(l.Tier, l.Count, l.Kind == LootKind.Fragment, fv);
-        int openLeftOut = 0;
+        int openLeftOut = openVisitsLeftOut;
         foreach (var f in FieldHunts.From(openKills, o))
         {
             var trio = TrioNear(f.Start);
-            if (f.Start < RouteAnalysis.FarmPatch && (trio == null || trio.Split('/').Contains("BRD"))) { openLeftOut++; continue; }
-            if (DuringBonus(f.Start, f.End)) { bonusLeftOut++; continue; }
             var end = f.End.AddMinutes(1);
             var got = openLoot.Where(l => l.Time >= f.Start && l.Time <= end).ToList();
-            segments.Add(LevelingSegment.OpenWorld(f, RankAt(trio, f.Start), trio, got.Sum(Value),
+            var seg = LevelingSegment.OpenWorld(f, RankAt(trio, f.Start), trio, got.Sum(Value),
                 got.Where(l => MoteTiers.IsHighTier(l.Tier)).Sum(Value), got.Where(l => l.Kind == LootKind.Fragment).Sum(l => l.Count),
                 deaths.Count(e => e.Kind == "death" && e.Time >= f.Start && e.Time <= end)) with
-            { RankAtLevel = RankByLevel(trio, f.Start, o), Cap = o.CapOn(f.Start, f.Level) });
+            { RankAtLevel = RankByLevel(trio, f.Start, o), Cap = o.CapOn(f.Start, f.Level) };
+            if (f.Start < RouteAnalysis.FarmPatch && (trio == null || trio.Split('/').Contains("BRD"))) { openLeftOut++; leftOutSegments?.Add(("open", seg)); continue; }
+            if (DuringBonus(f.Start, f.End)) { bonusLeftOut++; leftOutSegments?.Add(("bonus", seg)); continue; }
+            segments.Add(seg);
         }
         return (segments, leftOut, openLeftOut, bonusLeftOut);
     }

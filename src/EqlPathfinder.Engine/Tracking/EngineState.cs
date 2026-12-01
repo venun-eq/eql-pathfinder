@@ -7,8 +7,8 @@ public sealed class TrackerOptions
     /// and docs/motes-and-fragments.md).
     /// </summary>
     public double FragmentValue { get; set; } = Model.Potential.RecommendedFragmentValue;
-    /// <summary>Re-entering the same unfinished instance within this window continues the visit.</summary>
-    public double ResumeMinutes { get; set; } = 10;
+    /// <summary>Re-entering the same instance within this window continues the visit, unless you were removed from it, camped, finished it or made a new instance (docs/specs/open-world-visits.md).</summary>
+    public double ResumeMinutes { get; set; } = 30;
     /// <summary>The difficulties you farm for motes (Settings → How you play): visits there are judged by T5-eq an hour, the rest as leveling.</summary>
     public IReadOnlyCollection<int> FarmDifficulties { get; set; } = Analysis.VisitKinds.DefaultFarmed;
     /// <summary>
@@ -30,9 +30,16 @@ public sealed class TrackerOptions
     public const double DefaultFarmRate = 50;
     /// <summary>What you optimize for: balanced (levels against motes), speed (levels/h), motes (T5-eq/h) or rare (above-T5 drops).</summary>
     public string Goal { get; set; } = "balanced";
+    /// <summary>Whether the beta's routes are on, and the choices saved for the tracked character: a mirror the App sets in the statement that saves them (never saved from here), so the overlay and the Next line read the route the page does.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Routes { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Analysis.RoutePrefs? Route { get; set; }
     /// <summary>The expansions the level cap is read from, by the day of play (<see cref="Tracking.Expansions"/>). Shipped in the release, never saved.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<Expansion> Expansions { get; set; } = Tracking.Expansions.All;
+    /// <summary>The app is reading the logs again because the player answered the Kunark question: the page says so while it runs (kunark-owned-choice). Set by the app, never saved.</summary>
+    public bool AnswerReading { get; set; }
     /// <summary>The level cap on the day of <paramref name="t"/>; with <paramref name="level"/> above it, the cap that holds the level.</summary>
     public int CapOn(DateTime t, int? level = null) => Tracking.Expansions.CapOn(Expansions, t, level);
     /// <summary>The cap on the day a visit started, at its level.</summary>
@@ -92,7 +99,7 @@ public sealed class Incarnation
     /// The reincarnations that make the bar at <paramref name="level"/> (the XP to go from it to the next) bigger: all of them below
     /// <paramref name="baseCap"/> (the first expansion's cap, where <see cref="Rank"/> is the whole truth), and from there only the ones the log
     /// saw made after the class had reached the level above it. Counts typed in Settings and gaps below a stated rank count up to the base cap only.
-    /// <paramref name="since"/>: as it stood then (the reincarnations after it left out, with 30 s of slack as <see cref="Analysis.Journeys.RankAt"/> has).
+    /// <paramref name="since"/>: as it stood then (the reincarnations after it left out, with 30 s of slack as <see cref="Roster.TrioRank"/> has).
     /// </summary>
     public int RankAt(int level, int baseCap, DateTime? since = null)
     {
@@ -105,8 +112,14 @@ public sealed class Incarnation
     }
 }
 
+/// <summary>A class reincarnation line, kept for the burst it may be part of.</summary>
+public sealed record BurstClass(DateTime Time, string Name);
+
 public sealed class Roster
 {
+    /// <summary>A reincarnation's classes (and race) are granted together: lines this close are one burst. The tracker and Relevels share it.</summary>
+    public static readonly TimeSpan Burst = TimeSpan.FromSeconds(5);
+
     /// <summary>By class abbreviation (WAR, CLR, ...).</summary>
     public Dictionary<string, Incarnation> Classes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>By race name.</summary>
@@ -143,6 +156,12 @@ public sealed class Roster
     public int TrioRankAt(IEnumerable<string>? classes, int level, int baseCap, DateTime? since = null) =>
         (classes ?? []).Select(c => Classes.GetValueOrDefault(c) is { } i ? i.RankAt(level, baseCap, since) : 0).DefaultIfEmpty(0).Max();
 
+    /// <summary>
+    /// The trio's count below the first cap, where <see cref="Incarnation.Rank"/> is the whole truth: its most-reincarnated class (classes only, docs/pace.md);
+    /// <paramref name="since"/>: as it stood then. The one count every page and the planner's "+N% XP to level" read.
+    /// </summary>
+    public int TrioRank(IEnumerable<string>? classes, DateTime? since = null) => TrioRankAt(classes, 1, int.MaxValue, since);
+
     /// <summary>Sets every rank from the log and your entered counts. Safe to repeat.</summary>
     public void Apply(IReadOnlyDictionary<string, EnteredCount>? entered)
     {
@@ -171,7 +190,7 @@ public sealed class EngineState
     /// "with a bonus", which the parser missed, and the bonus-XP events it marks). A
     /// checkpoint from an older version is rebuilt from the logs.
     /// </summary>
-    public const int CurrentVersion = 19;   // 19 = a swap seen at login counts once the game confirms it (login-swap); 18 = each reincarnation keeps the level it counts up to, for the XP penalty by level (kunark-cap); 17 = the level cap is read by the day of play, Kunark 55 from 12-08 (kunark-cap); 16 = a /who and the loadout state it fills (the slot on, each slot met), read from logs (current-loadout); 15 = a way back into a D0 instance goes through its open world, and 1-point hits are read (visit-boundaries); 14 = a kill at the cap is never an XP kill, and a kill's level is its XP line's (numbers-check-cap); 13 = XP lines at the cap are not levels (xp-at-cap); 12 = a kill is its slain line, not its XP line (kills-at-cap); 11 = a raid's boss kill is kept (judge-by-play); 10 = a crawl's levels belong to the loadout that played it (report #8)
+    public const int CurrentVersion = 27;   // 27 = every stay in the open world is a visit, and leaving an instance and coming back follows one rule: the same name back within 30 minutes with no removal, camp, new instance or crawl done is the same visit (open-world-visits); 26 = every log the game moved aside is read once, oldest first (log-moved-aside); 25 = a charmed pet fighting a mob of its own name stays charmed (only a target noted since the charm began counts), and a /who of the slot on drops a held login swap its slot has no memory of (visit-after-complete); 24 = a jump in levels sets the slot's memory aside, and a swap row back to it brings it back (loadout-swap-relevel, #38-#40); 23 = three classes reincarnated in one burst name the loadout you are in (burst-names-loadout); 22 = a summoned pet is yours only until the next session, another pet, its death or a reincarnation (forget-old-pets); 21 = a visit keeps its kills' percent by level, the ding to the cap, and where each reward stood; a hand-in or reward at the cap is the bar, not levels (at-cap-levels); 20 = the reincarnation token's quest lines are kept (routes-you-can-shape); 19 = a swap seen at login counts once the game confirms it (login-swap); 18 = each reincarnation keeps the level it counts up to, for the XP penalty by level (kunark-cap); 17 = the level cap is read by the day of play, Kunark 55 from 12-08 (kunark-cap); 16 = a /who and the loadout state it fills (the slot on, each slot met), read from logs (current-loadout); 15 = a way back into a D0 instance goes through its open world, and 1-point hits are read (visit-boundaries); 14 = a kill at the cap is never an XP kill, and a kill's level is its XP line's (numbers-check-cap); 13 = XP lines at the cap are not levels (xp-at-cap); 12 = a kill is its slain line, not its XP line (kills-at-cap); 11 = a raid's boss kill is kept (judge-by-play); 10 = a crawl's levels belong to the loadout that played it (report #8)
     public int Version { get; set; } = CurrentVersion;
     public string Character { get; set; } = "";
     /// <summary>The first line in the logs: nothing before it can be known.</summary>
@@ -211,7 +230,14 @@ public sealed class EngineState
 
     // Zones and visits
     public string? Zone { get; set; }
+    /// <summary>The visit you are in: an instance (a finished crawl until you leave it) or the open-world visit once its first kill, XP or loot is read.</summary>
     public Visit? Current { get; set; }
+    /// <summary>The instance you left and may come back to (one visit: only the last instance left can be returned to). Closes when the return rule rules it out.</summary>
+    public Visit? Left { get; set; }
+    /// <summary>When the open-world stay you are in began (its zone line, or the log's first line); null in an instance and after a login until the zone line. The visit is made at the stay's first kill.</summary>
+    public DateTime? StayStart { get; set; }
+    /// <summary>A silence ended the stay: the next line starts it again, in the same zone.</summary>
+    public bool StayPending { get; set; }
     public DateTime? LastVisitExit { get; set; }
     public bool NewInstanceSinceEntry { get; set; }
     /// <summary>The instance just created or offered: D0 enters under the plain zone name (<see cref="InstanceWatch"/>).</summary>
@@ -231,6 +257,18 @@ public sealed class EngineState
     public LootTally Offered { get; set; } = new();
     public int VoidTouchedReceived { get; set; }
 
+    /// <summary>The reincarnation token's quest lines, one entry for each log second that holds any (about 6 a token), kept wherever the player is: the lines name no place, so <see cref="ReincToken"/> pairs them with crawls when shown.</summary>
+    public List<TokenSecond> TokenLines { get; set; } = new();
+
+    public void NoteTokenLine(EqlPathfinder.Engine.Parsing.TokenLine e)
+    {
+        if (TokenLines.Count == 0 || TokenLines[^1].Time != e.Time) TokenLines.Add(new TokenSecond { Time = e.Time });
+        var s = TokenLines[^1];
+        if (e.Kind == EqlPathfinder.Engine.Parsing.TokenLineKind.Assigned) s.Assigned = true;
+        else if (e.Kind == EqlPathfinder.Engine.Parsing.TokenLineKind.Updated) s.Updated++;
+        else s.Given = true;
+    }
+
     public string? Trio => Classes is { Count: > 0 } ? string.Join("/", Classes) : null;
 
     /// <summary>
@@ -242,7 +280,9 @@ public sealed class EngineState
     public Dictionary<int, SlotMemory> Slots { get; set; } = new();
     /// <summary>Each swap and class change, for the fight meter's timeline: from when, which slot, and the trio then (null: not known).</summary>
     public List<LoadoutStint> Stints { get; set; } = new();
-    /// <summary>The last /who seen, so a swap read late (an app start reads the log before the files) can take it.</summary>
+    /// <summary>The class reincarnation lines of the last <see cref="Roster.Burst"/>, in line order: three different ones name the slot on (burst-names-loadout).</summary>
+    public List<BurstClass> BurstClasses { get; set; } = new();
+    /// <summary>The last /who seen, or the last burst that named the slot, so a swap read late (an app start reads the log before the files) can take it.</summary>
     public SlotMemory? LastWho { get; set; }
     public DateTime? LastWhoTime { get; set; }
     /// <summary>Highest <c>loadout_events</c> row ID already ingested by the engine (idempotent cursor).</summary>
@@ -267,6 +307,21 @@ public sealed class SlotMemory
     public bool ClassesChanged { get; set; }
     /// <summary>When the /who that last named it was typed: one after a swap away from it was meant for the slot swapped to.</summary>
     public DateTime? WhoAt { get; set; }
+    /// <summary>The memory a jump in levels set aside (loadout-swap-relevel): a swap row back to this slot brings it back. Null when nothing is doubted.</summary>
+    public SlotMemory? Aside { get; set; }
+    /// <summary>When the memory was set aside (the ding's time): a row timed at or before it says what was already known.</summary>
+    public DateTime? AsideAt { get; set; }
+    /// <summary>The memory was brought back and no ding has fitted it yet: a jump now means it was stale, and none is kept.</summary>
+    public bool Unproven { get; set; }
+
+    public void SetAside(DateTime t)
+    {
+        Aside = new SlotMemory { Classes = Classes?.ToList(), Race = Race, Level = Level, Known = Known, ClassesChanged = ClassesChanged, WhoAt = WhoAt };
+        AsideAt = t;
+    }
+
+    /// <summary>A /who or a full burst named the slot: it is stronger than a level, so the doubt ends.</summary>
+    public void DropAside() => (Aside, AsideAt, Unproven) = (null, null, false);
 }
 
 /// <summary>A stretch on one loadout: from a swap or class change, until the next. A null trio is "not known".</summary>
@@ -290,9 +345,13 @@ public sealed class PendingSlain
     public DateTime Time { get; set; }
     public string Mob { get; set; } = "";
     public double? Seconds { get; set; }
+    /// <summary>The fight began before the open-world visit did: the shared kill row keeps its seconds as it always had, the visit's median does not count them.</summary>
+    public bool BeganBeforeVisit { get; set; }
     /// <summary>Another player's kill outside an instance: yours only with party XP in its second.</summary>
     public bool NeedsParty { get; set; }
     public string? VisitId { get; set; }
+    /// <summary>The kill is counted in its open-world visit when it pairs (another player's kill with party XP), not when its slain line is read.</summary>
+    public bool CountLater { get; set; }
     public string? Zone { get; set; }
     public int? Difficulty { get; set; }
     public int? Level { get; set; }

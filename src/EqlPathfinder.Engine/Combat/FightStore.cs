@@ -8,6 +8,8 @@ public sealed class FightCheckpoint
 {
     public int Version { get; set; }
     public Dictionary<string, long> Offsets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The first line's time of the live log the live offset names (<see cref="Storage.Checkpoint.LiveStart"/>).</summary>
+    public DateTime? LiveStart { get; set; }
     public FightContext Context { get; set; } = new();
 }
 

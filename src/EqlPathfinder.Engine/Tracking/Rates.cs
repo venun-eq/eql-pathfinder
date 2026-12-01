@@ -15,6 +15,12 @@ public static class Rates
     /// <summary>Too little to judge or show a rate yet: the opposite of <see cref="Has"/>.</summary>
     public static bool Early(bool finished, int kills) => !Has(finished, kills);
 
+    /// <summary>
+    /// The one "even" (docs/specs/even-and-durations.md): a difference of <paramref name="minutes"/> (positive is ahead) that rounds to 0 whole minutes, under
+    /// 30 seconds either way, is "even"; else "ahead" or "behind". Null with no difference. Every page takes its word and colour from this.
+    /// </summary>
+    public static string? Way(double? minutes) => minutes is not { } m ? null : Math.Round(m, MidpointRounding.AwayFromZero) == 0 ? "even" : m > 0 ? "ahead" : "behind";
+
     /// <summary>The one division: <paramref name="x"/> over active minutes, an hour; null with no time.</summary>
     public static double? PerHour(double x, double activeMinutes) => activeMinutes > 0 ? x * 60 / activeMinutes : null;
 
@@ -45,4 +51,10 @@ public static class Samples
 
     /// <summary>Active minutes a visit needs to be fitted to a slope (pace drift, relevel paces): under it, the first kills' noise swamps the pace the fit reads. Higher than <see cref="MinActiveMinutes"/> because a fit weighs each visit by its own rate, a table only counts it.</summary>
     public const double MinFitMinutes = 5;
+
+    /// <summary>Days back the hours a day are taken from (campaign-cap-deadline; the user's choice 1: 14, or 7 for a busier last week). Fewer when the log began later.</summary>
+    public const int RateWindowDays = 14;
+
+    /// <summary>Days of log under which there is no hours-a-day rate: two days' play is not a pace.</summary>
+    public const double MinRateLogDays = 3;
 }

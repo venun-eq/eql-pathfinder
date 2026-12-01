@@ -45,7 +45,7 @@ public class ShareWithoutDerivedTests
             L("12:12:00", "You have entered Befallen."),
             L("12:13:00", "You gain experience! (12.000%)"),
             L("12:13:00", "You have slain a rat!"),
-            L("12:40:00", "You have entered Befallen 4 (Refined)."),
+            L("13:00:00", "You have entered Befallen 4 (Refined)."),
         }) e.ProcessLine(l);
         e.Flush();
         var visits = new List<Visit>(s.Closed);

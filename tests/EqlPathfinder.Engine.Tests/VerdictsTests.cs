@@ -43,6 +43,15 @@ public class VerdictsTests
     }
 
     [Fact]
+    public void ALiveFarmedCrawlBelowTheCapCarriesItsLevelsVerdictOffTheBetaToo()
+    {
+        var earlier = Enumerable.Range(0, 3).Select(_ => Seg("Kedge Keep D4", level: 30, t5: 10)).ToList();
+        var run = Seg("Kedge Keep D4", level: 30, t5: 10, earlier: false);
+        Assert.Null(Verdicts.Judge(run, [.. earlier, run], [.. earlier, run], Farmed, Options).Levels);   // History's rows: beta only
+        Assert.NotNull(Verdicts.Judge(run, [.. earlier, run], [.. earlier, run], Farmed, Options, null, levelsToo: true).Levels);   // the overlay's: everyone
+    }
+
+    [Fact]
     public void ALevelingRunWithNoEarlierVisitsHasNoUsual()
     {
         var run = Seg("Kedge Keep D1", earlier: false);

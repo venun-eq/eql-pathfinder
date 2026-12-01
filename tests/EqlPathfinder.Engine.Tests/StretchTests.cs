@@ -125,7 +125,7 @@ public class StretchTrackerTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions());
+            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(FixedClock.Day));
             await svc.ImportHistoryAsync();
             var (history, reinc) = await svc.Query(s =>
             {

@@ -1,73 +1,60 @@
 "use strict";
 // ---------------------------------------------------------------- loot
 // Every pickup arrives separately (it's the biggest list), only while this page is open: {t, k: 0 mote / 1 fragment,
-// r: tier 1-10, n: count, c: from a Reward Chest, s: source, p: place, i: inside an instance visit}.
+// r: tier 1-10, n: count, v: its T5-eq, c: from a Reward Chest, s: source, p: place, i: inside an instance visit}.
 let lootRows = null, lastLoot = null, dropLimit = 300;
 let dropView = store.get("drops", "frag"), lootZone = store.get("lootZone", ""), lootSource = store.get("lootSource", "all");
 let lootTime = store.get("lootTime", "all"), lootMeasure = store.get("lootMeasure", "count");
-const HOURS = { all: 0, "30d": 720, "7d": 168, "24h": 24 };
 const MOTE_COLOR = "#7d8894";
 const t5Each = v => v >= 1 ? String(v) : "1/" + Math.round(1 / v);
-const tierValue = i => 2 ** (i - 5);
 const big = v => v >= 10000 ? fmt(v / 1000, 0) + "k" : v >= 1000 ? fmt(v / 1000, 1).replace(/\.0$/, "") + "k" : String(Math.round(v));
 
-/** Before the full list arrives, the per-tier totals and the notable drops stand in (no filters). */
-function fallbackRows() {
-  const rows = (data.drops ?? []).map(d => ({ t: d.time, k: d.kind === "Fragment" ? 1 : 0, r: TIERS.indexOf(d.tier), n: d.count, c: d.fromChest ? 1 : 0, s: d.source, p: zoneShort(d.zone), i: 0 }));
-  return rows;
+/** What the engine answered for the filter (LootTiles.Of): tiles, the tier table and places; null until it does. */
+let lootTiles = null, lootTilesN = 0, lootAppliedN = 0, lootAsked = null;
+/** Asks the window for the tiles of the filter as it stands, again when `force`: the numbers are the engine's, the page draws them. */
+function askLootTiles(force) {
+  const f = { time: lootTime, zone: lootZone, source: lootSource }, k = JSON.stringify(f);
+  if (!force && k === lootAsked) return;
+  lootAsked = k;
+  post("lootTiles", { ...f, n: ++lootTilesN });
 }
 
 function renderLoot() {
   if (!data) return;
-  const fv = data.settings?.fragmentValue || data.fragmentValue || 3.56;
-  const L = data.ledger ?? { tiers: [] };
-  const full = lootRows != null;
-  const since = HOURS[lootTime] ? Date.now() - HOURS[lootTime] * 3600e3 : null;
+  askLootTiles();
+  const A = lootTiles?.tiles ?? null;
+  const full = lootRows != null && A != null;
+  const waiting = A == null, behind = lootTilesN > lootAppliedN;   // no answer yet: the numbers are unknown, not zero; a newer filter is posted: the old ones fade
+  const wait = `<tr><td class="empty" colspan="COLS">Loading every pickup…</td></tr>`;
+  ["#lootTiles", "#lootChart", "#ledgerTable"].forEach(sel => $(sel).classList.toggle("stale", waiting || behind));
+  // The list's window starts where the engine says it does (its clock, not the page's).
+  const since = A?.since ? Date.parse(A.since) : null;
   const keepRow = x => (!since || Date.parse(x.t) >= since) && (!lootZone || x.p === lootZone) && (lootSource === "all" || (lootSource === "chest") === !!x.c);
-  const keepVisit = v => (!since || Date.parse(v.start) >= since) && (!lootZone || zoneShort(v.baseZone, v.difficulty) === lootZone);
-  $("#lootSince").textContent = L.since ? `Looted since your logs began, ${dt(L.since)}` : "";
+  $("#lootSince").textContent = lootTiles?.loggedSince ? `Looted since your logs began, ${dt(lootTiles.loggedSince)}` : "";
   $("#lootStatus").textContent = full ? "" : "loading every pickup…";
   ["lootZone"].forEach(id => $("#" + id).disabled = !full);
   [["#lootSourceSeg", lootSource], ["#lootTimeSeg", lootTime], ["#lootMeasureSeg", lootMeasure], ["#dropSeg", dropView]].forEach(([sel, v]) =>
     $$(sel + " button").forEach(b => { const on = (b.dataset.v ?? b.dataset.drops) === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.disabled = !full && sel !== "#lootMeasureSeg" && sel !== "#dropSeg"; }));
 
-  // Per tier, from every pickup (or the totals until they arrive).
-  const T = Array.from({ length: 11 }, (_, i) => ({ tier: i, name: TIERS[i], value: tierValue(i), motes: 0, frags: 0, chestMotes: 0, chestFrags: 0, killItems: 0, chestItems: 0 }));
-  if (full) {
-    for (const x of lootRows) {
-      if (!keepRow(x)) continue;
-      const t = T[x.r];
-      if (!t) continue;
-      if (x.k === 1) t.frags += x.n; else t.motes += x.n;
-      if (x.c) { if (x.k === 1) t.chestFrags += x.n; else t.chestMotes += x.n; if (x.i) t.chestItems += x.n; } else if (x.i) t.killItems += x.n;
-    }
-  } else for (const t of L.tiers) Object.assign(T[t.tier], { motes: t.motes, frags: t.fragments, chestMotes: t.chestMotes, chestFrags: t.chestFragments });
-  const visits = full ? (data.history ?? []).filter(keepVisit) : [];
-  const kills = visits.reduce((a, v) => a + (v.kills || 0), 0);
-  const crawls = visits.filter(v => v.completed).length;
-  // The tile is the rate over the visits that have one, as on Crawls (the engine sends null for a visit with no rate).
-  const rated = visits.filter(v => v.t5PerHour != null), ratedH = rated.reduce((a, v) => a + (v.activeMinutes || 0), 0) / 60;
-  const ratedT5 = rated.reduce((a, v) => a + (v.t5 || 0), 0);
-  const tierT5 = t => (t.motes + t.frags * fv) * t.value;
+  // Per tier, as the engine counted them (tier 0 is a blank so a pickup's tier is its index).
+  const T = [{ tier: 0, name: TIERS[0], value: 0, motes: 0, frags: 0, chestMotes: 0, chestFrags: 0, killItems: 0, chestItems: 0, t5: 0, moteT5: 0, fragT5: 0 },
+    ...(A?.tiers ?? []).map(t => ({ tier: t.tier, name: t.name, value: t.value, motes: t.motes, frags: t.fragments, chestMotes: t.chestMotes, chestFrags: t.chestFragments,
+      killItems: t.killItems, chestItems: t.chestItems, t5: t.t5, moteT5: t.moteT5, fragT5: t.fragmentT5 }))];
+  const kills = A?.kills ?? 0, crawls = A?.crawls ?? 0, items = A?.items ?? 0, total = A?.total ?? 0, fragN = A?.fragments ?? 0, fragT5 = A?.fragmentT5 ?? 0;
+  const ratedH = A?.ratedHours ?? 0, ratedT5 = A?.ratedT5 ?? 0;
   const live = T.slice(1);
-  const total = live.reduce((a, t) => a + tierT5(t), 0), items = live.reduce((a, t) => a + t.motes + t.frags, 0);
-  const fragN = live.reduce((a, t) => a + t.frags, 0), fragT5 = live.reduce((a, t) => a + t.frags * fv * t.value, 0);
-  const high = live.filter(t => t.tier >= 6).reduce((a, t) => a + tierT5(t), 0);
-  const chestT5 = live.reduce((a, t) => a + (t.chestMotes + t.chestFrags * fv) * t.value, 0);
-  $("#lootTiles").innerHTML = [
+  $("#lootTiles").innerHTML = waiting ? ["T5-eq · motes and fragments", "fragments", "T5-eq of it above T5", "from Reward Chests"].map(k => `<div class="stat"><div class="v num"><span class="dim">—</span></div><div class="k">${k}</div></div>`).join("") : [
     [`<span class="gold">${fmt(total, 0)}</span>`, `T5-eq${infoTip("t5eq")} · ${items.toLocaleString()} motes and fragments`],
     [`${fragN}`, `fragments · ${fmt(fragT5, 0)} T5-eq`],
-    [fmt(high, 0), "T5-eq of it above T5"],
+    [fmt(A?.highT5 ?? 0, 0), "T5-eq of it above T5"],
     ratedH > 0 ? [
                   `<span class="gold">${fmt(ratedT5 / ratedH, 0)}</span>`, `T5-eq per active hour in instances (${fmt(ratedH, 1)} h)`]
-                  : [total ? fmt(chestT5 / total * 100, 0) + "%" : "—", "from Reward Chests"],
+                  : [total ? fmt((A?.chestT5 ?? 0) / total * 100, 0) + "%" : "—", "from Reward Chests"],
   ].map(([v, k]) => `<div class="stat"><div class="v num">${v}</div><div class="k">${k}</div></div>`).join("");
 
-  // Zone list: every place you've looted, most T5-eq first.
+  // Zone list: every place you've looted, most T5-eq first (the engine's order).
   if (full) {
-    const places = new Map();
-    for (const x of lootRows) { const k = x.p ?? ""; places.set(k, (places.get(k) ?? 0) + x.n * tierValue(x.r) * (x.k === 1 ? fv : 1)); }
-    const opts = [...places.entries()].filter(([k]) => k).sort((a, b) => b[1] - a[1]);
+    const opts = A.places.map(p => [p.place, p.t5]);
     const sel = $("#lootZone");
     if (sel.dataset.n !== String(opts.length)) {
       sel.innerHTML = `<option value="">Everywhere</option>` + opts.map(([k, v]) => `<option value="${esc(k)}">${esc(k)} · ${fmt(v, 0)} T5-eq</option>`).join("");
@@ -87,24 +74,24 @@ function renderLoot() {
       <td>${t.motes ? t.motes.toLocaleString() : ""}</td><td class="gold">${t.frags || ""}</td>
       <td class="dim">${items ? fmt((t.motes + t.frags) / items * 100, (t.motes + t.frags) / items < 0.01 ? 2 : 1) + "%" : ""}</td>
       <td>${full ? rate(t.killItems * 100, kills) : ""}</td><td>${full ? rate(t.chestItems, crawls) : ""}</td>
-      <td>${fmt(tierT5(t), tierT5(t) < 10 ? 1 : 0)}</td></tr>`).join("") +
+      <td>${fmt(t.t5, t.t5 < 10 ? 1 : 0)}</td></tr>`).join("") +
       `<tr style="font-weight: 650"><td class="l">Total</td><td></td><td>${live.reduce((a, t) => a + t.motes, 0).toLocaleString()}</td><td class="gold">${fragN}</td><td></td>
         <td>${full ? rate(live.reduce((a, t) => a + t.killItems, 0) * 100, kills) : ""}</td><td>${full ? rate(live.reduce((a, t) => a + t.chestItems, 0), crawls) : ""}</td><td>${fmt(total, 0)}</td></tr>`
-    : `<tr><td class="empty" colspan="8">Nothing looted in this selection.</td></tr>`;
+    : waiting ? wait.replace("COLS", 8) : `<tr><td class="empty" colspan="8">Nothing looted in this selection.</td></tr>`;
 
-  lastLoot = { T, fv, kills, crawls, items };
+  lastLoot = { T, kills, crawls, items };
   drawLootChart();
 
   // Drops
-  const pool = (full ? lootRows.filter(keepRow) : fallbackRows()).filter(x => dropView === "frag" ? x.k === 1 : dropView === "high" ? x.r >= 6 : true);
+  const pool = (full ? lootRows.filter(keepRow) : []).filter(x => dropView === "frag" ? x.k === 1 : dropView === "high" ? x.r >= 6 : true);
   $("#dropTable thead").innerHTML = `<tr><th class="l">When</th><th class="l">What</th><th>Count</th><th>T5-eq</th><th class="l">From</th><th class="l">Where</th></tr>`;
   $("#dropTable tbody").innerHTML = pool.length ? pool.slice(0, dropLimit).map(x => {
-    const frag = x.k === 1, v = x.n * tierValue(x.r) * (frag ? fv : 1);
+    const frag = x.k === 1, v = x.v;
     return `<tr><td class="l">${dt(x.t)}</td><td class="l"><span class="tag ${frag ? "frag" : ""}">${frag ? "fragment" : "mote"}</span> ${x.r >= 6 ? "<b>" + esc(TIERS[x.r]) + "</b>" : esc(TIERS[x.r])}</td>
       <td>${x.n}</td><td class="${frag ? "gold" : ""}">${fmt(v, v < 1 ? 2 : 1)}</td><td class="l">${esc(x.s ?? "")}</td><td class="l dim">${esc(x.p ?? "")}</td></tr>`;
-  }).join("") : `<tr><td class="empty" colspan="6">Nothing here in this selection.</td></tr>`;
+  }).join("") : !full ? wait.replace("COLS", 6) : `<tr><td class="empty" colspan="6">Nothing here in this selection.</td></tr>`;
   const n = pool.reduce((a, x) => a + x.n, 0);
-  $("#dropCount").textContent = `${pool.length.toLocaleString()} pickups · ${n.toLocaleString()} ${dropView === "frag" ? "fragments" : "items"}`;
+  $("#dropCount").textContent = !full ? "" : `${pool.length.toLocaleString()} pickups · ${n.toLocaleString()} ${dropView === "frag" ? "fragments" : "items"}`;
   $("#dropMore").innerHTML = pool.length > dropLimit ? `<button class="btn" id="dropMoreBtn">Show ${Math.min(500, pool.length - dropLimit)} more (${(pool.length - dropLimit).toLocaleString()} left)</button>` : "";
 }
 
@@ -114,11 +101,12 @@ function drawLootChart() {
   if (!host || !lastLoot || page !== "loot") return;
   const w = host.clientWidth;
   if (w < 240) return;
-  const { T, fv, kills, crawls, items } = lastLoot;
+  const { T, kills, crawls, items } = lastLoot;
   const tiers = T.slice(1), count = lootMeasure === "count";
-  const val = (t, frag) => count ? (frag ? t.frags : t.motes) : (frag ? t.frags * fv : t.motes) * t.value;
+  const val = (t, frag) => count ? (frag ? t.frags : t.motes) : (frag ? t.fragT5 : t.moteT5);
   const max = Math.max(...tiers.flatMap(t => [val(t, false), val(t, true)]), 0);
   $("#lootScaleNote").textContent = count ? "· count, log scale: each gridline is 10× the one below" : "· T5-equivalent";
+  if (!lootTiles) { host.innerHTML = `<div class="empty">Loading every pickup…</div>`; return; }
   if (max <= 0) { host.innerHTML = `<div class="empty">Nothing looted in this selection.</div>`; return; }
   const H = 290, L = 46, R = 10, Tp = 24, B = 34, pw = w - L - R, ph = H - Tp - B;
   let top, Y, ticks;
@@ -159,7 +147,7 @@ function drawLootChart() {
       tip.innerHTML = `<div style="font-weight: 600; margin-bottom: 4px">${esc(t.name)} · ${t5Each(t.value)} T5-eq each</div>
         <div class="r"><i style="background: ${MOTE_COLOR}"></i>motes<span style="margin-left: auto; padding-left: 12px" class="num">${t.motes.toLocaleString()}</span></div>
         <div class="r"><i style="background: var(--gold)"></i>fragments<span style="margin-left: auto; padding-left: 12px" class="num">${t.frags.toLocaleString()}</span></div>
-        <div class="r dim">${items ? fmt(all / items * 100, all / items < 0.01 ? 2 : 1) : 0}% of items · ${fmt((t.motes + t.frags * fv) * t.value, 1)} T5-eq</div>
+        <div class="r dim">${items ? fmt(all / items * 100, all / items < 0.01 ? 2 : 1) : 0}% of items · ${fmt(t.t5, 1)} T5-eq</div>
         ${kills ? `<div class="r dim">${fmt(t.killItems / kills * 100, 2)} per 100 kills · ${crawls ? fmt(t.chestItems / crawls, 2) : "—"} per crawl from chests</div>` : ""}`;
       tip.hidden = false;
       tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px";

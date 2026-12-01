@@ -25,7 +25,11 @@ public sealed record LevelBand(int Low, int High)
 /// <param name="Place">Leveling: another place clearly better at this level, or null.</param>
 /// <param name="Farm">A farming or grouped visit's T5-eq an hour against your usual (<see cref="FarmPace"/>).</param>
 /// <param name="Boss">The boss slain in a raid so far.</param>
-public sealed record PaceCheck(string? Kind, RunPace? Run, PlaceCheck? Place, FarmPace? Farm, string? Boss);
+public sealed record PaceCheck(string? Kind, RunPace? Run, PlaceCheck? Place, FarmPace? Farm, string? Boss)
+{
+    /// <summary>A farmed or grouped crawl below the cap, also judged by levels an hour (rule 19): its own verdict beside T5-eq/h.</summary>
+    public LevelsToo? Levels { get; init; }
+}
 
 /// <summary>
 /// Your farming at the cap, before and after the 11-10 patch (reincarnation arrived and Bard DDD was nerfed, so earlier

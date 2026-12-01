@@ -106,6 +106,7 @@ public sealed partial class LineParser
             // The spell that did it: what you cast or sang just before.
             if (_c.Cast != null && (t - _c.CastAt).TotalSeconds <= 20 && !SameName(name, _c.Last ?? "")) _c.Learned.Add(_c.Cast);
             _c.Pet = name;
+            _c.Began = t;
         }
         _c.Seen = t;
     }
@@ -116,6 +117,16 @@ public sealed partial class LineParser
         _c.Last = _c.Pet;
         _c.LastEnded = t;
         _c.Pet = null;
+    }
+
+    /// <summary>
+    /// A hit on YOU by the pet's name ends the charm, unless the pet is on a target of its own name: then the hit can't say which
+    /// of the two swung, and the charm stays (the spell wearing off, quiet time, a death or a new session still end it).
+    /// </summary>
+    private void EndCharmOnHitOnYou(DateTime t)
+    {
+        if (_c.Pet is { } pet && IsPetTarget(pet, t) && _c.Targets[pet] >= _c.Began) return;   // a target from before the charm doesn't count
+        EndCharm(t);
     }
 
     /// <summary>Lines that look like ours but match no known format, by rough shape. Detects patch drift.</summary>
@@ -137,11 +148,15 @@ public sealed partial class LineParser
         if (b.Length < 6) return null;
         if (_c.Pet != null && (t - _c.Seen).TotalSeconds > CharmQuietSeconds) EndCharm(t);
 
+        // A new session (camped, quit or crashed): a summoned pet is gone, and so is a charm. Also heals checkpoints that kept old names.
+        if (b.StartsWith("Welcome to EverQuest Legends!", O)) { EndCharm(t); _pets.Clear(); return null; }
+
         if (b.StartsWith("You ", O)) return ParseYou(t, b);
         if (b.StartsWith("--You have looted ", O)) return ParseLoot(t, b);
         if (b[0] == '[') return ParseWho(t, b);
         if (b.StartsWith("YOU are ", O)) return ParseThorns(t, b);
         if (b.StartsWith("Player ", O)) return ParseInstanceCreated(t, b);
+        if (b.StartsWith(_me + " has been removed from ", O) && b.EndsWith('.')) return new RemovedFromInstance(t, b[(_me.Length + 23)..^1]);
 
         // Chat: "Name tells General:1, '...'", "Name says, '...'". Never parse chat as game events,
         // except your pet's "told you, 'Attacking X Master.'".
@@ -156,12 +171,14 @@ public sealed partial class LineParser
                     Engaged(NormalizeMob(b[(k + 22)..^9]), t);
                     // One pet at a time: a mob calling you Master is your charm; a summoned pet speaking means the charm is over.
                     bool charmed = IsCharmed(pet, t);
-                    if (charmed) { StartCharm(pet, t); _pets.Remove(pet); } else EndCharm(t);
+                    if (charmed) { StartCharm(pet, t); _pets.Remove(pet); } else { EndCharm(t); _pets.Add(pet); }   // several summoned pets can be yours at once (Kunark); each is forgotten at a new session, its death or a reincarnation
                     return new PetIdentified(t, pet, charmed);
                 }
             }
             return null;
         }
+
+        if (b.StartsWith("Your task 'Dungeon Crawler's Reincarnation Token' has been updated.", O)) return new TokenLine(t, TokenLineKind.Updated);
 
         if (b.StartsWith("Your ", O))
         {
@@ -179,7 +196,7 @@ public sealed partial class LineParser
         {
             // A charmed pet never swings at its master: one of that name coming for you is the charm broken (or another mob; either
             // way the name can't be trusted until it calls you Master again).
-            if (b.Contains(" YOU", O)) { EndCharm(t); return null; }
+            if (b.Contains(" YOU", O)) { EndCharmOnHitOnYou(t); return null; }
             _c.Seen = t;
             if (ParsePetDamage(t, b, _c.Pet) is not DamageDealt hit) return null;
             // Only on its own targets: "A fetid fiend hits Drakoh", or one of that name fighting something you aren't, is a wild one.
@@ -288,6 +305,8 @@ public sealed partial class LineParser
             var m = ReincRx().Match(b);
             if (!m.Success) return null;
             var kind = m.Groups["k"].Value == "Race" ? ReincarnationKind.Race : ReincarnationKind.Class;
+            EndCharm(t);
+            _pets.Clear();
             return new Reincarnated(t, kind, m.Groups["n"].Value);
         }
         // Second and subsequent reincarnations state their rank: "You have improved Class Reincarnation: Shadow Knight 2 at a cost of 0 ability points."
@@ -296,6 +315,8 @@ public sealed partial class LineParser
             var m = ReincImprovedRx().Match(b);
             if (!m.Success) return null;
             var kind = m.Groups["k"].Value == "Race" ? ReincarnationKind.Race : ReincarnationKind.Class;
+            EndCharm(t);
+            _pets.Clear();
             return new Reincarnated(t, kind, m.Groups["n"].Value, Int(m, "r"));
         }
         if (b.StartsWith("You have been slain by ", O))
@@ -312,6 +333,8 @@ public sealed partial class LineParser
             return null;
         }
         if (b.StartsWith("You have been given: Void-Touched Potential", O)) return new VoidTouchedReceived(t);
+        if (b.StartsWith("You have been given: Dungeon Crawlers Reincarnation Token", O)) return new TokenLine(t, TokenLineKind.Given);
+        if (b.StartsWith("You have been assigned the task 'Dungeon Crawler's Reincarnation Token'", O)) return new TokenLine(t, TokenLineKind.Assigned);
         return null;
     }
 
@@ -388,6 +411,7 @@ public sealed partial class LineParser
         bool byYou = killer == _me || _pets.Contains(killer) || killer.StartsWith(_me + "`s ", O) || (_c.Pet != null && SameName(killer, _c.Pet));
         // One of its name died: it may have been your pet, so the name is a mob again until it calls you Master.
         if (_c.Pet != null && SameName(m.Groups["m"].Value, _c.Pet)) EndCharm(t);
+        _pets.Remove(m.Groups["m"].Value);
         return new MobSlain(t, NormalizeMob(m.Groups["m"].Value), killer, byYou);
     }
 
@@ -409,7 +433,7 @@ public sealed partial class LineParser
 
     private LogEvent? ParseHitsYou(DateTime t, string b)
     {
-        if (StartsWithCharm(b)) EndCharm(t);
+        if (StartsWithCharm(b)) EndCharmOnHitOnYou(t);
         var m = HitsYouRx().Match(b);
         if (m.Success)
         {
@@ -432,10 +456,10 @@ public sealed partial class LineParser
         var rest = b.Substring(pet.Length + 1);
         var m = PetSpellRx().Match(rest);
         if (m.Success)
-            return new DamageDealt(t, DamageSource.Pet, NormalizeMob(m.Groups["t"].Value), Int(m, "n"), StripRank(m.Groups["s"].Value), IsCrit(m));
+            return new DamageDealt(t, DamageSource.Pet, NormalizeMob(m.Groups["t"].Value), Int(m, "n"), StripRank(m.Groups["s"].Value), IsCrit(m), pet);
         m = PetMeleeRx().Match(rest);
         if (m.Success)
-            return new DamageDealt(t, DamageSource.Pet, NormalizeMob(m.Groups["t"].Value), Int(m, "n"), null, IsCrit(m));
+            return new DamageDealt(t, DamageSource.Pet, NormalizeMob(m.Groups["t"].Value), Int(m, "n"), null, IsCrit(m), pet);
         return null;
     }
 
@@ -576,6 +600,8 @@ public sealed class CharmState
     /// <summary>The mob that is your charmed pet now, as it names itself ("A fetid fiend").</summary>
     public string? Pet { get; set; }
     public DateTime Seen { get; set; }
+    /// <summary>When this charm began: a target noted earlier is no sign the pet fights its own name.</summary>
+    public DateTime Began { get; set; }
     /// <summary>The last charmed pet and when its charm ended (it can come back within two minutes).</summary>
     public string? Last { get; set; }
     public DateTime LastEnded { get; set; }

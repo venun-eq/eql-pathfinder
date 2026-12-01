@@ -122,7 +122,8 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
                     if (!pet) _mobs.Add(d.Target);
                     else if (!IsMob(d.Target)) break;
                     var f = Engage(d.Target, d.Time);
-                    Hit(f.Fighter(pet ? Context.Pet ?? "Pet" : me, pet ? "pet" : "me"), d.Ability, d.Amount, d.Critical);
+                    Hit(f.Fighter(pet ? d.Actor ?? "Pet" : me, pet ? "pet" : "me"), d.Ability, d.Amount, d.Critical, d.Source == DamageSource.DoT);
+                    if (d.Source is DamageSource.Spell or DamageSource.DoT) CastLanded(d.Ability, f);
                     break;
                 }
             case DamageTaken t when t.From.Length > 0 && t.From != "yourself" && !_friends.Contains(t.From):
@@ -141,12 +142,19 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
                 // Not closed yet: same-named mobs share a fight, so it ends when nothing more hits that name.
                 if (_open.TryGetValue(s.Mob, out var dead)) { dead.Touch(s.Time); dead.Slain = true; dead.Kills++; dead.SlainAt = s.Time; }
                 break;
+            case SpellCast sc:
+                _casts[sc.Spell] = new OpenCast();
+                _lastCast = sc.Spell;
+                break;
+            case CastStopped cs:
+                OnCastStopped(cs);
+                break;
             case Swing w:
                 OnSwing(w);
                 break;
             case PetIdentified p:
-                Context.Pet = p.Pet;
-                if (!p.Charmed) Context.Pets.Add(p.Pet);   // a charmed mob is a pet only while the parser says so
+                Context.Pet = p.Charmed ? p.Pet : null;   // a charmed mob is a pet only while the parser says so: a zone, or any summoned pet, ends its misses
+                if (!p.Charmed) Context.Pets.Add(p.Pet);
                 // Its hits before it said so (a new pet looks like any player until then) were yours too.
                 foreach (var open in _open.Values)
                     if (open.Fighters.TryGetValue(p.Pet, out var early) && early.Kind == "other") early.Kind = "pet";
@@ -167,6 +175,7 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
                 Context.Completed = true;
                 break;
             case ZoneEntered z:
+                Context.Pet = null;
                 OnZone(z);
                 break;
         }
@@ -178,6 +187,8 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
         foreach (var f in _open.Values.OrderBy(f => f.Start).ToList()) Finish(f);
         _open.Clear();
         _buffer.Clear();
+        _casts.Clear();
+        _lastCast = null;
     }
 
     private void OnZone(ZoneEntered z)
@@ -229,7 +240,7 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
         {
             f.Touch(o.Time);
             _friends.Add(o.Actor);
-            Hit(f.Fighter(o.Actor, "other"), o.Ability, o.Amount, o.Critical);
+            Hit(f.Fighter(o.Actor, "other"), o.Ability, o.Amount, o.Critical, o.Tick);
         }
         _buffer.RemoveAll(o => o.Target == mob);
         f.Touch(t);
@@ -257,7 +268,7 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
             f.SlainAt = null;
             f.Touch(o.Time);
             _friends.Add(o.Actor);
-            Hit(f.Fighter(o.Actor, "other"), o.Ability, o.Amount, o.Critical);
+            Hit(f.Fighter(o.Actor, "other"), o.Ability, o.Amount, o.Critical, o.Tick);
             return;
         }
         // A mob we're fighting hitting someone else keeps the fight going (you may be healing).
@@ -270,18 +281,86 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
     /// <summary>A miss, an avoided swing or a resisted spell: it starts or continues a fight like a hit does, with no damage.</summary>
     private void OnSwing(Swing w)
     {
-        if (w.Actor == "You") { if (w.Target != "YOU" && !_friends.Contains(w.Target)) { _mobs.Add(w.Target); Engage(w.Target, w.Time); } }
-        else if (Context.Pets.Contains(w.Actor)) { if (w.Target != "YOU" && IsMob(w.Target)) Engage(w.Target, w.Time); }
+        if (w.Actor == "You") { if (w.Target != "YOU" && !_friends.Contains(w.Target)) { _mobs.Add(w.Target); CountTry(w, Engage(w.Target, w.Time), false); } }
+        else if (Context.Pets.Contains(w.Actor) || string.Equals(Context.Pet, w.Actor, StringComparison.OrdinalIgnoreCase)) { if (w.Target != "YOU" && IsMob(w.Target)) CountTry(w, Engage(w.Target, w.Time), true); }
         else if (w.Target == "YOU") { if (!_friends.Contains(w.Actor)) { _mobs.Add(w.Actor); Engage(w.Actor, w.Time); } }
         else if (_open.TryGetValue(w.Target, out var f)) { if (IsPlayerName(w.Actor) && !_mobs.Contains(w.Actor)) { f.SlainAt = null; f.Touch(w.Time); } }
         else if (_open.TryGetValue(w.Actor, out var by)) { by.SlainAt = null; by.Touch(w.Time); }
+    }
+
+    /// <summary>One cast you began and not yet stopped: where its landing was counted, and whether a resist has taken it.</summary>
+    private sealed class OpenCast
+    {
+        public bool Outcome, Resisted;
+        public Fight? Landed;
+    }
+
+    // One open cast per spell (hit-percentage). Not saved, as open fights aren't; CloseAll clears them.
+    private readonly Dictionary<string, OpenCast> _casts = new(StringComparer.Ordinal);
+    private string? _lastCast;
+
+    private AbilityStat RowOf(Fight f, string who, string kind, string row)
+    {
+        var fs = f.Fighter(who, kind);
+        if (!fs.Abilities.TryGetValue(row, out var a)) fs.Abilities[row] = a = new AbilityStat();
+        return a;
+    }
+
+    /// <summary>The first hit or tick of a cast with no outcome yet: it landed, in the fight it hit, so the fight on screen shows it at once.</summary>
+    private void CastLanded(string? spell, Fight f)
+    {
+        if (spell == null || !_casts.TryGetValue(spell, out var c) || c.Outcome) return;
+        c.Outcome = true;
+        c.Landed = f;
+        RowOf(f, me, "me", spell).CastsLanded++;
+    }
+
+    /// <summary>Takes back a landing counted before the cast turned out resisted or stopped. A closed fight never changes: it's saved and shared.</summary>
+    private void TakeBack(string spell, OpenCast c)
+    {
+        if (c.Landed is { } f && _open.TryGetValue(f.Mob, out var cur) && ReferenceEquals(cur, f)) RowOf(f, me, "me", spell).CastsLanded--;
+        c.Landed = null;
+    }
+
+    private void OnCastStopped(CastStopped s)
+    {
+        var spell = s.Spell ?? _lastCast;
+        if (spell != null && _casts.Remove(spell, out var c) && !c.Resisted) TakeBack(spell, c);
+    }
+
+    /// <summary>
+    /// A try that didn't land, yours or your pet's. Counted in the target's fight when it has damage, else the open fight with damage
+    /// touched last (the same encounter), else the target's own: <see cref="Finish"/> drops a fight nobody damaged.
+    /// </summary>
+    private void CountTry(Swing w, Fight target, bool pet)
+    {
+        var f = target.Damage > 0 ? target : _open.Values.Where(x => x.Damage > 0).MaxBy(x => x.End) ?? target;
+        string row = pet && w.Stop != SwingStop.Resist ? "Melee" : w.Ability;   // a pet's verbs are all its melee
+        var a = RowOf(f, pet ? (string.Equals(Context.Pet, w.Actor, StringComparison.OrdinalIgnoreCase) ? Context.Pet! : w.Actor) : me, pet ? "pet" : "me", row);
+        switch (w.Stop)
+        {
+            case SwingStop.Miss: a.Missed++; break;
+            case SwingStop.Dodge: a.Dodged++; break;
+            case SwingStop.Parry: a.Parried++; break;
+            case SwingStop.Riposte: a.Riposted++; break;
+            case SwingStop.Block: a.Blocked++; break;
+            case SwingStop.Resist:
+                a.Resists++;
+                if (!pet && _casts.TryGetValue(row, out var c) && !c.Resisted)
+                {
+                    TakeBack(row, c);
+                    c.Outcome = c.Resisted = true;
+                    a.CastsResisted++;
+                }
+                break;
+        }
     }
 
     private void OnHeal(HealLanded h)
     {
         if (_open.Count == 0) return;
         bool mine = h.Actor == "You";
-        bool pet = Context.Pet == h.Actor || Context.Pets.Contains(h.Actor);
+        bool pet = Context.Pets.Contains(h.Actor) || (Context.Pet != null && string.Equals(Context.Pet, h.Actor, StringComparison.OrdinalIgnoreCase));
         if (!mine && !pet && (!IsPlayerName(h.Actor) || _open.ContainsKey(h.Actor))) return;
         var f = _open.Values.MaxBy(x => x.End)!;
         if ((h.Time - f.End).TotalSeconds > GapSeconds) return;
@@ -290,7 +369,7 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
         who.Heals[h.Ability] = who.Heals.GetValueOrDefault(h.Ability) + h.Amount;
     }
 
-    private static void Hit(FighterStat f, string? ability, int amount, bool crit)
+    private static void Hit(FighterStat f, string? ability, int amount, bool crit, bool tick = false)
     {
         var key = ability switch
         {
@@ -301,6 +380,7 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
         f.Total.Add(amount, crit);
         if (!f.Abilities.TryGetValue(key, out var a)) f.Abilities[key] = a = new AbilityStat();
         a.Add(amount, crit);
+        if (tick) a.Ticks++;
     }
 
     /// <summary>Players and their pets have one-word capitalized names; mobs are "a …", "an …" or several words.</summary>

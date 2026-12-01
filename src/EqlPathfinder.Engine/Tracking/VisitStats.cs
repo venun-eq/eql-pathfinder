@@ -16,6 +16,12 @@ public sealed record VisitStats(
 {
     public double LevelsGained => KillLevels + RewardLevels;
 
+    /// <summary>A stay outside any instance (<see cref="Visit.OpenWorld"/>): judged against your open-world visits to that zone, never an instance of the same name.</summary>
+    public bool OpenWorld { get; init; }
+
+    /// <summary>An open-world visit from the log's first line, in a zone the log never named (/log on came mid-hunt): its Time reads "From your log's first line", its zone "Unknown zone", and it is compared with nothing.</summary>
+    public bool UnknownZone => OpenWorld && BaseZone.Length == 0;
+
     /// <summary>No rate, and not a raid or a cap visit: what "Hide visits too short to judge" hides (the page reads this, it does not recompute it).</summary>
     public bool TooShort { get; init; }
     /// <summary>The loadout slot the visit was played on, when the game's files named one; History's trio tooltip says "loadout 6" from it.</summary>
@@ -34,6 +40,9 @@ public sealed record VisitStats(
     public string? PlaceVerdict { get; init; }
     public string? BetterPlace { get; init; }
 
+    /// <summary>A farmed or grouped visit below the cap, in the beta: the leveling verdict it carries beside its T5-eq/h one (<see cref="Analysis.LevelsToo"/>). Kept apart from <see cref="Pace"/> and <see cref="KillSpeed"/>, which the Kill speed tile reads.</summary>
+    public LeveledToo? Leveled { get; init; }
+
     /// <summary>A raid instance (" - Solo", " - Group" in its name): judged by its boss, not a pace.</summary>
     public bool Raid => BaseZone.EndsWith(" - Solo", StringComparison.Ordinal) || BaseZone.EndsWith(" - Group", StringComparison.Ordinal);
     /// <summary>Kills whose XP the log sizes (a kill whose XP line had no percent is left out): where XP per kill divides.</summary>
@@ -43,6 +52,44 @@ public sealed record VisitStats(
     /// <summary>The kills' share of Levels/h, as the equation reads it: kills a minute x 60 x XP per kill / 100. Null unless every kill's XP is known and both rates exist.</summary>
     public double? KillLevelsPerHour => LevelsPerHour != null && XpKills == Kills && KillsPerMinute is { } kpm && XpPerKill is { } xpk ? kpm * 60 * xpk / 100 : null;
     public bool AtCap { get; init; }
+    /// <summary>The percent of the cap's bar this visit filled: XP at the cap, kept toward the next cap, never levels (at-cap-levels). Includes the completion XP's estimate.</summary>
+    public double CapBar { get; init; }
+    /// <summary>
+    /// How the row's Gained cell reads, one word for every page (at-cap-levels): "levels" (sized by a ding), "estimate" (the completion XP not
+    /// sized yet, shown as "≈"), "unsized" (no kill XP to estimate from: "+?"), "ding" (levels then the cap's bar), "bar" (at the cap, kept),
+    /// "carried" (the cap has since risen) and "lost" (<see cref="CapBank.LostAt"/>, set where History's rows are built).
+    /// </summary>
+    public string Gain { get; init; } = "levels";
+    /// <summary>The reincarnation that lost this visit's bar before the cap rose; null when not.</summary>
+    public DateTime? LostAt { get; init; }
+    /// <summary>True when the cap has risen since this visit: its bar is carried into the new cap (a dinging visit keeps "ding" and the page reads this).</summary>
+    public bool CapRose { get; init; }
+    /// <summary>A visit that dings the cap: the active minutes up to the ding, which Levels/h divides by; null otherwise.</summary>
+    public double? DingMinutes { get; init; }
+
+    /// <summary>This row with its bar lost to the reincarnation at <paramref name="at"/> (null leaves it as it is).</summary>
+    public VisitStats WithLost(DateTime? at) => at == null ? this : this with { LostAt = at, Gain = Gain is "ding" ? Gain : "lost" };
+
+    /// <summary>What a visit's rewards come to as shown (<see cref="XpBars.Reward"/>): percent of levels' bars, of the cap's bar, whether it holds an estimate no ding will replace, and whether any was estimated.</summary>
+    internal readonly record struct RewardView(double Percent, double CapPercent, bool Estimated, bool Has);
+
+    internal static RewardView RewardsOf(Visit v, TrackerOptions o)
+    {
+        double pct = 0, cap = 0;
+        bool estimated = false, has = false;
+        foreach (var r in v.Rewards)
+        {
+            // A visit from before the re-read has no kills by level, so no estimate: its measured share, as before.
+            if (r.Level is not { } lv || r.KillPercentByLevel.Count == 0) { pct += r.Share; estimated |= r.Estimated || r.Unknown; continue; }
+            bool dingedCap = !r.Sizing && (r.Share > 0 || r.Unknown) && v.CapDingAt is { } cd && Math.Abs((cd - r.Time).TotalSeconds) <= 1.5;
+            var c = XpBars.Reward(r.KillPercentByLevel, lv, o.CapOn(r.Time, lv), r.BarStart, r.Share, r.Sizing, dingedCap, r.Estimated && !r.Sizing, r.Unknown);
+            pct += c.Percent; cap += c.CapPercent;
+            has |= c.Has;
+            // Final: an estimate no ding will replace (at the cap, past the cap's ding, two in a level, a level whose start wasn't known).
+            estimated |= r.Estimated || r.Unknown || (c.Has && !r.Sizing && (c.CapPercent > 0));
+        }
+        return new(pct, cap, estimated, has);
+    }
     /// <summary>The boss slain in a raid, from the log.</summary>
     public string? Boss { get; init; }
     /// <summary>"raid", "grouped", "farming" or "leveling": how this visit is judged (<see cref="Analysis.VisitKinds"/>); null when not judged.</summary>
@@ -73,6 +120,10 @@ public sealed record VisitStats(
     public DateTime? ZonedOut { get; init; }
     /// <summary>Kill speed over the whole stop: consecutive crawls at one place and difficulty in one stretch (<see cref="Analysis.KillSpeeds"/>).</summary>
     public Analysis.KillPace? StopPace { get; init; }
+    /// <summary>Kill speed over the whole stop by the leveling verdicts its farmed visits carry (<see cref="Leveled"/>); null when none has one.</summary>
+    public Analysis.KillPace? StopLevelPace { get; init; }
+    /// <summary>How many of the stop's runs the leveling verdict called slow, when the stop's own pace is within 15% of usual; else 0 (Home's place-by-place note).</summary>
+    public int StopLevelSlow { get; init; }
 
     public static VisitStats From(Visit v, DateTime now, TrackerOptions o, bool isCurrent = false)
     {
@@ -90,11 +141,25 @@ public sealed record VisitStats(
             : v.SegmentStart != null ? "in progress"
             : "paused";
         var top = v.Damage.ByAbility.OrderByDescending(x => x.Value).Take(6).ToList();
+        var rw = RewardsOf(v, o);
+        bool atCap = v.LevelStart is { } ls0 && ls0 >= o.CapOn(v);
+        double capBar = v.CapPercent + rw.CapPercent;
+        double levels = v.KillPercent / 100 + rw.Percent / 100;
+        // A visit that dings the cap: its Levels/h is what it did up to the ding (the rest is bar, which has no rate); under the kills a rate needs, none.
+        double? dingMin = !atCap && v.CapDingAt is { } cd2 ? ActiveTime.MinutesTo(v, o.IdleThresholdSeconds, now, cd2) : null;
+        double? rate = dingMin != null
+            ? (v.KillTimes.Count(t => t <= v.CapDingAt) >= Rates.MinKills ? Rates.PerHour(levels, dingMin.Value) : null)
+            : Hourly(levels);
+        string gain = atCap ? (o.CapOn(now) > o.CapOn(v) ? "carried" : "bar")
+            : dingMin != null && capBar > 0 ? "ding"
+            : v.RewardSizing ? (rw.Has ? "estimate" : "unsized")
+            : rw.Has && rw.Estimated ? "estimate"
+            : "levels";
         var s = new VisitStats(
             v.Id, v.Start, v.Zone, v.BaseZone, v.Difficulty, v.Trio, v.Race, v.LevelStart, v.LevelEnd, state,
             min, idle, active, v.ResetMinutes,
-            v.KillPercent / 100, v.RewardPercent / 100, v.RewardSizing, v.Rewards.Any(r => r.Estimated || r.Unknown),
-            Hourly(v.LevelsGained),
+            v.KillPercent / 100, rw.Percent / 100, v.RewardSizing, rw.Estimated,
+            rate,
             t5, v.Loot.MoteT5, v.Loot.FragmentBaseT5 * fv, v.Loot.ChestT5(fv), v.Loot.HighTierT5(fv),
             Hourly(t5), Hourly(v.Loot.MoteT5),
             v.Loot.MoteCount, v.Loot.FragmentCount, FormatTiers(v.Loot),
@@ -103,13 +168,18 @@ public sealed record VisitStats(
             v.Damage.FightSeconds > 0 ? v.Damage.Total / v.Damage.FightSeconds : 0, top,
             v.Completed, v.Refunded, v.EndTime)
         {
+            OpenWorld = v.OpenWorld,
             Boss = v.BossKilled,
             XpKills = v.XpKills,
             WholeMinutes = clock.Whole,
             AfterMinutes = clock.After,
             OutsideMinutes = clock.Outside,
             ZonedOut = clock.ZonedOut,
-            AtCap = v.LevelStart is { } ls0 && ls0 >= o.CapOn(v),
+            AtCap = atCap,
+            CapBar = capBar,
+            Gain = gain,
+            DingMinutes = dingMin,
+            CapRose = o.CapOn(now) > o.CapOn(v),
         };
         // Controls "Hide visits too short to judge": true when below rate threshold (except raids, judged by boss).
         return s with { TooShort = Rates.Early(v.Completed, v.Kills) && !s.Raid, Slot = v.Slot };
@@ -146,6 +216,10 @@ public sealed record SessionStats(
     double Levels, double? T5PerHourCrawl, double? T5PerHourWall, double? LevelsPerHourCrawl, double? LevelsPerHourWall,
     int Kills, int HighTierDrops, bool Finished = false)
 {
+    /// <summary>The percent of the cap's bar the session filled, and whether it holds a completion XP no ding will size (at-cap-levels).</summary>
+    public double CapBar { get; init; }
+    public bool CapEstimated { get; init; }
+
     /// <summary>True when the session has visits but not yet a completed crawl or enough kills for a rate (<see cref="Rates"/>).</summary>
     public bool Early => Visits > 0 && Rates.Early(Finished, Kills);
 
@@ -155,7 +229,8 @@ public sealed record SessionStats(
     public static SessionStats From(IReadOnlyList<Visit> visits, DateTime now, TrackerOptions o)
     {
         if (visits.Count == 0) return new(null, null, 0, 0, 0, 0, 0, 0, null, null, null, null, 0, 0);
-        double t5 = 0, mt5 = 0, crawl = 0, lv = 0;
+        double t5 = 0, mt5 = 0, crawl = 0, lv = 0, bar = 0;
+        bool barEst = false;
         int kills = 0, hi = 0;
         bool finished = false;
         DateTime first = visits.Min(v => v.Start), last = DateTime.MinValue;
@@ -165,7 +240,10 @@ public sealed record SessionStats(
             mt5 += v.Loot.MoteT5;
             crawl += ActiveTime.Minutes(v, o.IdleThresholdSeconds, now);
             finished |= v.Completed;
-            lv += v.LevelsGained;
+            var rw = VisitStats.RewardsOf(v, o);
+            lv += v.KillPercent / 100 + rw.Percent / 100;
+            bar += v.CapPercent + rw.CapPercent;
+            barEst |= rw.CapPercent > 0;
             kills += v.Kills;
             hi += v.HighTier.Sum(h => h.Count);
             var end = !v.Closed && v.SegmentStart != null ? now : v.EndTime;
@@ -176,11 +254,12 @@ public sealed record SessionStats(
         double? Rate(double x, double min) => Rates.PerHour(x, min, finished, kills);
         var z = visits[^1];
         return new(z.BaseZone, z.Difficulty, visits.Count, t5, mt5, crawl, wall, lv,
-            Rate(t5, crawl), Rate(t5, wall), Rate(lv, crawl), Rate(lv, wall), kills, hi, finished);
+            Rate(t5, crawl), Rate(t5, wall), Rate(lv, crawl), Rate(lv, wall), kills, hi, finished)
+        { CapBar = bar, CapEstimated = barEst };
     }
 
     /// <summary>
-    /// Visits ending the list that share its zone and difficulty, each starting within the gap of the previous end. With
+    /// Crawls (open-world visits left out) ending the list that share its zone and difficulty, each starting within the gap of the previous end. With
     /// <paramref name="counts"/>, the session stops at the first visit (going back) it refuses: a farming session leaves out the relevel crawl before it.
     /// </summary>
     public static List<Visit> CurrentSession(IReadOnlyList<Visit> chronological, double gapMinutes = 30, Func<Visit, bool>? counts = null)
@@ -189,6 +268,7 @@ public sealed record SessionStats(
         for (int i = chronological.Count - 1; i >= 0; i--)
         {
             var v = chronological[i];
+            if (v.OpenWorld) continue;   // an open-world visit is not a crawl: it is no part of the session, and doesn't end it
             if (counts != null && !counts(v)) break;
             if (result.Count > 0)
             {
@@ -201,3 +281,6 @@ public sealed record SessionStats(
         return result;
     }
 }
+
+/// <summary>What <see cref="VisitStats.Leveled"/> holds: the same words as <see cref="VisitStats.Pace"/>, <see cref="VisitStats.KillSpeed"/>, <see cref="VisitStats.XpVerdict"/>, <see cref="VisitStats.PlaceVerdict"/> and <see cref="VisitStats.BetterPlace"/>.</summary>
+public sealed record LeveledToo(string Pace, double? KillSpeed, string? Xp, string? Place, string? Better);

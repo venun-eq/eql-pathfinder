@@ -34,7 +34,7 @@ checkout, which is read-only for you: aim every command at the worktree with an 
    the scratchpad (`.claude/skills/app-screenshots/SKILL.md` says how) and look at it yourself first, once: only the shots for the boxes
    you tick, since the designer reviews them all. Every image you open stays in your context for each later step.
 6. **An app change** (anything under `src/`) needs `docs/releases/next/<name>.md`, written for players
-   (`docs/releases/next/README.md`).
+   by the `release-notes` skill (`docs/releases/next/README.md` has the front matter).
 7. **Keep the pages true:** a renamed or new file, message or cross-file global changes its line in
    `docs/code-map.md`, and how something works goes on its docs page.
 8. **Commit each part as soon as it works,** so whoever carries on after you starts from your commits. **Then run

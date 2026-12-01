@@ -24,27 +24,37 @@ public static class Relevels
     public static List<Relevel> Of(Roster roster, IReadOnlyList<Journey> journeys, int cap, Func<DateTime, int>? capOn = null)
     {
         var used = new HashSet<int>();
-        var rows = new List<(string Trio, string Key, string? Race, DateTime At, int Level, bool Done, int? Index, DateTime? Ev)>();
+        // GKey is the row's group: the rows of one reincarnation (a loadout played apart, one journey each) are one relevel and take one Number.
+        var rows = new List<(string Trio, string Key, string? Race, DateTime At, int Level, bool Done, int? Index, DateTime? Ev, string GKey, DateTime Sub)>();
         // A journey is the event nearest it in time, within 300 s; the classes are not compared (a burst of reincarnations
-        // minutes apart gives events other classes than the journeys have). The nearest pairs are made first.
+        // minutes apart gives events other classes than the journeys have). A journey is its race's event first (a burst's journeys share one
+        // time, so the nearest time alone can pair a journey with another race's reincarnation); the nearest pairs of each kind are made first.
         var events = Campaign.Events(roster);
-        var pairs = new List<(int E, int J, double Gap)>();
+        var pairs = new List<(int E, int J, double Gap, bool OtherRace)>();
         for (int k = 0; k < events.Count; k++)
             for (int i = 0; i < journeys.Count; i++)
             {
                 double gap = (journeys[i].Reincarnated - events[k].At).Duration().TotalSeconds;
-                if (gap <= PairWindow.TotalSeconds) pairs.Add((k, i, gap));
+                if (gap <= PairWindow.TotalSeconds) pairs.Add((k, i, gap, journeys[i].Race != null && journeys[i].Race != events[k].Race));
             }
         var matched = new Dictionary<int, int>();
-        foreach (var p in pairs.OrderBy(p => p.Gap))
-            if (!matched.ContainsKey(p.E) && used.Add(p.J)) matched[p.E] = p.J;
+        var siblings = new Dictionary<int, List<int>>();
+        foreach (var p in pairs.OrderBy(p => p.OtherRace).ThenBy(p => p.Gap).ThenBy(p => journeys[p.J].Start))
+            if (!matched.ContainsKey(p.E) && used.Add(p.J))
+            {
+                matched[p.E] = p.J;
+                // Every journey of the same reincarnation is the same relevel, played apart.
+                siblings[p.E] = Enumerable.Range(0, journeys.Count).Where(i => i != p.J && journeys[i].Reincarnated == journeys[p.J].Reincarnated && (journeys[i].Race == null || journeys[p.J].Race == null || journeys[i].Race == journeys[p.J].Race) && used.Add(i)).ToList();
+            }
         for (int k = 0; k < events.Count; k++)
         {
             var e = events[k];
             if (matched.TryGetValue(k, out int idx))
             {
                 var j = journeys[idx];
-                rows.Add((j.Trio, j.TrioKey, j.Race ?? e.Race, j.Reincarnated, j.LevelNow, j.Done, idx, e.At));
+                rows.Add((j.Trio, j.TrioKey, j.Race ?? e.Race, j.Reincarnated, j.Level, j.Done, idx, e.At, j.TrioKey, j.Start));
+                foreach (int si in siblings.GetValueOrDefault(k) ?? [])
+                    rows.Add((journeys[si].Trio, journeys[si].TrioKey, journeys[si].Race ?? e.Race, journeys[si].Reincarnated, journeys[si].Level, journeys[si].Done, si, e.At, j.TrioKey, journeys[si].Start));
                 continue;
             }
             // Not played: a class reincarnated again since left it at the cap (reincarnating needs it), otherwise the lowest
@@ -52,11 +62,19 @@ public static class Relevels
             var incs = e.Classes.Select(c => roster.Classes.GetValueOrDefault(c)).ToList();
             bool left = incs.Any(i => i != null && i.Seen.Any(t => t > e.At.AddSeconds(30)));
             int level = left ? (capOn?.Invoke(incs.SelectMany(i => i?.Seen ?? new List<DateTime>()).Where(t => t > e.At.AddSeconds(30)).DefaultIfEmpty(e.At).Min()) ?? cap) : Math.Min(cap, incs.Select(i => i?.Level ?? 1).DefaultIfEmpty(1).Min());
-            rows.Add((e.TrioKey, e.TrioKey, e.Race, e.At, level, left || level >= cap || (incs.Count > 0 && incs.All(i => i?.ReachedCap != null)), null, e.At));
+            rows.Add((e.TrioKey, e.TrioKey, e.Race, Journeys.BurstOf(roster, e.At), level, left || level >= cap || (incs.Count > 0 && incs.All(i => i?.ReachedCap != null)), null, e.At, e.TrioKey, DateTime.MinValue));
         }
         for (int i = 0; i < journeys.Count; i++)
-            if (!used.Contains(i)) rows.Add((journeys[i].Trio, journeys[i].TrioKey, journeys[i].Race, journeys[i].Reincarnated, journeys[i].LevelNow, journeys[i].Done, i, null));
-        return rows.OrderBy(r => r.At).ThenBy(r => r.Key, StringComparer.Ordinal)
-            .Select((r, n) => new Relevel(r.Trio, r.Key, r.Race, r.At, r.Level, r.Done, r.Index is { } x ? journeys[x] : null, r.Index, n + 1, r.Ev)).ToList();
+            if (!used.Contains(i)) rows.Add((journeys[i].Trio, journeys[i].TrioKey, journeys[i].Race, journeys[i].Reincarnated, journeys[i].Level, journeys[i].Done, i, null, journeys[i].TrioKey, journeys[i].Start));
+        var ordered = rows.OrderBy(r => r.At).ThenBy(r => r.GKey, StringComparer.Ordinal).ThenBy(r => r.Sub).ThenBy(r => r.Key, StringComparer.Ordinal).ToList();
+        int number = 0;
+        string? lastGroup = null;
+        DateTime lastAt = default;
+        return ordered.Select(r =>
+        {
+            if (lastGroup != r.GKey || lastAt != r.At) number++;
+            (lastGroup, lastAt) = (r.GKey, r.At);
+            return new Relevel(r.Trio, r.Key, r.Race, r.At, r.Level, r.Done, r.Index is { } x ? journeys[x] : null, r.Index, number, r.Ev);
+        }).ToList();
     }
 }

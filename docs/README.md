@@ -15,6 +15,7 @@ explain how things work. Add a line here when you add a page.
 | [fight-meter.md](fight-meter.md) | The fight meter: what a fight is, pets and charm, usual |
 | [game-memory.md](game-memory.md) | Why the app doesn't read the game's memory: the rules, Loadout Legends, what would change it |
 | [log-formats.md](log-formats.md) | Every log line the app reads, with examples |
+| [model.md](model.md) | Every answer players see (route, level, time to go, XP to level, pace, rates, sums): where the engine works it out, where else it is worked out again, which views show it, and the order they move to one answer (engineering rule 14) |
 | [motes-and-fragments.md](motes-and-fragments.md) | Mote and fragment tiers, values, T5-eq |
 | [overlays.md](overlays.md) | The overlays and their shared plumbing |
 | [pace.md](pace.md) | "Am I going at a proper speed?": kill speed, XP per kill, comparing like with like |

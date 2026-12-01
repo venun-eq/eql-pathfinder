@@ -49,7 +49,7 @@ public class UpgradesAnswerTests
         Assert.True(JsonNode.DeepEquals(gear, a["items"]), $"items: {a["items"]?.ToJsonString()}");
         Assert.Equal(["name", "tier", "place", "count"], Names(a.List("items")[0]));
 
-        Assert.Equal(["entered", "enteredAt", "motes", "fragments", "vtps", "since"], Names(a["bank"]));
+        Assert.Equal(["entered", "enteredAt", "motes", "moteT5", "fragments", "vtps", "since"], Names(a["bank"]));
         Assert.Equal(["motes", "fragments", "vtps"], Names(a["bank"]!["entered"]));
         Assert.Equal(40, a.Number("bank.motes.5"));
         Assert.Equal(40, a.Number("bank.entered.motes.5"));

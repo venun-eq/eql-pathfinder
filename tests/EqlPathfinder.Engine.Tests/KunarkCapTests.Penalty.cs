@@ -78,8 +78,8 @@ public partial class KunarkCapTests
         var d = AskData.From([At(50, Before, 50), At(50, After, 55), At(55, After.AddDays(1), 55)], new DateTime(2026, 11, 10), After.AddDays(2), drift: false);
         var place = Assert.Single(d.Places);
         Assert.Equal(AskData.BarCount, place.Minutes.Length);
-        // The visit at 50 on 12-05 and the one at the cap of 55 are cap play (band "50"); the one at 50 on 12-09 is leveling.
-        Assert.Equal(2, Assert.Single(d.Bands, b => b.Band == "50" && !b.SincePatch).Crawls);
+        // Bands are the cap the visit was played under (ask-bands-past-cap): 12-05 at 50 is the old cap's band "50", the visit at the cap of 55 is "55", and the one at 50 on 12-09 is leveling in "50-54".
+        Assert.Equal([1, 1, 1], new[] { "50", "55", "50-54" }.Select(n => Assert.Single(d.Bands, b => b.Band == n && !b.SincePatch).Crawls));
     }
 
     static PathfinderEngine TwoRelevels(DateTime first, DateTime second)

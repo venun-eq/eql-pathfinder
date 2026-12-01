@@ -63,6 +63,7 @@ public static class RelevelPaces
         var soloIdx = LikeForLike(rows.Where(r => r.Party < SoloBelow), r => r.Lph);
         var killIdx = LikeForLike(rows, r => r.Kph);
         var paces = new List<TrioPace>();
+        var numbers = Journeys.RelevelNumbers(ordered);
         for (int ji = 0; ji < ordered.Count; ji++)
         {
             var j = ordered[ji];
@@ -74,7 +75,7 @@ public static class RelevelPaces
             // A little overlap says little: pull toward ×1.00 as if 2 more hours had run at your usual pace.
             if (pace is { } raw) pace = 1 + (raw - 1) * hours / (hours + PriorHours);
             paces.Add(new TrioPace(j.Trio, j.TrioKey, pace is { } pv ? Math.Round(pv, 2, MidpointRounding.AwayFromZero) : null, kind, Math.Round(hours, 2),
-                Math.Round(grouped, 2), j.Deaths, j.Done, j.ActiveHours, j.Rank, ji + 1));
+                Math.Round(grouped, 2), j.Deaths, j.Done, j.ActiveHours, j.Rank, j.Number > 0 ? j.Number : numbers[ji]));
         }
         return new RelevelPaceResult(paces, Detours(ordered, paces, crawlsOf, o));
     }

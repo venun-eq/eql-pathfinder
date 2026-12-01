@@ -15,12 +15,6 @@ public class ClassRolesWiringTests
 {
     private static readonly DateTime Now = new(2026, 11, 19, 12, 0, 0);
 
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(now, TimeZoneInfo.Local.GetUtcOffset(now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
-    }
-
     private static async Task WithService(Func<TrackerService, Task> body)
     {
         var dir = Path.Combine(Path.GetTempPath(), "pf-roles-" + Guid.NewGuid().ToString("N"));

@@ -13,7 +13,8 @@ below is here.
 
 "Pick up the next task" starts from docs/queue.md and takes the row its rule at the top of that page names. The row's
 tier and budget are its estimate: a trivial, small or standard row starts, and a risky one still tells the user first,
-as step 2 says.
+as step 2 says. Where it ships comes with the row too: its gate goes in the spec and the build, and its release
+in the release note's `bump`.
 
 ## 1. Size it
 
@@ -32,7 +33,9 @@ as step 2 says.
   change's review, and `model: fable` for the architect's `Mode: decide` on a change to what's stored or sent, where
   a wrong call can't be taken back. docs/roles.md ("The week of 11-17") has what each costs.
 - **When players will see or read something new** (a page, a number, wording, a setting), in any tier above
-  trivial: the `designer` goes first, `Mode: design`, and reviews the screenshots after. Add 100k to the budget.
+  trivial: the `designer` goes first, `Mode: design`, and reviews the screenshots after. Add 200k to the budget, and take
+  standard as the floor: an `engineer` builds to the designer's words, so such a change starts at 500k. (11-30: two
+  rows sized small with the designer, at 220k, came to 452k and 423k. docs/roles.md, "What it costs".)
 - **Planner logic and a new page are two branches.** When a change adds engine rules and a new page, tab or card,
   the engine and its tests go first, then the page in a branch of its own. campaign-class-roles (11-19) did both in
   one risky branch: eight parts, two engineers cut off at their step limit, 1.5M against a 700k estimate.

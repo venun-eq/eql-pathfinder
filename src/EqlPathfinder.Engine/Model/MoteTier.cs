@@ -25,6 +25,14 @@ public static class MoteTiers
     /// <summary>T5-equivalent value of one mote of this tier: 2^(tier - 5).</summary>
     public static double T5Value(MoteTier tier) => Math.Pow(2, (int)tier - 5);
 
+    /// <summary>T5-equivalent value of a bank of motes counted by tier (index = tier, index 0 unused): the one valuation of a bank.</summary>
+    public static double T5Of(IReadOnlyList<int> byTier)
+    {
+        double t5 = 0;
+        for (int r = 1; r < byTier.Count && r <= (int)MoteTier.Infinite; r++) t5 += byTier[r] * T5Value((MoteTier)r);
+        return t5;
+    }
+
     /// <summary>Tiers above T5 are called out: Greater and up.</summary>
     public static bool IsHighTier(MoteTier tier) => tier > MoteTier.Major;
 

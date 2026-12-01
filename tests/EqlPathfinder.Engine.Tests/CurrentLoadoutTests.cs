@@ -1,6 +1,8 @@
 using EqlPathfinder.Engine.Analysis;
 using EqlPathfinder.Engine.IO;
+using EqlPathfinder.Engine.Model;
 using EqlPathfinder.Engine.Parsing;
+using EqlPathfinder.Engine.Sharing;
 using EqlPathfinder.Engine.Tracking;
 
 namespace EqlPathfinder.Engine.Tests;
@@ -176,6 +178,155 @@ public class CurrentLoadoutTests
         Assert.Equal(((string?)null, "Ogre", (int?)1, new LoadoutOn(3, "classes")), On(e));
     }
 
+    // ------------------------------------------------------------------ a burst names the slot (docs/specs/burst-names-loadout.md)
+
+    /// <summary>On slot 3, met by a /who as WAR/CLR/RNG at 50.</summary>
+    private static object[] OnWarClrRng() => [Swap("12:00:00", 3), L("12:00:30", "[50 WAR/CLR/RNG] Venun (Ogre) ZONE: Befallen")];
+
+    /// <summary>Reincarnation lines in one second, as the game writes one reincarnation (docs/log-formats.md): a race (or none), then classes.</summary>
+    private static object[] Burst(string hms, string? race, params string[] classes) =>
+        [.. race is null ? [] : new object[] { L(hms, Reinc("Race", race)) }, .. classes.Select(c => (object)L(hms, Reinc("Class", c)))];
+
+    /// <summary>A crawl at level <paramref name="level"/> with two kills and a ding, entered at <paramref name="hh"/>:00:00.</summary>
+    private static object[] Crawl(string hh, int level) =>
+    [
+        L($"{hh}:00:00", "You have entered Kedge Keep 4 (Refined)."),
+        L($"{hh}:05:00", "You gain experience! (60.000%)"),
+        L($"{hh}:05:00", "You have slain a seahorse!"),
+        L($"{hh}:10:00", "You gain experience! (60.000%)"),
+        L($"{hh}:10:00", "You have slain a seahorse!"),
+        L($"{hh}:10:00", $"You have gained a level! Welcome to level {level + 1}!"),
+        L($"{hh}:20:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+        L($"{hh}:21:00", "You have entered Dagnor's Cauldron."),
+    ];
+
+    [Fact]
+    public void AFullBurstOfFourOnASlotNamesItsTrioWithoutAWho()
+    {
+        var (e, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter")]);
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", (int?)1, new LoadoutOn(3, "known")), On(e));
+
+        // The race line may come anywhere in the second: last, here.
+        var (raceLast, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", null, "Paladin", "Bard", "Enchanter"), L("12:05:00", Reinc("Race", "Half Dark Elf"))]);
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", (int?)1, new LoadoutOn(3, "known")), On(raceLast));
+
+        // A burst that keeps one of the slot's classes still names all three.
+        var (keeps, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Ranger")]);
+        Assert.Equal(("PAL/BRD/RNG", "Half Dark Elf", (int?)1, new LoadoutOn(3, "known")), On(keeps));
+    }
+
+    [Fact]
+    public void AFullBurstNamesTheSlotAfterAClassChangeWasSeen()
+    {
+        var (e, _) = Run([.. OnWarClrRng(), ClassesChanged("12:03:00"), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter")]);
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", (int?)1, new LoadoutOn(3, "known")), On(e));
+    }
+
+    [Fact]
+    public void ThreeClassLinesWithoutARaceLineNameTheSlotToo()
+    {
+        var (e, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", null, "Paladin", "Bard", "Enchanter")]);
+        Assert.Equal(("PAL/BRD/ENC", "Ogre", (int?)1, new LoadoutOn(3, "known")), On(e));
+    }
+
+    [Fact]
+    public void FewerThanThreeClassLinesInABurstStillAskForAWho()
+    {
+        // A class past rank 3 logs no line, so a burst can show only two of its three classes: they don't name the trio.
+        var (e, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard")]);
+        Assert.Equal(((string?)null, "Half Dark Elf", (int?)1, new LoadoutOn(3, "classes")), On(e));
+    }
+
+    [Fact]
+    public void ClassLinesMinutesApartAreNotOneBurst()
+    {
+        var (e, _) = Run([.. OnWarClrRng(), L("12:05:00", Reinc("Class", "Paladin")), L("12:06:00", Reinc("Class", "Bard")),
+            L("12:07:00", Reinc("Class", "Enchanter"))]);
+        Assert.Equal(((string?)null, "Ogre", (int?)1, new LoadoutOn(3, "classes")), On(e));
+    }
+
+    [Fact]
+    public void ABurstWithNoSlotFilesForgetsTheTrioAsBefore()
+    {
+        var (e, _) = Run([L("12:00:30", "[50 WAR/CLR/RNG] Venun (Ogre) ZONE: Befallen"), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter")]);
+        Assert.Equal(((string?)null, (string?)null, (int?)1, (LoadoutOn?)null), On(e));
+    }
+
+    [Fact]
+    public void ASlotNamedByABurstIsRememberedAfterSwappingAway()
+    {
+        var (e, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter"),
+            Swap("12:06:00", 1), L("12:06:30", Main), Swap("12:07:00", 3)]);
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", (int?)1, new LoadoutOn(3, "known")), On(e));
+    }
+
+    [Fact]
+    public void ACrawlAfterAFullBurstCountsInTheNewTriosRelevel()
+    {
+        // Feedback #36: the climb read "? Half Dark Elf ... outside a relevel" on Visits and was missing from Relevels.
+        var (e, s) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter"), .. Crawl("13", 1)]);
+        var kedge = Assert.Single(s.Closed, v => v.BaseZone == "Kedge Keep");
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", "slot", (int?)3), (kedge.Trio, kedge.Race, kedge.TrioFrom, kedge.Slot));
+        var j = Assert.Single(Journeys.Build(s.Closed, e.State, new TrackerOptions()));
+        Assert.Equal((ClassNames.TrioKey("PAL/BRD/ENC"), "Half Dark Elf", 1, 1), (j.TrioKey, j.Race, j.LevelFrom, j.Crawls));
+    }
+
+    [Fact]
+    public void CrawlsBeforeAndAfterTheNextWhoAreOneRelevel()
+    {
+        // The /who lists the classes in its own order: the relevel is the same three classes either way.
+        var (e, s) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter"), .. Crawl("13", 1),
+            L("14:00:00", "[2 ENC/PAL/BRD] Venun (Half Dark Elf) ZONE: Dagnor's Cauldron"), .. Crawl("15", 2)]);
+        var j = Assert.Single(Journeys.Build(s.Closed, e.State, new TrackerOptions()));
+        Assert.Equal((ClassNames.TrioKey("PAL/BRD/ENC"), 2, 1), (j.TrioKey, j.Crawls, j.LevelFrom));
+    }
+
+
+    [Fact]
+    public void ABurstWhileALoginSwapIsHeldStillAsksForAWho()
+    {
+        var s = new TrackerTests.Sink();
+        var e = new PathfinderEngine("Venun", new TrackerOptions(), s);
+        foreach (var step in OnWarClrRng()) { if (step is string line) e.ProcessLine(line); else e.Tracker.Apply((LogEvent)step); }
+        e.Tracker.NoteLogin(T("12:03:00"));
+        e.Tracker.Apply(Swap("12:03:10", 1));
+        foreach (var line in Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter")) e.ProcessLine((string)line);
+        e.Flush();
+        Assert.Null(e.State.Trio);
+        Assert.NotNull(e.State.PendingSwap);
+    }
+
+    [Fact]
+    public void ABurstReadBeforeItsSwapNamesTheSlotSwappedTo()
+    {
+        // An app started after the swap and the reincarnation reads the log first, then the files: the swap is timed at the burst.
+        var (e, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter"), Swap("12:05:00", 1), Swap("12:06:00", 3)]);
+        Assert.Equal(((string?)null, (string?)null, new LoadoutOn(3, "new")), (e.State.Trio, e.State.Race, e.State.Loadout));
+        Assert.Null(e.State.Slots[3].Classes);
+        var (onOne, _) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter"), Swap("12:05:00", 1)]);
+        Assert.Equal("PAL/BRD/ENC", onOne.State.Trio);
+        Assert.Equal(new LoadoutOn(1, "known"), onOne.State.Loadout);
+    }
+
+    [Fact]
+    public void ABurstOnASlotNotMetNamesItToo()
+    {
+        var (e, _) = Run([Swap("12:00:00", 2), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter")]);
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", (int?)1, new LoadoutOn(2, "known")), On(e));
+    }
+
+    [Fact]
+    public void AFullBurstsCrawlIsSharedWithItsTrioAndItsRelevel()
+    {
+        var (e, s) = Run([.. OnWarClrRng(), .. Burst("12:05:00", "Half Dark Elf", "Paladin", "Bard", "Enchanter"), .. Crawl("13", 1)]);
+        var js = Journeys.Build(s.Closed, e.State, new TrackerOptions());
+        var p = ShareBuilder.Build("0.7.1", "oggok", "Venun_oggok", new byte[16], s.Closed, js, s.Kills, s.Levels, e.State, new TrackerOptions());
+        var crawl = Assert.Single(p.Crawls);
+        Assert.Equal(("PAL/BRD/ENC", "Half Dark Elf", "carried"), (crawl.Trio, crawl.Race, crawl.TrioSource));
+        var relevel = Assert.Single(p.Relevels);
+        Assert.Equal((ClassNames.TrioKey("PAL/BRD/ENC"), "Half Dark Elf"), (relevel.Trio, relevel.Race));
+    }
+
     // ------------------------------------------------------------------ Home's state
 
     /// <summary>A relevel open and never played, as the log gives it (docs/quality.md: a state the app never builds).</summary>
@@ -189,20 +340,20 @@ public class CurrentLoadoutTests
     [Fact]
     public void HomeAsksForAWhoOnALoadoutNotMetWhateverRelevelsAreOpen()
     {
-        var parked = HomeState.Of(null, null, null, 50, OneOpen(), [], new LoadoutOn(6, "new"));
+        var parked = HomeState.Of(null, null, null, 50, OneOpen(), [], new LoadoutOn(6, "new"), []);
         Assert.Equal(("newloadout", new LoadoutOn(6, "new"), 1), (parked.Mode, parked.Loadout, parked.Parked.Count));
-        var firstRun = HomeState.Of(null, null, null, 50, new Roster(), [], new LoadoutOn(6, "new"));
+        var firstRun = HomeState.Of(null, null, null, 50, new Roster(), [], new LoadoutOn(6, "new"), []);
         Assert.Equal("newloadout", firstRun.Mode);
-        var dinged = HomeState.Of(11, null, null, 50, new Roster(), [], new LoadoutOn(6, "new"));
+        var dinged = HomeState.Of(11, null, null, 50, new Roster(), [], new LoadoutOn(6, "new"), []);
         Assert.Equal(("newloadout", (int?)11), (dinged.Mode, dinged.Level));
     }
 
     [Fact]
     public void HomeSaysClassesChangedBelowTheCapAndKeepsFarmingAtIt()
     {
-        var below = HomeState.Of(10, null, "Barbarian", 50, OneOpen(), [], new LoadoutOn(6, "classes"));
+        var below = HomeState.Of(10, null, "Barbarian", 50, OneOpen(), [], new LoadoutOn(6, "classes"), []);
         Assert.Equal(("classes", (int?)10, new LoadoutOn(6, "classes")), (below.Mode, below.Level, below.Loadout));
-        var atCap = HomeState.Of(50, null, "Froglok", 50, OneOpen(), [], new LoadoutOn(1, "classes"));
+        var atCap = HomeState.Of(50, null, "Froglok", 50, OneOpen(), [], new LoadoutOn(1, "classes"), []);
         Assert.Equal(("farming", new LoadoutOn(1, "classes")), (atCap.Mode, atCap.Loadout));
     }
 

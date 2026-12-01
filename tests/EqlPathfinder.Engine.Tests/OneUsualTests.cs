@@ -131,7 +131,7 @@ public class OneUsualInProgressTests
         var dir = Path.Combine(Path.GetTempPath(), "pf-oneusual-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var log = Path.Combine(dir, "eqlog_Venun_oggok.txt");
-        var t0 = DateTime.Now.AddHours(-3);
+        var t0 = FixedClock.Day.AddHours(-3);
         string L(double minutes, string text) =>
             $"[{t0.AddMinutes(minutes).ToString("ddd MMM dd HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture)}] {text}";
         var lines = new List<string>();
@@ -150,7 +150,7 @@ public class OneUsualInProgressTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions()) { ModeSetting = "Farming" };
+            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(FixedClock.Day)) { ModeSetting = "Farming" };
             await svc.ImportHistoryAsync();
             // No Start(): the loop's first Tick ends a visit whose log has been silent for hours (this one ends 1.5 h ago),
             // and whether it ran before the query decided if there was a current visit. Not running, a query only reads.

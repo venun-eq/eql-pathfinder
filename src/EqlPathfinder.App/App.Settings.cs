@@ -29,6 +29,10 @@ public partial class App
 
     // ------------------------------------------------------------------ tray actions
 
+    /// <summary>The numbers for the tour's three route cards, from the players who share alone (null without their file).</summary>
+    internal EqlPathfinder.Engine.Analysis.TourRoutes? TourRoutes() =>
+        EqlPathfinder.Engine.Analysis.TourRoutes.Of(_community?.Current, _settings.FragmentValueNow, _settings.FarmDifficulties);
+
     /// <summary>A fragment value picked, or null for "Not sure: recommended".</summary>
     internal void SetFragmentValue(double? v)
     {
@@ -115,6 +119,48 @@ public partial class App
         if (_overlay != null && LastSnapshot != null) _overlay.Update(LastSnapshot);
     }
 
+    /// <summary>The character whose route choice a setting changes: the tracked one, or on a first run the one the tour names.</summary>
+    internal string? RouteKey { get; set; }   // set by the tour before a service exists
+
+    /// <summary>
+    /// routeChoice: the word changes, pins and switch stay (Settings, the tour, the notice). route: the whole entry (Ask's Use this route).
+    /// </summary>
+    private void SetRoute(string who, bool whole, JsonElement v)
+    {
+        try
+        {
+            var old = _settings.RoutesFor(who);
+            var asked = whole ? v.Deserialize<RoutePrefs>(PageJson.Query)
+                : (old ?? new()) with { Choice = v.GetString() ?? "" };
+            if (RoutePrefs.ToSave(asked, _options.CapOn(DateTime.Now)) is not { } ok) return;   // a new choice ends Fastest from here
+            _settings.SetRoutes(who, ok);
+            if (_service != null) _options.Route = ok;   // the overlay reads the same choice (TrackerOptions.Route)
+            _settings.Save();
+            _main?.Refresh();
+        }
+        catch (Exception ex) { AppSettings.LogError("route", ex); }
+    }
+
+    /// <summary>
+    /// routeFromHere (the notice's Fastest or Most motes from here, the word as the value) and routeFromHereEnd (Back to the saved choice): the open relevel's entry beside the choice already saved,
+    /// so Ask, Home and the overlay follow it for this relevel only. The page sends no key and no level: the engine says which relevel is open and where the run began;
+    /// with none (or at the cap), or a word that doesn't hold from here, nothing is saved.
+    /// </summary>
+    private async void SetFromHere(string who, string? word)
+    {
+        try
+        {
+            if (_service == null) return;
+            var entry = _settings.RoutesFor(who);   // read here: the dictionary is the window's, the tracker thread gets the entry
+            if (await _service.Query(s => word == null ? s.FromHereEndToSave(entry) : s.FromHereToSave(entry, word)) is not { } ok) return;
+            _settings.SetRoutes(who, ok);
+            if (_service != null) _options.Route = ok;   // the overlay reads the same choice (TrackerOptions.Route)
+            _settings.Save();
+            _main?.Refresh();
+        }
+        catch (Exception ex) { AppSettings.LogError("routeFromHere", ex); }
+    }
+
     /// <summary>A switch or choice on the Settings page.</summary>
     internal void ApplySetting(string key, JsonElement v)
     {
@@ -126,11 +172,16 @@ public partial class App
                 PlannerSwitch.RemoveOldPlans(_settings); _settings.Save(); _main?.Refresh(); break;
             case "raceListSeen" when _service != null:   // the page left Campaign after the one-time race list line
                 PlannerSwitch.RaceListEmptiedSeen(_settings, _service.Logs.Key); _settings.Save(); break;
+            case "routeChoice" or "route" when RoutePrefs.Owner(_service?.Logs.Key, RouteKey) is { } who:   // one engine check (RoutePrefs.Check); a refused value changes nothing
+                SetRoute(who, key == "route", v); break;
+            case "routeFromHere" when v.ValueKind == JsonValueKind.String && RoutePrefs.Owner(_service?.Logs.Key, RouteKey) is { } owner: SetFromHere(owner, v.GetString()); break;
+            case "routeFromHereEnd" when RoutePrefs.Owner(_service?.Logs.Key, RouteKey) is { } owner: SetFromHere(owner, null); break;
             case "carries" when v.ValueKind == JsonValueKind.Object:
                 SetRoles(new CampaignRoles(
                     v.TryGetProperty("carries", out var cs) && cs.ValueKind == JsonValueKind.Array ? cs.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : [],
                     !v.TryGetProperty("oneStrongSlow", out var os) || os.ValueKind != JsonValueKind.False));
                 break;
+            case "kunarkOwned" when v.ValueKind == JsonValueKind.String: SetKunarkChoice(v.GetString()!); break;   // Settings and Home's question: "owned", "notOwned" or "unsure"
             case "sound": if (v.GetBoolean() != _settings.SoundOnHighTier) ToggleSound(); break;
             // Overlays: "overlay.<id>.visible|locked|opacity|<option>", and the ones for all of them.
             case "overlaysOnlyWithGame": if (v.GetBoolean() != _settings.OverlaysOnlyWithGame) ToggleOnlyWithGame(); break;
@@ -225,6 +276,7 @@ public partial class App
     {
         if (_settings.Beta == on) return;
         _settings.Beta = on;
+        _options.Routes = RouteSwitch.On(on);
         _settings.Save();
         if (_updater != null)
         {
@@ -289,7 +341,8 @@ public partial class App
     /// the UI thread.
     /// </summary>
     internal static PageSettings SettingsForPage(AppSettings s, bool overlaysLocked, bool arranging, string? version, string? pendingUpdate,
-        bool updatesEnabled, bool gameRunning, bool onBetaBuild, int campaignAnswered) => new()
+        bool updatesEnabled, bool gameRunning, bool onBetaBuild, int campaignAnswered,
+        string? updateCheck, PageWhatsNew? whatsNew) => new()
         {
             FragmentValue = s.FragmentValueNow,
             FragmentRecommended = s.FragmentValueRecommended,
@@ -311,6 +364,8 @@ public partial class App
             Version = version,
             PendingUpdate = pendingUpdate,
             UpdatesEnabled = updatesEnabled,
+            UpdateCheck = updateCheck,
+            WhatsNew = whatsNew,
             LogsDir = s.LogsDir,
             Character = s.Character,
             GameRunning = gameRunning,
@@ -319,6 +374,7 @@ public partial class App
             ShareEnabled = s.ShareEnabled,
             Usage = s.UsageEnabled,
             NoticesSeen = s.NoticesSeen,
+            KunarkChoice = EqlPathfinder.Engine.Tracking.Ownership.Word(s.OwnedExpansions, EqlPathfinder.Engine.Tracking.Expansions.All[1].Name),
             CampaignAnswered = campaignAnswered,
         };
 

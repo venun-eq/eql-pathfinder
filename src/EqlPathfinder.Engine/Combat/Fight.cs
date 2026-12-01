@@ -8,6 +8,20 @@ public sealed class AbilityStat
     [JsonPropertyName("h")] public int Hits { get; set; }
     [JsonPropertyName("c")] public int Crits { get; set; }
     [JsonPropertyName("m")] public int Max { get; set; }
+    // What a row tried and didn't land. Facts only: Landed, the 20 and which rule a row uses are worked out in MeterViews.
+    /// <summary>Swings that didn't land, by what stopped them.</summary>
+    [JsonPropertyName("ms")] public int Missed { get; set; }
+    [JsonPropertyName("dg")] public int Dodged { get; set; }
+    [JsonPropertyName("pa")] public int Parried { get; set; }
+    [JsonPropertyName("rp")] public int Riposted { get; set; }
+    [JsonPropertyName("bl")] public int Blocked { get; set; }
+    /// <summary>"X resisted your spell" lines: one per mob.</summary>
+    [JsonPropertyName("rs")] public int Resists { get; set; }
+    /// <summary>Casts (a "You begin casting") that landed, and that were resisted.</summary>
+    [JsonPropertyName("cl")] public int CastsLanded { get; set; }
+    [JsonPropertyName("cr")] public int CastsResisted { get; set; }
+    /// <summary>Hits that were damage-over-time ticks: what marks a row as a DoT.</summary>
+    [JsonPropertyName("tk")] public int Ticks { get; set; }
 
     public void Add(int amount, bool crit)
     {
@@ -22,6 +36,8 @@ public sealed class AbilityStat
         Damage += o.Damage;
         Hits += o.Hits;
         Crits += o.Crits;
+        Missed += o.Missed; Dodged += o.Dodged; Parried += o.Parried; Riposted += o.Riposted; Blocked += o.Blocked;
+        Resists += o.Resists; CastsLanded += o.CastsLanded; CastsResisted += o.CastsResisted; Ticks += o.Ticks;
         if (o.Max > Max) Max = o.Max;
     }
 }
@@ -128,5 +144,10 @@ public sealed class Fight
         }, StringComparer.Ordinal),
     };
 
-    private static AbilityStat Copy(AbilityStat a) => new() { Damage = a.Damage, Hits = a.Hits, Crits = a.Crits, Max = a.Max };
+    private static AbilityStat Copy(AbilityStat a)
+    {
+        var c = new AbilityStat();
+        c.Add(a);   // the one list of fields, so a count can't be left out of the copy the window reads
+        return c;
+    }
 }

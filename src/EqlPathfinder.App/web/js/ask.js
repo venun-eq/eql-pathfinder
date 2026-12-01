@@ -6,7 +6,6 @@ let askState = (() => { try { return JSON.parse(store.get("askState", "null")) |
 let askAnswer = null, askFocus = null;
 const ASK_COLORS = ["#f0c860", "#5b9cf0", "#8fd18f", "#c79bf2", "#e8907e", "#7fd1c7"];
 const ASK_TABS = [["level", "Level from A to B"], ["farm", "Mote farm at my level"], ["diff", "Which difficulty"], ["dmg", "Is my damage normal"], ["places", "Every place"]];
-const fmtMin = m => { m = Math.round(m); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
 const bandText = b => b.replace("-", "–");
 function ask(changes) {
   Object.assign(askState, changes || {});
@@ -21,6 +20,7 @@ const pres = (attr, items, isOn) => `<div class="chips" style="margin-top: 10px;
 
 function askQuestion(a) {
   const r = a.route, f = a.farm;
+  if (a.q === "level" && data.route) return routeQuestion(a);   // the beta: Your route, askroute.js
   if (a.q === "places") {
     const m = metricNow();
     return `
@@ -34,7 +34,7 @@ function askQuestion(a) {
     ${pres("ask-range", [[`1,${cap()}`, `1–${cap()}`], ["1,20", "1–20"], ["20,30", "20–30"], ["30,40", "30–40"], [`40,${newLv()?.from ?? 50}`, `40–${newLv()?.from ?? 50}`], newLv() ? [`${newLv().from},${cap()}`, `${newLv().from}–${cap()}`] : ["46,50", "46–50"]], v => v === `${r.from},${r.to}`)}`;
   if (a.q === "farm" || a.q === "dmg") return `
     <div class="askq"><span>${a.q === "farm" ? "Best mote farm at level" : "Is my damage normal at level"}</span>${stepper("at", f.at, "Level")}
-      ${f.band === "50" ? "" : `<span class="ak" style="font-size: 12.5px">counts levels ${bandText(f.band)}</span>`}<span class="grow"></span>
+      ${f.at >= a.levelCap ? "" : `<span class="ak" style="font-size: 12.5px">counts levels ${bandText(f.band)}</span>`}<span class="grow"></span>
       ${a.q === "farm" ? seg2("ask-scope", f.scope, [["patch", "Since the 11-10 patch"], ["all", "All time"]], "Which crawls") : ""}</div>
     ${pres("ask-at", [10, 20, 30, 40, ...(newLv() ? [newLv().from, cap()] : [46, 50])].map(v => [String(v), String(v)]), v => v === String(f.at))}`;
   const d = a.difficulty, z = d.pick ?? d.community;   // one zone per answer: yours, or theirs when you have none
@@ -56,14 +56,14 @@ function askCompare(a) {
   const r = a.route, span = r.to - r.from;
   const tile = (label, s, empty, on) => `<div class="dcol${on ? " win" : ""}" style="flex: 1 1 240px; min-width: 0">
       <div class="ak">${label}</div>
-      ${s ? `<div class="num" style="font-size: 20px; font-weight: 650">≈ ${fmt(s.minutes / 60)} h${coverWords(s, r)}</div>
+      ${s ? `<div class="num" style="font-size: 20px; font-weight: 650">≈ ${timeWords(s.minutes)}${coverWords(s, r)}</div>
         <div class="ak" style="margin-top: 2px; line-height: 1.45">${esc(s.places.join(" → "))}</div>`
       : `<div class="muted" style="font-size: 12.5px; margin-top: 4px; line-height: 1.45">${empty}</div>`}
     </div>`;
   const pool = r.community;
   const poolTile = a.community || a.communityGap ? `<div class="dcol" style="flex: 1 1 240px; min-width: 0">
       <div class="ak">Players who share <span class="dim">· ${esc(poolSlice(a))}</span></div>
-      ${pool ? `<div class="num" style="font-size: 20px; font-weight: 650">≈ ${fmt(pool.minutes / 60)} h${coverWords(pool, r)}</div>
+      ${pool ? `<div class="num" style="font-size: 20px; font-weight: 650">≈ ${timeWords(pool.minutes)}${coverWords(pool, r)}</div>
         <div class="ak" style="margin-top: 2px; line-height: 1.45">${esc(pool.places.join(" → "))} · ${plural(Math.min(...pool.legs.map(l => l.players)), "player")}</div>`
       : `<div class="muted" style="font-size: 12.5px; margin-top: 4px; line-height: 1.45">${a.communityGap ? `Shared numbers don't cover ${esc(a.communityGap)} yet.` : "Not enough players at these levels yet."}</div>`}
     </div>` : "";
@@ -84,9 +84,9 @@ function legSource(l, tip) {
   if (l.mineShare <= 0) return `<div class="ak">Levels ${l.from}–${l.to} · <span class="gold">new to you</span>: ${plural(l.typicalPlayers, "player")} who share ${l.typicalPlayers === 1 ? "has" : "have"} leveled here</div>`;
   const yours = `<div class="ak">Levels ${l.from}–${l.to} · up to ${l.crawls} ${kind} a level${l.lastRun ? ` · last run ${l.lastRun.slice(5)}` : ""}${l.beforePatch ? ` <span class="warn">· before the patch</span>` : ""}</div>`;
   if (l.typical == null) return yours;
-  if (l.mine == null) return yours + `<div class="ak">Players who share: <b class="num soft">${fmtMin(l.typical)}</b> here (${plural(l.typicalPlayers, "player")}). You haven't played every level here, so some are theirs alone.</div>`;
+  if (l.mine == null) return yours + `<div class="ak">Players who share: <b class="num soft">${timeWords(l.typical)}</b> here (${plural(l.typicalPlayers, "player")}). You haven't played every level here, so some are theirs alone.</div>`;
   const g = l.mine / l.typical - 1;
-  return yours + `<div class="ak">You <b class="num soft">${fmtMin(l.mine)}</b> · players who share <b class="num soft">${fmtMin(l.typical)}</b> (${plural(l.typicalPlayers, "player")})
+  return yours + `<div class="ak">You <b class="num soft">${timeWords(l.mine)}</b> · players who share <b class="num soft">${timeWords(l.typical)}</b> (${plural(l.typicalPlayers, "player")})
     · <span class="${l.tone}">${vsWords(g)} time</span> · the time above is ${Math.round(l.mineShare * 100)}% yours${tip ? infoTip("blend") : ""}</div>`;
 }
 
@@ -129,9 +129,9 @@ function askVersus(a) {
 function askLevel(a) {
   const r = a.route, span = r.to - r.from, pct = L => (L - r.from) / span * 100, nl = newLv();
   if (!r.legs.length && nl && r.from >= nl.from) return `<div class="h2">${esc(noRouteHead(routeTop(r.legs)))}</div>
-    <div class="muted">${esc(noRouteSub(!!a.community, routeTop(r.legs)))}${a.community ? " Ask fills this in as players level there." : ""}</div>`;
+    <div class="muted">${esc(noRouteSub(!!a.community, routeTop(r.legs), a.communityGap))}</div>`;
   if (!r.legs.length) return `<div class="h2">No crawls between levels ${r.from} and ${r.to}</div>
-    <div class="muted">${a.community ? "Neither your logs nor the players who share have these levels yet." : "Your logs have nothing at these levels. Once other players share, their places show here."}</div>`;
+    <div class="muted">${a.community ? "Neither your logs nor the players who share have these levels yet." : `Your logs have nothing at these levels, and ${a.communityGap ? `players who share don't cover ${esc(a.communityGap)} yet` : "other players' numbers haven't arrived yet"}.`}</div>`;
   const blended = r.legs.some(l => l.typical != null || l.mineShare < 1);
   const blendAt = r.legs.findIndex(l => l.mineShare > 0 && l.typical != null && l.mine != null);
   const ticks = [r.from];
@@ -141,21 +141,21 @@ function askLevel(a) {
   const note = r.goal === "motes"
     ? `Counting motes: a place gets credit for the farming time its motes save you. ` +
       (same ? `Same route as the fastest, looting about ${Math.round(r.t5)} T5-eq on the way.`
-            : `You'd loot about ${Math.round(r.withMotes.t5)} T5-eq on the way. The fastest route takes ${fmt(r.fastest.minutes / 60)} h and loots about ${Math.round(r.fastest.t5)}.`)
+            : `You'd loot about ${Math.round(r.withMotes.t5)} T5-eq on the way. The fastest route takes ${timeWords(r.fastest.minutes)} and loots about ${Math.round(r.fastest.t5)}.`)
     : `The quickest place at each level ${blended ? "from your logs and the players who share, yours counting more the more visits you have" : "in your logs"}, with ${r.switchMinutes} minutes for each change of place. You'd loot about ${Math.round(r.t5)} T5-eq on the way` +
-      (same ? "." : `; counting motes, the route changes (${fmt(r.withMotes.minutes / 60)} h, about ${Math.round(r.withMotes.t5)} T5-eq).`);
+      (same ? "." : `; counting motes, the route changes (${timeWords(r.withMotes.minutes)}, about ${Math.round(r.withMotes.t5)} T5-eq).`);
   // The hours cover only the levels someone has numbers for: say how many, and which have none, before anything else.
   const covered = span - r.gaps.length;
   const newOnly = nl && r.gaps.length && r.gaps.every(L => L >= nl.from);
-  const missing = newOnly ? `${noRouteHead(routeTop(r.legs))}: ${noRouteSub(!!a.community, routeTop(r.legs))}` : r.gaps.length ? `No numbers ${gapWords(r.gaps)}: ${a.community ? "neither your logs nor the players who share have them" : "your logs have no visit with a rate there, and other players' numbers haven't arrived yet"}, so the hours leave ${r.gaps.length === 1 ? "that level" : "those levels"} out.` : "";
+  const missing = newOnly ? `${noRouteHead(routeTop(r.legs))}: ${noRouteSub(!!a.community, routeTop(r.legs), a.communityGap)}` : r.gaps.length ? `No numbers ${gapWords(r.gaps)}: ${a.community ? "neither your logs nor the players who share have them" : `your logs have no visit with a rate there, and ${a.communityGap ? `players who share don't cover ${a.communityGap} yet` : "other players' numbers haven't arrived yet"}`}, so the hours leave ${r.gaps.length === 1 ? "that level" : "those levels"} out.` : "";
   return `
-    <div class="row" style="align-items: baseline; flex-wrap: wrap; gap: 12px"><span class="ask-big num">≈ ${fmt(r.minutes / 60)} h${infoTip("askEstimate")}</span>
+    <div class="row" style="align-items: baseline; flex-wrap: wrap; gap: 12px"><span class="ask-big num">≈ ${timeWords(r.minutes)}${infoTip("askEstimate")}</span>
       ${newOnly ? `<span class="num muted" style="font-size: 18px; font-weight: 650">to ${routeTop(r.legs)}</span>` : r.gaps.length ? `<span class="num warn" style="font-size: 18px; font-weight: 650">for ${covered} of ${span} levels</span>` : ""}
       <span style="font-size: 16px; font-weight: 600">${r.legs.map(l => esc(l.place)).join(" → ")}</span></div>
     ${missing ? `<div class="${newOnly ? "muted" : "warn"}" style="font-size: 13px; line-height: 1.45">${esc(missing)}</div>` : ""}
     <div class="muted" style="line-height: 1.5; max-width: 780px">${esc(note)}</div>
     ${r.goal === "motes" ? `<div class="ak" style="font-size: 12.5px; line-height: 1.5">${farmRateNote()}</div>` : ""}
-    ${a.rank > 0 ? `<div class="ak" style="font-size: 12.5px">${nl && r.to > nl.from ? (r.from >= nl.from ? `Times are for the usual XP: levels ${nl.from + 1} to ${nl.to} are new for ${esc((a.trio || "your trio").replaceAll("/", ", "))} and your race.` : `Times are for the XP ${esc(a.trio || "your trio")} needs now: +${a.xpExtra}% to level ${nl.from} for ${a.rank} ${a.rank === 1 ? "reincarnation" : "reincarnations"} of its most-reincarnated class, and its usual XP past ${nl.from}, where none has reincarnated yet.`) : `Times are for the XP ${esc(a.trio || "your trio")} needs now: +${a.xpExtra}% for ${a.rank} ${a.rank === 1 ? "reincarnation" : "reincarnations"} of its most-reincarnated class.`}${infoTip("xp")}</div>`
+    ${a.rank > 0 ? `<div class="ak" style="font-size: 12.5px">${nl && r.to > nl.from ? (r.from >= nl.from ? `Times are for the usual XP: levels ${nl.from + 1} to ${nl.to} are new for ${esc((a.trio || "your trio").replaceAll("/", ", "))}'s classes.` : `Times are for the XP ${esc(a.trio || "your trio")} needs now: +${a.xpExtra}% to level ${nl.from} for ${a.rank} ${a.rank === 1 ? "reincarnation" : "reincarnations"} of its most-reincarnated class, and its usual XP past ${nl.from}, where none has reincarnated yet.`) : `Times are for the XP ${esc(a.trio || "your trio")} needs now: +${a.xpExtra}% for ${a.rank} ${a.rank === 1 ? "reincarnation" : "reincarnations"} of its most-reincarnated class.`}${infoTip("xp")}</div>`
       : ranksUnconfirmed() ? countsNudge(data.reinc, `Times assume ${esc(a.trio || "your trio")} has never reincarnated: no extra XP to level.`, "margin: 0") : ""}
     ${askCompare(a)}
     <div class="askbar" role="img" aria-label="${esc(`Route from level ${r.from} to ${r.to}: ` + r.legs.map(l => `${l.place} ${l.from} to ${l.to}`).join(", "))}">
@@ -169,7 +169,7 @@ function askLevel(a) {
         <span class="dot" style="background: ${ASK_COLORS[i % ASK_COLORS.length]}"></span>
         <div style="min-width: 0"><div style="font-weight: 650; font-size: 14px">${esc(l.place)}</div>
           ${legSource(l, i === blendAt)}</div>
-        <div><div class="num" style="font-weight: 650; font-size: 14px">${fmtMin(l.minutes)}</div><div class="ak">time</div></div>
+        <div><div class="num" style="font-weight: 650; font-size: 14px">${timeWords(l.minutes)}</div><div class="ak">time</div></div>
         <div><div class="num" style="font-size: 14px">${fmt(l.perLevel)}</div><div class="ak">min a level</div></div>
         <div><div class="num" style="font-size: 14px">${Math.round(l.t5PerHour)}</div><div class="ak">T5-eq/h</div></div>
       </div>`).join("")}</div>
@@ -178,8 +178,8 @@ function askLevel(a) {
     <div>${r.alternatives.map(x => `
       <div class="row" style="padding: 6px 0; border-bottom: 1px solid #1f2731; align-items: baseline">
         <span style="flex: 1; min-width: 0">${esc(x.place)}${x.whole ? " the whole way" : ""}</span>
-        <span class="num soft">${x.whole ? fmtMin(x.minutes) : `only levels ${x.from}–${x.to} in your logs`}</span>
-        <span class="num dim" style="width: 70px; text-align: right">${x.whole ? (x.minutes >= r.minutes ? "+" + fmtMin(x.minutes - r.minutes) : "−" + fmtMin(r.minutes - x.minutes)) : ""}</span>
+        <span class="num soft">${x.whole ? timeWords(x.minutes) : `only levels ${x.from}–${x.to} in your logs`}</span>
+        <span class="num dim" style="width: 70px; text-align: right">${x.whole ? wayWords(x.way, x.minutes - r.minutes) : ""}</span>
       </div>`).join("")}</div>` : ""}`;
 }
 
@@ -200,7 +200,7 @@ function farmTable(rows, shared) {
 }
 
 function askFarm(a) {
-  const f = a.farm, rows = f.rows, where = f.band === "50" ? "50" : `levels ${bandText(f.band)}`;
+  const f = a.farm, rows = f.rows, where = f.at >= a.levelCap ? String(f.at) : `levels ${bandText(f.band)}`;
   // No shared farm has enough players since the patch: theirs from all time stand in, said so.
   const allTime = !f.community?.length && f.communityAllTime?.length, pool = allTime ? f.communityAllTime : f.community ?? [];
   const when = f.scope === "patch" && !allTime ? "Since the 11-10 patch" : "All time (before the 11-10 patch there were no fragments, so older rates run lower)";
@@ -263,11 +263,12 @@ function diffBlock(p, shared) {
 
 function askDamage(a) {
   const m = a.damage, rows = m.rows, max = rows.length ? Math.max(...rows.map(x => Math.max(x.dps, x.typical ?? 0))) : 1;
+  const where = m.at >= a.levelCap ? String(m.at) : `levels ${bandText(m.band)}`;
   const any = rows.some(x => x.typical != null);
   const head = any ? "Your damage beside the players who share" : "Not answerable from one player's logs yet";
   const note = any
-    ? `Damage per active second at levels ${bandText(m.band)}. Typical is the players who share in the same place and levels, every trio together: classes aren't matched yet, so a gap can be the trio as much as the play.`
-    : `"Normal" needs other players at your level with your classes in the same place. Until enough share, here is your own damage per active second at levels ${bandText(m.band)}.`;
+    ? `Damage per active second at ${where}. Typical is the players who share in the same place and levels, every trio together: classes aren't matched yet, so a gap can be the trio as much as the play.`
+    : `"Normal" needs other players at your level with your classes in the same place. Until enough share, here is your own damage per active second at ${where}.`;
   const none = a.community ? "too few players" : "needs players who share";
   return `
     <div class="h2" style="font-size: 20px">${head}</div>
@@ -325,7 +326,7 @@ function routeBox(a) {
   const r = a.route, legs = r?.legs ?? [];
   if (!legs.length) return "";
   const thin = legs.filter(l => l.crawls <= 1).map(l => l.place);
-  return `<div class="routebox"><div class="lbl" style="color: var(--gold)">${r.goal === "motes" ? "Best counting motes" : "Fastest"} from ${r.from} to ${r.to} · ≈${fmt(r.minutes / 60)} h${r.gaps?.length ? ` for ${r.to - r.from - r.gaps.length} of ${r.to - r.from} levels` : ""}</div>
+  return `<div class="routebox"><div class="lbl" style="color: var(--gold)">${r.goal === "motes" ? "Best counting motes" : "Fastest"} from ${r.from} to ${r.to} · ≈${timeWords(r.minutes)}${r.gaps?.length ? ` for ${r.to - r.from - r.gaps.length} of ${r.to - r.from} levels` : ""}</div>
     ${r.gaps?.length ? `<div class="ak warn" style="margin-top: 3px">No numbers ${esc(gapWords(r.gaps))}.</div>` : ""}
     <div style="margin-top: 5px; line-height: 1.6">${legs.map(l => `${esc(l.place)} ${l.from}–${l.to}${l.perLevel > 0 ? ` <span class="ak">${fmt(60 / l.perLevel)} levels/h</span>` : ""}`).join(" → ")}</div>
     ${thin.length ? `<div class="ak" style="margin-top: 4px">${esc(thin.join(", "))} ${thin.length === 1 ? "rests" : "rest"} on one run at a level.</div>` : ""}</div>`;
@@ -456,64 +457,100 @@ function poolSlice(a) {
   return `${where}, ${who}`;
 }
 
-// What stands behind the community numbers (or why there are none).
-function poolSource(a) {
+const askN = n => Number(n).toLocaleString("en-US");
+const askCount = (n, one, many = one + "s") => `${askN(n)} ${n === 1 ? one : many}`;
+
+// The Players who share line: what stands behind their numbers (or why there are none), with the update under it.
+// The parts of a line break only at the "·" between them, never inside a count and its unit.
+const askKeep = parts => parts.map(x => `<span style="white-space: nowrap">${x}</span>`).join(" · ");
+function poolLine(a) {
   const c = a.community;
-  if (a.communityGap) return `The numbers players share don't cover ${a.communityGap} yet; switch ${a.where === "open" ? "Where to Everywhere or Instances" : "Who with to Solo or grouped"} to see them.`;
-  if (!c) return "Other players' numbers haven't arrived yet: Pathfinder looks for them every 30 minutes.";
-  const share = c.players < 2 ? "" : c.players * c.maxShare >= 1
-    ? `, and no one player counts for more than ${Math.round(c.maxShare * 100)}%` : ", and each player counts equally";
-  // You share: your own play is taken out of their numbers, and a number that rested on you and one other player is gone.
-  const two = c.youAndOne ?? [];
-  const you = !c.leftYouOut ? ""
-    : ` You share, so your own play is left out of their numbers${two.length
-      ? `. Where only you and one other player have played (${two.slice(0, 3).join(", ")}${two.length > 3 ? ` and ${two.length - 3} more` : ""}), there's no number for you: it would be one player's.`
-      : "."}`;
-  return `${plural(c.players, "player")}${c.leftYouOut ? " (you among them)" : ""}, ${c.crawls} shared crawls${c.stretches ? ` and ${c.stretches} open-world hunts` : ""}, updated ${dt(c.generated)}. ` +
-    `A number shows once ${plural(c.minPlayers, "player")} and ${c.minCrawls} visits stand behind it${share}. Shown: ${poolSlice(a)}, every trio.${you}`;
+  if (a.communityGap) return esc(`Players who share don't cover ${a.communityGap} yet. Switch ${a.where === "open" ? "Where to Everywhere or Instances" : "Who with to Solo or grouped"} to see theirs.`);
+  if (!c) return "Not here yet: Pathfinder looks for them every 30 minutes.";
+  return `${askKeep([esc(askCount(c.players, "player")) + (c.leftYouOut ? ", you among them" : ""), esc(askCount(c.crawls, "crawl")), ...(c.stretches ? [esc(askCount(c.stretches, "open-world hunt"))] : [])])}${infoTip("askShared")}
+    <div class="ak">Updated ${esc(dt(c.generated))}</div>`;
 }
 
+// (i) "How this answer is worked out": the method for the question, the drift, then what grouped play and the overlay add.
+function askMethodBody(a) {
+  const old = `Older crawls count less: half at ${a.halfLifeDays} days`;
+  const method = {
+    level: `Minutes per level are active time, in instances and open-world hunts, spread over the levels each covered and adjusted for the reincarnation XP requirement. ${old}, a quarter at ${a.halfLifeDays * 2}. A level seen in only one crawl counts 2 minutes slower until there are more.`,
+    farm: `T5-eq per active hour, motes and fragments together, Reward Chest included. Above T5 counts only Major and higher. ${old}.`,
+    diff: `Rates per active hour across every crawl at that difficulty and level band, solo and grouped together, with levels adjusted for the reincarnation XP requirement. ${old}.`,
+    dmg: "Damage per active second: melee, spells, damage over time, damage shield and your pet, at the level and the ones beside it.",
+    places: `The same tables as every other answer: active time, older visits counting less (half at ${a.halfLifeDays} days), levels for the XP your trio needs. Each level is read with the ones beside it (nearer and better-covered levels counting more), the way the route reads it. ★ is the best place at each level by your ranking among places with 2 or more visits and 20 minutes; one visit is a hint, not a verdict.`,
+  }[a.q];
+  const grouped = a.q === "level" || a.q === "places" ? `${askN(a.sources.grouped)} of your crawls and hunts were grouped. ` : "";
+  const usual = a.q === "dmg" ? "" : "How a visit went against your usual is on the overlay and in History.";
+  return `<p>${a.q === "dmg" ? "" : "Estimates for where to go next, from your past visits. "}${esc(method)}</p>${a.driftPerMonth != null ? `<p>${esc(driftNote(a.driftPerMonth))}</p>` : ""}${grouped || usual ? `<p>${grouped}${usual}</p>` : ""}`;
+}
+
+// (i) "Your time and theirs": the blend rule (INFO.blend, written once), the gate, and what your own sharing leaves out.
+function askSharedBody(a) {
+  const c = a.community;
+  if (!c) return "";
+  const share = c.players < 2 ? "" : c.players * c.maxShare >= 1
+    ? `, and no one player counts for more than ${Math.round(c.maxShare * 100)}%` : ", and each player counts equally";
+  const two = c.youAndOne ?? [], one = two.length === 1;
+  return `${a.q === "level" || a.q === "places" ? INFO.blend.body : ""}<p>A shared number needs ${esc(plural(c.minPlayers, "player"))} and ${c.minCrawls} visits${share}.</p>` +
+    (c.leftYouOut ? `<p>Your own play is left out of theirs${two.length
+      ? `, so the ${askN(two.length)} ${one ? "place" : "places"} only you and one other player ${one ? "has" : "have"} played (${esc(two.slice(0, 3).join(", "))}${two.length > 3 ? " …" : ""}) ${one ? "has" : "have"} no shared number: it would be one player's.` : "."}</p>` : "");
+}
+
+// (i) "Left out of this answer": a row for each reason that has visits, and why they're left out.
+function askLeftOutRows(a) {
+  const f = a.farm, kills = rateFromKills() ?? 8;
+  const noRate = a.q === "farm"
+    ? `No rate: crawls at ${f.at >= a.levelCap ? a.levelCap : `levels ${bandText(f.band)}`}${f.scope === "patch" ? " since the patch" : ""} you didn't finish, under ${kills} kills`
+    : `No rate: under ${kills} kills, or unfinished`;
+  return [[a.dddLeftOut, "Before the 11-10 patch, DDD did most of the damage"], [a.openLeftOut, "Open world before the patch, bard trio"],
+    [a.noRateLeftOut, noRate], [a.bonusLeftOut, "Bonus-XP events"]].filter(([n]) => n).map(([n, why]) => [why, askN(n)]);
+}
+function askLeftOutFoot(a) {
+  const bonus = a.bonusLeftOut ? "Bonus XP makes a place look faster than it is" : "", open = a.openLeftOut ? "damage outside instances wasn't kept before the patch" : "";
+  const why = bonus && open ? `${bonus}, and ${open}.` : bonus ? `${bonus}.` : open ? `${open[0].toUpperCase()}${open.slice(1)}.` : "";
+  return `<p>${why ? why + " " : ""}History shows them all as they happened.</p>`;
+}
+
+let askRedrawing = false;
 function renderAsk() {
   const el = $("#askBody"), a = askAnswer;
   if (!a) { el.innerHTML = `<section class="card empty" style="grid-column: 1 / -1">Working out answers from your logs…</section>`; return; }
   const r = a.route, f = a.farm, p = a.difficulty.pick;
-  const mine = {
-    level: `${r.placesSeen} ${r.placesSeen === 1 ? "place" : "places"} in your logs ${r.placesSeen === 1 ? "has" : "have"} play between levels ${r.from} and ${r.to}. Behind every answer: ${a.sources.instances} instance visits and ${a.sources.open} open-world hunts, ${a.sources.grouped} of them grouped.`,
-    farm: (f.rows.length ? `${f.rows.reduce((t, x) => t + x.crawls, 0)} crawls` : "None") + ` at ${f.band === "50" ? "50" : "levels " + bandText(f.band)}${f.scope === "patch" ? " since the patch" : ""}` + (f.rows.length ? "." : " with 2 or more crawls."),
-    diff: p ? `${p.columns.reduce((t, c) => t + c.crawls, 0)} crawls in ${p.zone} at levels ${p.from}–${p.to}.`
-      : a.difficulty.community ? `Nothing at two difficulties in ${a.difficulty.community.zone} at levels ${a.difficulty.community.from}–${a.difficulty.community.to} yet.`
-      : "No zone with two difficulties at the same levels.",
-    dmg: `${a.damage.rows.length} ${a.damage.rows.length === 1 ? "place" : "places"} at ${a.damage.band === "50" ? "50" : "levels " + bandText(a.damage.band)}, your damage only.`,
-    places: a.places ? `${a.places.map.length} leveling ${a.places.map.length === 1 ? "stretch" : "stretches"}${a.places.scope === "patch" ? " since the patch" : ""}, ${new Set(a.places.levels.flatMap(x => x.rows.map(o => o.place))).size} places between levels 1 and ${a.places.levels.length}.` : "",
+  const placesN = a.places?.levels ? new Set(a.places.levels.flatMap(x => x.rows.map(o => o.place))).size : 0;
+  const mine = !a.sources.instances && !a.sources.open ? "None yet: every crawl you play from now counts here." : {
+    level: [a.sources.instances && askCount(a.sources.instances, "crawl"), a.sources.open && askCount(a.sources.open, "open-world hunt"),
+      data.route ? "" : askCount(r.placesSeen, "place") + ` at levels ${r.from}–${r.to}`].filter(Boolean).join(" · "),
+    farm: (f.rows.length ? askCount(f.rows.reduce((t, x) => t + x.crawls, 0), "crawl") : f.crawls ? askCount(f.crawls, "crawl") : "None") + ` at ${f.at >= a.levelCap ? f.at : "levels " + bandText(f.band)}${f.scope === "patch" ? " since the patch" : ""}` + (f.rows.length ? "" : f.crawls ? ` · no place with ${f.minCrawls} yet` : ` with ${f.minCrawls} or more crawls`),
+    diff: p ? `${askCount(p.columns.reduce((t, c) => t + c.crawls, 0), "crawl")} in ${p.zone} at levels ${p.from}–${p.to}`
+      : a.difficulty.community ? `Nothing at two difficulties in ${a.difficulty.community.zone} at levels ${a.difficulty.community.from}–${a.difficulty.community.to} yet`
+      : "No zone with two difficulties at the same levels",
+    dmg: `${askCount(a.damage.rows.length, "place")} at ${a.damage.at >= a.levelCap ? a.damage.at : "levels " + bandText(a.damage.band)}, your damage only`,
+    places: a.places ? `${askCount(a.places.map.length, "leveling stretch", "leveling stretches")}${a.places.scope === "patch" ? " since the patch" : ""} · ${askCount(placesN, "place")} at levels 1–${a.places.levels.length}` : "",
   }[a.q];
-  const method = {
-    level: `Minutes per level are active time, in instances and open-world hunts, spread over the levels each covered and adjusted for the reincarnation XP requirement. Older crawls count less: half at ${a.halfLifeDays} days, a quarter at ${a.halfLifeDays * 2}. A level seen in only one crawl counts 2 minutes slower until there are more.${a.community ? ` Where players who share have a place too, its time is yours and theirs together: their number counts as much as one of your visits, so with one visit the time is half yours and with four it's 80% yours. A place only they have played uses their time.` : ""}`,
-    farm: `T5-eq per active hour, motes and fragments together, Reward Chest included. Above T5 counts only Major and higher. Older crawls count less: half at ${a.halfLifeDays} days.`,
-    diff: `Rates per active hour across every crawl at that difficulty and level band, solo and grouped together, with levels adjusted for the reincarnation XP requirement. Older crawls count less: half at ${a.halfLifeDays} days.`,
-    dmg: "Damage per active second: melee, spells, damage over time, damage shield and your pet, at the level and the ones beside it.",
-    places: `The same tables as every other answer: active time, older visits counting less (half at ${a.halfLifeDays} days), levels for the XP your trio needs. Each level is read with the ones beside it (nearer and better-covered levels counting more), the way the route reads it. ★ is the best place at each level by your ranking among places with 2 or more visits and 20 minutes; one visit is a hint, not a verdict.`,
-  }[a.q];
-  const body = a.q === "level" ? askLevel(a) : a.q === "farm" ? askFarm(a) : a.q === "diff" ? askDiff(a) : a.q === "places" ? askPlaces(a) : askDamage(a);
+  const body = a.q === "level" && data.route ? askRoute(a) : a.q === "level" ? askLevel(a) : a.q === "farm" ? askFarm(a) : a.q === "diff" ? askDiff(a) : a.q === "places" ? askPlaces(a) : askDamage(a);
+  askRedrawing = true;   // the box the redraw replaces hears a focus-out: askroute.js ignores it
   el.innerHTML = `
     <div class="ask-main">
       <section class="card" style="padding: 14px 20px" aria-label="Your question">
         <div class="between" style="align-items: center"><div class="h2" style="font-size: 18px">Ask</div>
-          ${seg2("ask-q", a.q, ASK_TABS, "Question")}</div>
+          ${seg2("ask-q", a.q, ASK_TABS.map(([k, t]) => [k, k === "level" && data.route ? "Your route" : t]), "Question")}</div>
         ${askQuestion(a)}
-        ${askFilters(a)}
+        ${a.q === "level" && data.route ? "" : askFilters(a)}
       </section>
       <section class="card" style="padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 10px" aria-label="Answer" aria-live="polite">${body}</section>
     </div>
     <div class="stack" style="gap: 14px">
       <section class="card" style="padding: 16px 18px 14px" aria-label="Where this answer comes from">
-        <div class="h">Where this answer comes from</div>
-        <div class="row" style="align-items: flex-start; margin-top: 12px"><span class="chip gold" style="flex: none">Your logs</span><span class="soft" style="line-height: 1.45">${esc(mine)}</span></div>
-        <div class="row" style="align-items: flex-start; margin-top: 10px"><span class="chip" style="flex: none">Community</span><span class="muted" style="line-height: 1.45">${esc(poolSource(a))}</span></div>
-        <div class="ak" style="margin-top: 12px; line-height: 1.5">${a.q === "dmg" ? "" : esc("Estimates for where to go next, from your past visits. How a visit went against your usual is on the overlay and in History. ")}${esc(method)}${a.driftPerMonth != null ? " " + esc(driftNote(a.driftPerMonth)) : ""}</div>
-        ${a.dddLeftOut ? `<div class="ak" style="margin-top: 8px; line-height: 1.5">Left out: ${a.dddLeftOut} crawls from before the 11-10 patch where DDD did most of the damage${a.openLeftOut ? `, and ${a.openLeftOut} open-world hunts from before it on a bard (or unknown) trio, since damage outside instances isn't kept` : ""}. DDD since the nerf counts like any other spell.</div>` : ""}
-        ${a.noRateLeftOut && a.q !== "dmg" ? `<div class="ak" style="margin-top: 8px; line-height: 1.5">Left out: ${a.q === "farm" ? `${plural(a.noRateLeftOut, "crawl")} at ${a.farm.at >= a.levelCap ? a.levelCap : `levels ${bandText(a.farm.band)}`}${a.farm.scope === "patch" ? " since the patch" : ""} with no rate (a crawl you didn't finish, under ${rateFromKills() ?? 8} kills)` : `${plural(a.noRateLeftOut, "visit")} with no rate (under ${rateFromKills() ?? 8} kills, in the open world or an instance you didn't finish)`}. History shows them as they happened.</div>` : ""}
-        ${a.bonusLeftOut ? `<div class="ak" style="margin-top: 8px; line-height: 1.5">Left out: ${a.bonusLeftOut} ${a.bonusLeftOut === 1 ? "visit or hunt" : "visits and hunts"} during bonus-XP events, which make a place look faster than it is. History shows them as they happened.</div>` : ""}
+        <div class="row" style="align-items: center; gap: 6px"><div class="h">Where this answer comes from</div>${infoTip("askMethod")}</div>
+        <div class="ask-src">
+          <span class="ask-lbl">Your logs</span><span class="soft">${askKeep(esc(mine).split(" · "))}</span>
+          <span class="ask-lbl">Players who share</span><span class="soft">${poolLine(a)}</span>
+        </div>
+        ${a.leftOut ? `<div class="ak" style="margin-top: 12px; line-height: 1.45">Left out: ${askN(a.leftOut)} of your visits. History shows them as they happened.${infoTip("askLeftOut")}</div>` : ""}
       </section>
+
       <section class="card" style="padding: 16px 18px 14px" aria-label="When others share">
         <div class="h">When others share</div>
         <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 12px">${ASK_ADDS[a.q].map(x => `
@@ -521,7 +558,9 @@ function renderAsk() {
         <div class="ak" style="margin-top: 12px; line-height: 1.5">Your own numbers count most wherever you have them. Other players' numbers fill the rest and say how many players stand behind them.</div>
       </section>
     </div>`;
+  askRedrawing = false;
   if (askFocus) { el.querySelector(askFocus)?.focus(); askFocus = null; }
+  if (a.q === "level" && data.route) routeAfterRender();
 }
 
 $("#askBody").addEventListener("click", e => {

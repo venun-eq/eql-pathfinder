@@ -21,10 +21,10 @@ namespace EqlPathfinder.Engine.Tests;
 public class RereadGuardTests
 {
     // Raise the version and set its hash in the same commit, with the release note's `reread: true`.
-    private const int TrackerVersion = 19;
-    private const string TrackerHash = "42c345631a8b85b0";
-    private const int MeterVersion = 6;
-    private const string MeterHash = "1c1bb6d1130c17e6";
+    private const int TrackerVersion = 27;
+    private const string TrackerHash = "703a8fa2dd4b0601";
+    private const int MeterVersion = 10;
+    private const string MeterHash = "36f83c25986113f9";
 
     [Fact]
     public void WhatTheTrackerReadsChangesOnlyWithItsVersion() =>
@@ -124,6 +124,66 @@ public class RereadGuardTests
         ("12:51:00", "You have entered Toxxulia Forest."),
     ];
 
+    /// <summary>A crawl whose reward dings 50, then a hand-in and a completion reward at 50 (at-cap-levels): what's kept by level, the cap's ding, and the bar.</summary>
+    private static readonly (string, string)[] TheCapsBar =
+    [
+        ("12:00:00", "You have gained a level! Welcome to level 49!"),
+        ("12:00:10", "You have entered Nektropos Castle 4 (Refined)."),
+        ("12:01:00", "You gain experience! (60.000%)"),
+        ("12:01:00", "You have slain a ghoul!"),
+        ("12:02:00", "You gain experience! (30.000%)"),
+        ("12:02:00", "You have slain a ghoul!"),
+        ("12:03:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+        ("12:03:00", "You gained reward experience from the Dungeon Crawl!"),
+        ("12:03:00", "You have gained a level! Welcome to level 50!"),
+        ("12:04:00", "You gain experience! (2.500%)"),
+        ("12:04:00", "You have slain a ghoul!"),
+        ("12:05:00", "You gain experience! (4.000%)"),
+        ("12:20:00", "You have entered Nektropos Castle."),
+        ("12:30:00", "You have entered Nektropos Castle 4 (Refined)."),
+        ("12:31:00", "You gain experience! (1.500%)"),
+        ("12:31:00", "You have slain a ghoul!"),
+        ("12:32:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+        ("12:32:00", "You gained reward experience from the Dungeon Crawl!"),
+        ("12:50:00", "You have entered Nektropos Castle."),
+    ];
+
+    /// <summary>
+    /// On a loadout slot met by a /who, a full burst (a race and three new classes in one second), then a crawl with no /who
+    /// (burst-names-loadout): the slot the game's files name is an event between the log's lines, so a change to what a burst
+    /// tells the slot moves the hash.
+    /// </summary>
+    private static readonly (string, string)[] BurstOnASlot =
+    [
+        ("12:00:30", "[50 WAR/CLR/RNG] Standin (Ogre) ZONE: Befallen"),
+        ("12:05:00", "You have gained the ability \"Race Reincarnation: Half Dark Elf\" at a cost of 0 ability points."),
+        ("12:05:00", "You have gained the ability \"Class Reincarnation: Paladin\" at a cost of 0 ability points."),
+        ("12:05:00", "You have gained the ability \"Class Reincarnation: Bard\" at a cost of 0 ability points."),
+        ("12:05:00", "You have gained the ability \"Class Reincarnation: Enchanter\" at a cost of 0 ability points."),
+        ("12:10:00", "You have entered Kedge Keep 4 (Refined)."),
+        ("12:11:00", "You gain experience! (60.000%)"),
+        ("12:11:00", "You have slain a seahorse!"),
+        ("12:12:00", "You gain experience! (60.000%)"),
+        ("12:12:00", "You have slain a seahorse!"),
+        ("12:12:00", "You have gained a level! Welcome to level 2!"),
+        ("12:20:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+        ("12:21:00", "You have entered Dagnor's Cauldron."),
+    ];
+
+    /// <summary>The reincarnation token's quest lines in a crawl's ending second (routes-you-can-shape): assigned, two updates, the token given.</summary>
+    private static readonly (string, string)[] TokenQuest =
+    [
+        ("12:00:10", "You have entered Kedge Keep 4 (Refined)."),
+        ("12:01:00", "You gain experience! (1.250%)"),
+        ("12:01:00", "You have slain a ghoul!"),
+        ("12:09:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+        ("12:09:00", "You have been assigned the task 'Dungeon Crawler's Reincarnation Token'."),
+        ("12:09:00", "Your task 'Dungeon Crawler's Reincarnation Token' has been updated."),
+        ("12:09:00", "Your task 'Dungeon Crawler's Reincarnation Token' has been updated."),
+        ("12:09:00", "You have been given: Dungeon Crawlers Reincarnation Token"),
+        ("12:20:00", "You have entered Neriak - Commons."),
+    ];
+
     /// <summary>A crawl at 50 before 12-08 (farming at the cap) and the same after it (leveling: kills there add XP), made-up Standin lines.</summary>
     private static readonly (string Day, string Hms, string Body)[] AroundKunark =
     [
@@ -153,6 +213,10 @@ public class RereadGuardTests
         // The cap is read by the day of play (kunark-cap): the same crawl at 50 on each side of Kunark's day, and the list's own (day, cap)
         // pairs, so an entry added or moved without raising the version fails here.
         foreach (var (day, hms, body) in AroundKunark) e.ProcessLine($"[{day} {hms} 2026] {body}");
+        foreach (var (hms, body) in TokenQuest) e.ProcessLine($"[Tue Nov 17 {hms} 2026] {body}");
+        foreach (var (hms, body) in TheCapsBar) e.ProcessLine($"[Wed Nov 18 {hms} 2026] {body}");
+        e.Tracker.Apply(new LoadoutSwapped(new DateTime(2026, 11, 19, 12, 0, 0), 3));
+        foreach (var (hms, body) in BurstOnASlot) e.ProcessLine($"[Thu Nov 19 {hms} 2026] {body}");
         e.Flush();
         Assert.True(sink.Lines.Count(l => l.StartsWith("visit ")) >= 5, "the fixture's crawls weren't read");
         var state = JsonSerializer.SerializeToNode(e.State, Facts)!.AsObject();

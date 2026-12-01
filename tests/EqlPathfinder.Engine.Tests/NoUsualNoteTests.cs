@@ -20,8 +20,8 @@ public class NoUsualNoteTests
     [Fact]
     public void ALevelingRunSaysHowManyOfTheThreeEarlierRunsNearItsLevelThereAre()
     {
-        Assert.Equal("No usual here yet: 2 of 3 earlier runs within 2 levels of 20", RunPace.NoUsualNote(2, 20));
-        Assert.Equal("No usual here yet: 0 of 3 earlier runs within 2 levels of 20", RunPace.NoUsualNote(0, 20));
-        Assert.Equal("No usual here yet: 1 of 3 earlier runs", RunPace.NoUsualNote(1, null));
+        Assert.Equal("No usual here yet: 2 of 3 earlier visits within 2 levels of 20", RunPace.NoUsualNote(2, 20));
+        Assert.Equal("No usual here yet: 0 of 3 earlier visits within 2 levels of 20", RunPace.NoUsualNote(0, 20));
+        Assert.Equal("No usual here yet: 1 of 3 earlier visits", RunPace.NoUsualNote(1, null));
     }
 }

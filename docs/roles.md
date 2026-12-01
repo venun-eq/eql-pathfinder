@@ -13,13 +13,13 @@ skill has the steps, and this page says how it works, why, and what it costs.
 | Risky | What's stored, what's sent, the server, the infrastructure, how updates arrive, the release scripts, the privacy page | qa writes the spec and failing tests, the architect decides, the engineer builds, the architect reviews | 600k |
 
 When players will see or read something new, in any tier, the designer goes first and reviews the screenshots after
-(100k more). A budget is the sum of what each agent reports when it hands back, which is its context's size at the
+(200k more, and the change is standard at least: 500k). A budget is the sum of what each agent reports when it hands back, which is its context's size at the
 end. The lead adds them up, and stops to ask when a branch passes its budget.
 
 | Role | Agent | Runs on | When | Its page | What it leaves |
 |---|---|---|---|---|---|
 | QA | `qa` | Opus, high effort | First, on a risky change | docs/quality.md | The spec, `docs/specs/<name>.md`, and tests that fail until it's true |
-| Design and product | `designer` | Opus, high effort | Before code and after it, when players see or read something new | docs/design.md | "What the player sees" in the spec, then findings on the screenshots. At triage, the ranked docs/queue.md |
+| Design and product | `designer` | Opus, high effort | Before code and after it, when players see or read something new | docs/design.md | "What the player sees" in the spec, then findings on the screenshots. At triage, the ranked docs/queue.md, with where each row ships |
 | Architect | `architect` | Opus, high effort. Sonnet for a small change's review, Fable for a decision that can't be taken back | Before code on a risky change. After code, always | docs/engineering.md, docs/debt.md | "Decisions" in the spec, then findings on the diff, and debt lines |
 | Engineer | `engineer` | Sonnet, medium effort | Standard and risky changes | docs/engineering.md, docs/quality.md, docs/code-map.md | The change, green, with its release note. On a standard change, its spec and tests too |
 
@@ -135,6 +135,7 @@ throws while loading.
 | One row becoming five branches, unasked | An estimate and one ask before more than one branch, a budget for each, and findings outside a branch's purpose go to docs/debt.md |
 | Reviews that ran the suite in loops, and grew the branch | A review reads the diff and the spec, runs one thing to settle a doubt, and reports every must fix and at most three should fix |
 | The designer asked for by path, on a change that drew nothing | `designer: not needed`, with its reason, in the spec |
+| Two rows sized small with the designer, at 220k, came to 452k and 423k (11-30). The designer's two passes were 163k and 180k, and an engineer built both: 289k and 243k with the fixes and the architect's review | A change the designer starts is standard at least, and the designer adds 200k, where it was 100k |
 
 **Targets:** a small fix at about 60k reported and $1, where it was 246k to 350k and $6 to $8. A standard feature
 at 250k to 300k and $6 to $12, where it was 800k to 1.1M and $27 to $37.

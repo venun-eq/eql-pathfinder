@@ -20,6 +20,15 @@ public sealed record JourneyLeg(string BaseZone, int? Difficulty, int? LevelFrom
     public double? T5PerHour => Rates.PerHour(T5, ActiveMinutes, Finished, Kills);
 }
 
+/// <summary>
+/// One reincarnation of one member (the race or a class), played from 1: its level now, the hours it earned XP, and the
+/// <see cref="Leveling"/>s it was in. <see cref="Earlier"/> are the same member's lives before this one that have hours, newest first.
+/// </summary>
+public sealed record MemberLife(string Member, bool IsRace, DateTime Reincarnated, int Level, double Hours, IReadOnlyList<Leveling> Levelings)
+{
+    public IReadOnlyList<MemberLife> Earlier { get; init; } = [];
+}
+
 /// <summary>A point on a relevel's level-by-active-hours curve.</summary>
 public sealed record CurvePoint(double Hours, double Level);
 
@@ -42,11 +51,27 @@ public sealed record Journey(
     public int? EtaTo { get; init; }
     public double XpAt(int level) => Planner.XpMultiplier(RankAtLevel?.Invoke(level) ?? Rank);
 
+    /// <summary>
+    /// The one number of this relevel, Campaign's run number (<see cref="RelevelNumbers"/>): every page reads it and counts nothing itself.
+    /// A journey played on several loadouts of one reincarnation has the same number on each. 0 until the page data sets it.
+    /// </summary>
+    public int Number { get; init; }
+
+    /// <summary>How it went by its levels, <c>D4 1–36 · D2 36–50</c> (<see cref="RelevelStretches"/>): from the first level the log saw, to the cap when done, else to the whole level now. Null with no play to say.</summary>
+    public string? StretchWords => RelevelStretches.Of(Route, LevelFrom, Done ? LevelNow : Level);
+
     /// <summary>"D4", or "mixed": what Home compares this relevel with (<see cref="DifficultyMix"/>).</summary>
     public string? Mostly => DifficultyMix.Of(this);
 
-    /// <summary>The level it has reached: the loadout's, or the curve's last point if that ran past it (the race and Home read this one).</summary>
-    public double ReachedLevel => Curve.Count > 0 ? Math.Max(LevelNow, Curve[^1].Level) : LevelNow;
+    /// <summary>The level the loadout is at while this is the relevel on (<see cref="TrackerService"/> sets it; a ding outside an instance shows there first); null for any other.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? LoadoutLevel { get; init; }
+
+    /// <summary>The furthest it is known to have reached: the visits, the loadout and the curve's last point, whichever is highest (the race reads this one, a fraction in it).</summary>
+    public double ReachedLevel => Math.Max(Math.Max(LevelNow, LoadoutLevel ?? 0), Curve.Count > 0 ? Curve[^1].Level : 0);
+
+    /// <summary>The one whole level every page shows for this relevel (docs/specs/level-one-answer.md).</summary>
+    public int Level => (int)Math.Floor(ReachedLevel);
 
     /// <summary>Played for motes: farmed difficulties hold over half its hours (<see cref="DifficultyMix.Farmed(Journey, IReadOnlyCollection{int})"/>).</summary>
     public bool Farmed { get; init; }
@@ -57,8 +82,27 @@ public sealed record Journey(
     /// <summary>The median T5-eq/h of your other finished relevels of the same kind (<see cref="Mostly"/>); null with fewer than two.</summary>
     public double? TypicalOfKind { get; init; }
 
+    /// <summary>The ids of this relevel's crawl visits (<see cref="Stretches.VisitsOf"/>), for the pages to pick their rows by; set when History is sent.</summary>
+    public IReadOnlyList<string> VisitIds { get; init; } = [];
+
     /// <summary>Kill speed over this relevel's crawls against your usual at each place (<see cref="KillSpeeds"/>); set when History is sent.</summary>
     public KillPace? KillPace { get; init; }
+
+    /// <summary>The ids of the visits <see cref=Journeys.Build/> put in this relevel: the rule for which relevel a History row sits under.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> CrawlIds { get; init; } = [];
+
+    /// <summary>The classes (abbreviated) that level in this relevel: those reincarnated in its burst; none for the race's own leveling on three classes at the cap.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> Members { get; init; } = [];
+
+    /// <summary>This loadout's play split by design rule 30 (<see cref="RelevelLevelings"/>): one <see cref="Leveling"/> for each stretch in which the same members earned. Engine only for now.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Leveling> Levelings { get; init; } = [];
+
+    /// <summary>The four members this relevel's reincarnation started (the race and three classes), each with its level and hours: the same list on every journey of the burst. Engine only for now.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<MemberLife> Lives { get; init; } = [];
 
     /// <summary>Crawl minutes: the part of the relevel that says what kind it is (open world has no difficulty).</summary>
     public double CrawlMinutes => Route.Where(l => l.Kind == "crawl" && l.Difficulty != null).Sum(l => l.ActiveMinutes);
@@ -66,6 +110,29 @@ public sealed record Journey(
 
 public static class Journeys
 {
+    /// <summary>A relevel's key: its trio and the time it started (<c>RNG/ENC/BST@20261125T093000</c>). What "Fastest from here" is saved against; it holds a clock time, so it stays on this PC.</summary>
+    public static string RelevelKey(Journey j) => RelevelKey(j.TrioKey, j.Reincarnated);
+
+    /// <summary>The same key from a trio key and the time of the reincarnation's burst (<see cref="BurstOf"/>): a relevel with no crawl yet has one too (docs/specs/route-state-per-relevel.md D1).</summary>
+    public static string RelevelKey(string trioKey, DateTime reincarnated) => $"{trioKey}@{reincarnated:yyyyMMddTHHmmss}";
+
+    /// <summary>The key an older app saved Fastest from here against: the trio and the first crawl's start. Read only; goes when the routes beta's switch does.</summary>
+    public static string OldRelevelKey(Journey j) => $"{j.TrioKey}@{j.Start:yyyyMMddTHHmmss}";
+
+    /// <summary>The time a journey of the burst around <paramref name="at"/> would hold as <see cref="Journey.Reincarnated"/>: the latest of the classes' times within the burst (as <see cref="StartOf"/> ends), else <paramref name="at"/>.</summary>
+    internal static DateTime BurstOf(Roster roster, DateTime at)
+    {
+        var near = roster.Classes.Values.SelectMany(Times).Where(x => (x - at).Duration() <= Burst).ToList();
+        return near.Count > 0 ? near.Max() : at;
+    }
+
+    /// <summary>Each journey's relevel number, from 1 in the order they started: journeys of one reincarnation (a loadout played apart each) share one.</summary>
+    public static int[] RelevelNumbers(IReadOnlyList<Journey> oldestFirst)
+    {
+        var seen = new Dictionary<DateTime, int>();
+        return oldestFirst.Select(j => seen.TryGetValue(j.Reincarnated, out int n) ? n : seen[j.Reincarnated] = seen.Count + 1).ToArray();
+    }
+
     /// <summary>Each relevel with the median T5-eq/h of your other finished relevels of its kind, when there are two or more.</summary>
     public static List<Journey> WithTypicals(IReadOnlyList<Journey> all) => all.Select(j =>
     {
@@ -87,14 +154,14 @@ public static class Journeys
         var visits = facts.Visits;
         var roster = state.Roster;
         var who = facts.Pairs;
-        var built = new List<(Journey j, List<Visit> visits)>();
+        var built = new List<(Journey j, List<Visit> visits, List<FieldStretch> hunts, List<VisitStats> stats)>();
         var fieldByTrio = FieldByTrio(visits, who, field, o);
         // A relevel starts at the latest reincarnation of its classes before the crawl, so reincarnating one of
         // them again later starts a new relevel and leaves the finished one in place.
         // Crawls, and any other instance you killed something in (a "- Solo" task, a "- Group" instance).
         var byRelevel = visits.Where(v => Counts(v, o) && who.GetValueOrDefault(v.Id).Trio != null)
             .GroupBy(v => ClassNames.TrioKey(who[v.Id].Trio!))
-            .SelectMany(g => g.GroupBy(v => StartOf(roster, g.Key.Split('/'), v.Start)).Where(x => x.Key != null)
+            .SelectMany(g => g.GroupBy(v => StartOf(roster, g.Key.Split('/'), who[v.Id].Race, v.Start)).Where(x => x.Key != null)
                 .Select(x => (Key: g.Key, Since: x.Key!.Value, Visits: x.ToList())));
         foreach (var g in byRelevel)
         {
@@ -102,8 +169,16 @@ public static class Journeys
             var incs = classes.Select(c => roster.Classes[c]).ToList();
             var since = g.Since;
             var list = new List<Visit>();
-            // Classes that all reached the cap of their day left the relevel then: later visits are play past it.
-            DateTime? reached = incs.All(i => i.ReachedCap != null) ? incs.Max(i => i.ReachedCap) : null;
+            // The members that level in this relevel (<see cref=StartOf/>): the classes reincarnated in its burst, or the race alone when none were.
+            var members = incs.Where(i => LastAt(i, since) is { } l && (l - since).Duration() <= Burst).ToList();
+            if (members.Count == 0)
+            {
+                var raceNow = g.Visits.Select(v => who[v.Id].Race).Where(r => r != null).GroupBy(r => r).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault();
+                if (raceNow == null || roster.Races.GetValueOrDefault(raceNow) is not { } ri) continue;
+                members = [ri];
+            }
+            // Members that all reached the cap of their day left the relevel then: later visits are play past it.
+            DateTime? reached = members.All(i => i.ReachedCap != null) ? members.Max(i => i.ReachedCap) : null;
             foreach (var v in g.Visits.OrderBy(v => v.Start))
             {
                 if (reached is { } rc0 && v.Start > rc0) break;
@@ -117,7 +192,7 @@ public static class Journeys
                 .OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault();
             var burst = incs.Select(i => LastAt(i, since)).Where(t => t != null).Select(t => t!.Value).ToList();
             race ??= roster.Races.Values
-                .Where(r => Times(r).Any(rt => burst.Count(t => Math.Abs((t - rt).TotalSeconds) <= 5) >= 2))
+                .Where(r => Times(r).Any(rt => burst.Count(t => (t - rt).Duration() <= Burst) >= 2))
                 .Select(r => r.Name).FirstOrDefault();
 
             var stats = list.Select(v => VisitStats.From(v, v.EndTime, o)).ToList();
@@ -134,35 +209,66 @@ public static class Journeys
                 ?? (i.ReachedCap is { } rc ? o.CapOn(rc) : i.Level is { } il && il >= o.CapOn(i.LastActive ?? since, il) ? o.CapOn(i.LastActive ?? since, il) : null);
             int ClassLevel(Incarnation i) => ClassCap(i) ?? i.Level ?? 0;
             int now = Math.Max(list.Where(v => v.LevelEnd != null).Select(v => v.LevelEnd!.Value).DefaultIfEmpty(from).Max(),
-                incs.Select(ClassLevel).DefaultIfEmpty(0).Min());
+                members.Select(ClassLevel).DefaultIfEmpty(0).Min());
             // Done: a visit ended at or above the cap of its own day, or every class is at the cap of its day. Later play never reopens it.
             int? doneAt = list.Where(v => v.LevelEnd is { } e && e >= o.CapOn(v.Start, e)).Select(v => (int?)o.CapOn(v.Start, v.LevelEnd)).FirstOrDefault();
-            if (doneAt == null && incs.All(i => ClassCap(i) != null)) doneAt = incs.Max(i => ClassCap(i));
+            if (doneAt == null && members.All(i => ClassCap(i) != null)) doneAt = members.Max(i => ClassCap(i));
             bool done = doneAt != null;
             int capNow = doneAt ?? Math.Min(now, o.MaxCap);
             // Use the trio's reincarnation rank at the time of play (highest class rank in the trio, not the race).
-            int rank = incs.Max(i => RankAt(i, since));
+            int rank = roster.TrioRank(classes, since);
             var trioDisplay = list.Select(v => who[v.Id].Trio).Last(t => t != null)!;
             double fieldMin = hunts.Sum(f => f.Minutes), fieldLv = hunts.Sum(f => f.Levels);
             double instMin = 0, instLv = 0;
             for (int i = 0; i < list.Count; i++)
-                if (list[i].Difficulty == null) { instMin += stats[i].ActiveMinutes; instLv += stats[i].LevelsGained; }
+            {
+                if (list[i].OpenWorld) { fieldMin += stats[i].ActiveMinutes; fieldLv += stats[i].LevelsGained; }   // the open world is visits now
+                else if (list[i].Difficulty == null) { instMin += stats[i].ActiveMinutes; instLv += stats[i].LevelsGained; }
+            }
             var start = hunts.Count > 0 && hunts[0].Start < list[0].Start ? hunts[0].Start : list[0].Start;
             var end = hunts.Count > 0 && hunts[^1].End > list[^1].EndTime ? hunts[^1].End : list[^1].EndTime;
             built.Add((new Journey(
                 trioDisplay, g.Key, race, since, start, end, from, capNow, done,
-                (stats.Sum(s => s.ActiveMinutes) + fieldMin) / 60, (end - start).TotalHours, list.Count(v => v.Difficulty != null),
-                list.Sum(v => v.Kills) + hunts.Sum(f => f.Kills), list.Sum(v => v.Deaths), stats.Sum(s => s.T5), stats.Sum(s => s.LevelsGained) + fieldLv, rank,
+                (stats.Sum(s => s.ActiveMinutes) + hunts.Sum(f => f.Minutes)) / 60, (end - start).TotalHours, list.Count(v => v.Difficulty != null),
+                list.Sum(v => v.Kills) + hunts.Sum(f => f.Kills), list.Sum(v => v.Deaths), stats.Sum(s => s.T5), stats.Sum(s => s.LevelsGained) + hunts.Sum(f => f.Levels), rank,
                 Legs(list, stats, hunts), null, null, null, Curve(list, stats, hunts, from, capNow, done, o),
                 null, fieldMin / 60, fieldLv, instMin / 60, instLv)
-            { RankAtLevel = L => roster.TrioRankAt(classes, L, o.BaseCap, since) }, list));
+            { RankAtLevel = L => roster.TrioRankAt(classes, L, o.BaseCap, since), CrawlIds = list.Select(v => v.Id).ToList(), Members = members.Where(i => roster.Classes.ContainsValue(i)).Select(i => ClassNames.Abbrev(i.Name)).ToList() }, list, hunts, stats));
         }
+        RelevelLevelings.Apply(built, who, roster, o);
         // Estimate the rest of the way for trios still leveling, from the finished ones.
         var finishedJourneys = built.Where(b => b.j.Done).ToList();
         var model = HoursPerLevel(finishedJourneys.SelectMany(b => b.visits), o, finishedJourneys.Select(b => b.j.LevelNow).DefaultIfEmpty(0).Max());
         var result = built.Select(b => b.j.Done ? b.j : WithEta(b.j, model, o)).Select(j => j with { Farmed = DifficultyMix.Farmed(j, o.FarmDifficulties) }).ToList();
         result = WithTypicals(result);
         return result.OrderByDescending(j => j.Start).ToList();
+    }
+
+    /// <summary>
+    /// The play of the trio <paramref name="trioKey"/> from <paramref name="day"/> at or past <paramref name="oldCap"/>, as one <see cref="Leveling"/>
+    /// (Kunark day one: no reincarnation, so <see cref="Build"/> has no relevel for it); null when nothing was played.
+    /// </summary>
+    public static Leveling? PastCap(PlayFacts facts, TrackerOptions o, string trioKey, DateTime day, int oldCap, IReadOnlyList<FieldStretch>? field = null)
+    {
+        var who = facts.Pairs;
+        var list = facts.Visits.Where(v => v.Start >= day && Counts(v, o) && who.GetValueOrDefault(v.Id).Trio is { } t && ClassNames.TrioKey(t) == trioKey
+            && v.LevelStart is { } ls && ls >= oldCap).OrderBy(v => v.Start).ToList();
+        var hunts = FieldByTrio(facts.Visits, who, field, o).GetValueOrDefault(trioKey)?.Where(f => f.Start >= day && f.Level >= oldCap).ToList() ?? [];
+        if (list.Count == 0 && hunts.Count == 0) return null;
+        var stats = list.Select(v => VisitStats.From(v, v.EndTime, o)).ToList();
+        int from = list.Select(v => v.LevelStart!.Value).Concat(hunts.Select(f => f.Level!.Value)).Min();
+        int to = Math.Max(from, list.Select(v => v.LevelEnd ?? v.LevelStart!.Value).Concat(hunts.Select(f => f.LevelEnd ?? f.Level!.Value)).Max());
+        var starts = list.Select(v => v.Start).Concat(hunts.Select(f => f.Start)).ToList();
+        var ends = list.Select(v => v.EndTime).Concat(hunts.Select(f => f.End)).ToList();
+        double minutes = stats.Sum(s => s.ActiveMinutes) + hunts.Sum(f => f.Minutes);
+        return new Leveling(trioKey, trioKey.Split('/'), from, to, starts.Min(), ends.Max(), minutes / 60, Legs(list, stats, hunts),
+            Curve(list, stats, hunts, from, to, false, o))
+        {
+            CrawlIds = list.Select(v => v.Id).ToList(),
+            Kills = list.Sum(v => v.Kills) + hunts.Sum(f => f.Kills),
+            Finished = list.Any(v => v.Completed),
+            Levels = stats.Sum(s => s.LevelsGained) + hunts.Sum(f => f.Levels),
+        };
     }
 
     /// <summary>
@@ -194,7 +300,7 @@ public static class Journeys
     }
 
     /// <summary>Every reincarnation the log saw for a class or race (older states only kept the last).</summary>
-    private static IEnumerable<DateTime> Times(Incarnation i) =>
+    internal static IEnumerable<DateTime> Times(Incarnation i) =>
         i.Seen.Count > 0 ? i.Seen : i.Reincarnated is { } r ? [r] : [];
 
     /// <summary>The class's last reincarnation at or before <paramref name="t"/> (30 s of slack for the burst).</summary>
@@ -205,20 +311,32 @@ public static class Journeys
         return best;
     }
 
-    /// <summary>When the relevel a crawl at <paramref name="t"/> belongs to started: the latest of its classes' reincarnations before it.</summary>
-    private static DateTime? StartOf(Roster roster, string[] classes, DateTime t)
+    private static TimeSpan Burst => Roster.Burst;
+
+    /// <summary>
+    /// The reincarnation a crawl at <paramref name="t"/> belongs to, as the time of its burst (the latest of its classes' times), or null
+    /// for leveling outside a relevel. A class that was at the cap when the crawl began is help and isn't asked
+    /// (<see cref="Incarnation.ReachedCap"/> is after its last reincarnation and before the crawl). Of the classes left, one with no
+    /// reincarnation in the log makes it first-time leveling; otherwise it is their latest reincarnation. With none left (the race on
+    /// three classes at the cap) it is the race's. Where the roster can't say who was at the cap, the latest of the classes' and the race's stands.
+    /// </summary>
+    private static DateTime? StartOf(Roster roster, string[] classes, string? race, DateTime t)
     {
         DateTime? start = null;
         foreach (var c in classes)
         {
-            if (roster.Classes.GetValueOrDefault(c) is not { } i || LastAt(i, t) is not { } last) return null;
+            if (roster.Classes.GetValueOrDefault(c) is not { } i) return null;
+            var last = LastAt(i, t);
+            if (i.ReachedCap is { } rc && rc <= t && (last == null || last <= rc)) continue;
+            if (last == null) return null;
             if (start == null || last > start) start = last;
         }
-        return start;
+        if (race != null && roster.Races.GetValueOrDefault(race) is { } r && LastAt(r, t) is { } rl && (start == null || rl > start)) start = rl;
+        if (start is not { } s) return null;
+        // One value for the burst: the latest of its classes' times, whichever of them are in the loadout.
+        var near = roster.Classes.Values.SelectMany(Times).Where(x => (x - s).Duration() <= Burst).ToList();
+        return near.Count > 0 ? near.Max() : s;
     }
-
-    /// <summary>Rank during the relevel that started at <paramref name="since"/>: today's rank less the reincarnations seen after it.</summary>
-    public static int RankAt(Incarnation i, DateTime since) => Math.Max(0, i.Rank - i.Seen.Count(t => t > since.AddSeconds(30)));
 
     /// <summary>
     /// Open-world stretches by the trio of the nearest crawl in time (within 3 hours). Kills don't name the
@@ -253,7 +371,7 @@ public static class Journeys
     }
 
     /// <summary>Level reached after each crawl or open-world stretch against active hours so far (for the relevel race chart).</summary>
-    private static List<CurvePoint> Curve(List<Visit> list, List<VisitStats> stats, List<FieldStretch> hunts, int from, int now, bool done, TrackerOptions o)
+    internal static List<CurvePoint> Curve(List<Visit> list, List<VisitStats> stats, List<FieldStretch> hunts, int from, int now, bool done, TrackerOptions o)
     {
         var pts = new List<CurvePoint> { new(0, from) };
         double h = 0;
@@ -276,10 +394,10 @@ public static class Journeys
     /// The relevel's route in time order: crawls, other instances, and open-world hunting, each its own leg, however
     /// small (a ding between two crawls shows as the open-world leg it happened in). Back-to-back stays in one place join.
     /// </summary>
-    private static List<JourneyLeg> Legs(List<Visit> list, List<VisitStats> stats, List<FieldStretch> hunts)
+    internal static List<JourneyLeg> Legs(List<Visit> list, List<VisitStats> stats, List<FieldStretch> hunts)
     {
-        var parts = list.Select((v, i) => (Time: v.Start, Leg: new JourneyLeg(v.BaseZone, v.Difficulty, v.LevelStart, v.LevelEnd, 1,
-                stats[i].ActiveMinutes, stats[i].LevelsGained, stats[i].T5, v.Difficulty != null ? "crawl" : "instance")
+        var parts = list.Select((v, i) => (Time: v.Start, Leg: new JourneyLeg(v.BaseZone.Length == 0 ? "Unknown zone" : v.BaseZone, v.Difficulty, v.LevelStart, v.LevelEnd, 1,
+                stats[i].ActiveMinutes, stats[i].LevelsGained, stats[i].T5, v.OpenWorld ? "open world" : v.Difficulty != null ? "crawl" : "instance")
         { Kills = v.Kills, Finished = v.Completed }))
             .Concat(hunts.Select(f => (Time: f.Start, Leg: new JourneyLeg(f.Zone ?? "Open world", null, f.Level, f.LevelEnd ?? f.Level, 1,
                 f.Minutes, f.Levels, 0, "open world")

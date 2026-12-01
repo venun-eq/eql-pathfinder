@@ -24,6 +24,7 @@
           <TextBlock x:Name="HeadRight" DockPanel.Dock="Right" Margin="10,0,0,0" FontSize="12" Foreground="#A9B1BA" VerticalAlignment="Center"/>
           <TextBlock x:Name="HeadZone" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         </DockPanel>
+        <TextBlock x:Name="PenaltyLine" Visibility="Collapsed" FontSize="11" Foreground="#A9C4E8" TextWrapping="Wrap" Margin="0,1,0,0"/>
 
         <!-- Meter rows: this crawl as a bar, your usual as the white tick -->
         <StackPanel x:Name="Rows" Margin="0,4,0,0"/>
@@ -45,7 +46,7 @@
           <TextBlock x:Name="SesTitle" FontSize="10.5" FontWeight="SemiBold" Foreground="#A9B1BA"/>
           <TextBlock x:Name="SesLine" Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap"/>
           <TextBlock x:Name="HighLine" Margin="0,2,0,0" FontSize="12" Foreground="#F0C860" TextWrapping="Wrap"/>
-          <TextBlock Text="LAST CRAWLS" Margin="0,8,0,2" FontSize="10.5" FontWeight="SemiBold" Foreground="#A9B1BA"/>
+          <TextBlock Text="LAST VISITS" Margin="0,8,0,2" FontSize="10.5" FontWeight="SemiBold" Foreground="#A9B1BA"/>
           <StackPanel x:Name="RecentRows"/>
         </StackPanel>
       </StackPanel>

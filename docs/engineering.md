@@ -44,6 +44,26 @@ before code and reviews by it afterwards. docs/code-map.md says where things are
     other game limit an expansion moves live in one list of (from this day, this value), and everything reads it by
     the day the play happened. The next expansion is then one more entry and a test, not a branch (the user, 11-20:
     "This won't be the last expansion that raises the level cap").
+14. **The engine holds the model; every page is a view of it.** Home, Ask, Plan, History, the overlays and the
+    meter read one answer per question from the engine: the route ahead (legs, token stops, hours, T5-eq,
+    projection), the level, the time to go. The engine works each one out in one place, from one set of inputs,
+    cached by those inputs, and every page, the page data and the overlay read that same object, so two views can't
+    show two values. A view picks which parts to draw, formats and lays them out; it re-solves nothing, sums nothing
+    and keeps no copy of its own. A feature that needs a number the model lacks adds it to the model. A test holds
+    each answer: every surface that shows it reads the same value (the user, 11-25, over reports #31-#33: "Home, Ask,
+    Plan are just views into the data… it should be impossible for views to get to different values"). Owed:
+    route-one-answer (the route), then the level and time to go (docs/debt.md) and page-logic-to-engine.
+15. **The model is small parts behind narrow interfaces, and an answer is rebuilt from a value that can be written
+    down.** Each answer has one inputs record of plain values with a key made from its fields, one pure function, and
+    a result of small read-only parts. A view or a feature takes the part it reads, and the function takes its inputs:
+    the service, the store and the clock stay outside it. A new variant (a route choice) is one more entry in a list
+    with its test, and the function that solves stays as it was. What the player chose is a value of its own,
+    versioned and encodable as text. It holds choices only (a solved number, a name, chat and a clock time stay out),
+    so the answer can be rebuilt from it on this PC and, later, shared (the user, 11-25: "consider best practices
+    when building out the domain model, and what kinds of APIs (interfaces) the engine will have to expose it… encode
+    the route somehow, so it's rebuildable, and potentially even sharable in the future… ensure the model follows
+    SOLID principles as best as it can to ease the development of features on top of it later"). First:
+    route-one-answer (`RouteInputs`, `RouteFor`, `RouteStrategies`, `RouteCode`).
 
 ## Decisions the architect takes before code
 
@@ -90,7 +110,8 @@ In this order. The first three are where the bugs have come from.
    question that matters most.
 2. **The spec's edge cases,** each followed through the code, and any in docs/quality.md that the spec missed.
 3. **The modeling rules above,** most of all a worked-out number stored or sent, a guess shown as a fact, and logic
-   in a page script that the engine should own.
+   in a page script that the engine should own (`tools/modelcheck.mjs` catches the new ones; a line added to
+   `tools/modelcheck.allow` is a decision, so ask what the engine answer is and why the view can't read it).
 4. **Two things at once:** the tracker's loop and a query, two processes on one database, start-up and shut-down in
    the middle of a read.
 5. **Everyone else:** older apps, the NAS job, an isolated copy, a player with no data.
@@ -113,3 +134,5 @@ review reads and runs are in `.claude/agents/architect.md`.
 
 A claim about Claude Code itself (a settings key, a front-matter field, what a hook is given) is checked against
 its documentation (the `claude-code-guide` agent) or a run with `claude --debug`, never taken from memory.
+
+- **Solvers are internal.** `RouteModel`, `RouteShape`, `NextRanking`, `BandCompare` and `Ask.Chain` are `internal`: the compiler stops a view calling them, and views read `RouteAnswers.RouteFor` (docs/model.md). A new solver starts internal.

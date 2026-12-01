@@ -7,7 +7,8 @@ How features get from a session to players without anyone driving it. The rules 
 feature.ps1 start   →  worktree + branch feature/<name>
    (the roles, docs/roles.md: spec and failing tests → build → reviews; add docs/releases/next/<name>.md)
 feature.ps1 finish  →  the roles' steps are all there → merge main in → check.ps1 in a clean copy → fast-forward main
-ship.ps1 (hourly)   →  version + notes → release.ps1 (build, test, sign, publish) → commit → website → NAS job → checks → ntfy
+ship.ps1 (hourly)   →  the oldest soaked beta to everyone (unless held), then the waiting notes as <next>-beta.1:
+                       version + notes → release.ps1 (build, test, sign, publish) → commit → checks → ntfy
 ```
 
 ## The scripts (tools/)
@@ -15,20 +16,71 @@ ship.ps1 (hourly)   →  version + notes → release.ps1 (build, test, sign, pub
 | Script | What it does |
 |---|---|
 | `feature.ps1` | `start <name>`, `list`, `ready <name>`, `finish <name> [-Keep]`. One feature per worktree in `EQLPathfinder-wt`, beside the main checkout. `finish` refuses: uncommitted work, an app change without a release note, a missing step of the roles (docs/specs/README.md lists what it reads), a conflict with main, a red check, or a dirty main checkout. `ready` shows what `finish` would refuse and which reviews the branch needs, and changes nothing |
-| `check.ps1` | The gate. First the pipeline's own parts on samples (the release-note parser, the role gate, the hooks), the agents' and skills' front matter, docs/code-map.md against the code (`mapcheck.mjs`), and `webcheck.mjs` against copies of the page scripts with one slip in each (a name core.js uses that nothing declares, for each answer that reaches one and for a new answer; any answer taken for the page data; a script that doesn't parse). Then always the solution build (Release), the engine tests and the page scripts (`webcheck.mjs`). The engine tests include the page tests, which open the app's page in headless Microsoft Edge (docs/quality.md): Edge must be installed, and without it they fail and say where they looked. `tools\release.ps1` runs the same tests in every release, as the user in their own session, so no Edge or a failing page test stops that release and the alert says so. Runs the Worker's typecheck and tests when `server/` changed, and the website's typecheck and build when `site/` or `docs/releases/` changed. `-All` runs everything |
-| `ship.ps1` | Releases main when notes wait in `docs/releases/next` (see its header). Flags: `-DryRun` (shows the version and notes), `-Pause`, `-Resume` |
+| `check.ps1` | The gate. First the pipeline's own parts on samples (the release-note parser, the role gate, the hooks), the agents' and skills' front matter, docs/code-map.md against the code (`mapcheck.mjs`), `modelcheck.mjs` (the model gate, with a slip for each rule) and `webcheck.mjs` against copies of the page scripts with one slip in each (a name core.js uses that nothing declares, for each answer that reaches one and for a new answer; any answer taken for the page data; a script that doesn't parse). Then always the solution build (Release), the engine tests and the page scripts (`webcheck.mjs`). The engine tests include the page tests, which open the app's page in headless Microsoft Edge (docs/quality.md): Edge must be installed, and without it they fail and say where they looked. `tools\release.ps1` runs the same tests in every release, as the user in their own session, so no Edge or a failing page test stops that release and the alert says so. Runs the Worker's typecheck and tests when `server/` changed, and the website's typecheck and build when `site/` or `docs/releases/` changed. `-All` runs everything |
+| `ship.ps1` | Releases main to the beta when notes wait in `docs/releases/next`, and promotes soaked betas to everyone (see its header and "Two channels" below). Flags: `-DryRun` (shows the beta, the promotion and each hold), `-Pause`, `-Resume`, `-Promote <version>` |
 | `install-ship-task.ps1` | Registers the scheduled task (hourly at :25, as you, only while signed in, no window). `-Remove` takes it away |
 | `pipeline-common.ps1` | Shared helpers. One lock for finish and ship, which deletes itself if a process dies. The release-note parser. The role gate's rules: which paths need which review, and how a spec is read. ntfy. The private settings' loader and the guard that keeps them out of tracked files (below) |
 | `private.ps1` | Loads this PC's private settings into the PowerShell that ran it, for a deploy or a plan by hand |
 | `release.ps1`, `publish.ps1` | The steps `ship.ps1` runs; nothing else should call them |
 | `publish-github.ps1` | The public repository: one snapshot commit of main per release, by hand (below) |
 
+**Run `check.ps1` and `feature.ps1 finish` with their output as it comes.** In Windows PowerShell 5.1, `*>&1` or `2>&1` on
+either script turns a tool's status line on stderr (Biome's "Checked 55 files… No fixes applied.") into an error: the script
+stops before the build, and a green check reads as red, exit 1. To keep only the end of a long run, pipe standard output
+alone: `.\tools\check.ps1 | Select-Object -Last 25`. (11-30: ten minutes lost to a red that was the redirect.)
+
+## Two channels: the beta first, everyone a day later
+
+Every hourly release goes to the beta channel first. Copies with Join the beta on read the beta feed
+(`releases.beta.json`) and the regular one, and take the newer. Everyone else reads the regular feed only
+(`releases.win.json`).
+
+- **The beta release:** waiting notes become `<next>-beta.1` (patch + 1, or minor + 1, of the highest version shipped on
+  either channel; the `.csproj` holds it). It's built, tested, signed and published to the beta feed and
+  `EQLPathfinder-beta-Setup.exe`. The regular feed, the installer and What's new stay as they are. Its note is kept in
+  `docs/releases/<version>.md` with `channel: beta`, `shipped:` (the run's start, UTC) and `job: true` when a note asked:
+  that front matter is the beta's whole record, in git. The website shows regular releases only.
+- **The promotion:** the first hourly run 24 hours after a beta shipped sends that beta's code to the regular channel under
+  the regular number (0.1.2-beta.1 becomes 0.1.2), with the beta's text. Its note is `channel: stable` with
+  `from: <beta>`. One promotion a run, the oldest first, before the run's own beta release; after a long hold the backlog
+  goes out one an hour. What's new shows it, and homelab-updates says how many beta copies ran the build ("0" when none
+  did: it's promoted on time all the same). A beta copy moves from 0.1.2-beta.1 to 0.1.2 and sees the same notes again.
+- **Kept folders:** a promotion doesn't build. It packs `artifacts\publish-<beta version>` again
+  (`release.ps1 -FromBuild`), the files the beta copies ran, so nothing may delete those folders. For a note with
+  `job: true` the beta release also keeps `artifacts\nas-cli-<beta version>`, and the promotion deploys that. A folder
+  gone stops the promotion with an alert naming it.
+- **The NAS job** (`job: true`) runs at the promotion, from the promoted code, because regular copies read the community
+  numbers too.
+- **The gate** reads production (`Get-BetaSignals`: D1 through `npx cf d1 query`, from `site\`) before each promotion.
+  It's worked out again every run and stores nothing. Each hold alerts on homelab-alerts once a day, naming the build and
+  the report's id, never its text:
+  - **a new bug report:** any `feedback` row with `kind = 'bug'`, `status = 'new'` and `app` = a beta not yet promoted
+    holds every promotion. Once it's triaged (its status is no longer `new`), the builds go out at the next run;
+  - **an error spike:** an error signature (kind and type) that no regular version reported in the last
+    14 days, on at least 2 of the beta's copies and at least a quarter of them, holds that beta and every later one;
+  - **unreadable:** D1 doesn't answer or the Cloudflare login has lapsed: nothing is promoted, and one alert names the
+    soaked builds.
+
+  A report from a regular version holds nothing. The gate sees only beta copies that send reports and usage.
+- **`hotfix: true`** in a note (docs/releases/next/README.md) sends that release to the regular channel at once, as the
+  next regular version, and beta copies take it too. Main holds the waiting betas' code, so their texts go with it,
+  oldest first, and none of them is promoted after it.
+- **`-Promote <version>`** is the rollback and the way past a hold. Velopack never moves a copy to an older version, so a
+  rollback sends the old code out again under a new number: `.\tools\ship.ps1 -Promote 0.10.61` packs that build's kept
+  files as the next regular version, above everything shipped on either channel. A beta not yet promoted goes out under
+  its own number instead. It runs by hand behind the same lock, skips the 24 hours and the gate, and **runs while
+  shipping is paused**, since pausing and then rolling back is the likely order. The NAS job is left as it is (by hand:
+  `eqlp-prev` on the NAS). Promoting a stable build that has no beta records `from: <that build>`: harmless.
+- **Pausing** holds promotions and hotfixes as well as releases. After `-Resume`, a beta that has had its 24 hours goes
+  out. A lapsed login holds promotions too.
+- **Taking it back:** reverting ship.ps1 goes back to straight regular releases; the `.csproj` is already above every beta.
+
 ## Versions and notes
 
-- **Version:** patch + 1 by default, or minor + 1 if any waiting note says `bump: minor`.
-- **One note waiting:** its text is the release notes.
-- **Several waiting:** their titles joined make the headline, and their texts follow.
-- **Last line:** "No re-read." or the re-read warning, from the `reread` flags.
+- **Version:** patch + 1 by default, or minor + 1 if any waiting note says `bump: minor`. A hotfix and a promotion take
+  regular numbers (above); the hourly release is `<that>-beta.1`.
+- **Text:** `Format-ReleaseText` joins the player's notes' texts (a `bump: minor` note first); the first note's opening sentence is the headline. Notes with `player: false` give no text; a release of only those reads "Small fixes and improvements."
+- **Re-read:** when any note says `reread: true`, the text ends "- After this update, Pathfinder re-reads your logs once. ..." (in the last list, else after a blank line). Otherwise nothing is added, and a "- No re-read." line in a note is dropped.
 - **Afterwards:**
   - `docs/releases/<version>.md` is written (it feeds the website's What's new);
   - the waiting notes are removed;
@@ -38,6 +90,9 @@ ship.ps1 (hourly)   →  version + notes → release.ps1 (build, test, sign, pub
 
 `ship.ps1` checks every login on each hourly run. Using a login keeps it from lapsing. If one fails, you get a
 homelab-alerts notification (at most once a day), and nothing ships until it's fixed.
+Each login check has a hard time limit, 60 s by default (`EQLP_SHIP_LOGIN_SECONDS`, 1-600, sets it): one that never
+answers is ended with its child processes and counts as lapsed, and the alert says it "didn't answer". The hourly
+run also waits up to 30 minutes for a finish's lock before it looks for notes.
 
 | For | What | If it lapses |
 |---|---|---|
@@ -95,12 +150,15 @@ by hand, never by `ship.ps1`. None of this PC's history goes with it (docs/specs
 
 ## Watching it
 
-- **Notifications:** ntfy homelab-updates for a release (the version and headline); homelab-alerts for a failure, a
-  lapsed login, or a main checkout with uncommitted changes.
+- **Notifications:** ntfy homelab-updates for a beta release, a promotion (with the beta copies that ran it) or a hotfix
+  (the version and headline); homelab-alerts for a failure, a lapsed login, a held promotion (above), or a main checkout
+  with uncommitted changes. When notes have waited over 2 hours and the hourly run
+  released nothing, homelab-alerts names them and how long the oldest has waited (kind "waiting", once a day; never
+  while paused). Sending an alert gives up after 30 s, so a hung ssh can't hang the run; the kept log is the notice.
 - **Logs:** `artifacts\ship-logs\ship-<time>.log`. Only runs that did something are kept, for 30 days.
 - **By hand:** `.\tools\ship.ps1 -DryRun` shows what the next release would be. `.\tools\feature.ps1 list` shows
   what's in flight.
-- **Stopping it:** `.\tools\ship.ps1 -Pause`, or disable the task in Task Scheduler.
+- **Stopping it:** `.\tools\ship.ps1 -Pause` (releases, promotions and hotfixes; `-Promote` still runs), or disable the task in Task Scheduler.
 
 ## Not covered
 

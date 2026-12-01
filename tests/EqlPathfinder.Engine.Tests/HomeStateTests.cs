@@ -39,7 +39,7 @@ public sealed class HomeStateTests
     static HomeNow Of(int? level, string? trio, string? race, int cap = 50)
     {
         var (r, j) = TwoOpen();
-        return HomeState.Of(level, trio, race, cap, r, j);
+        return HomeState.Of(level, trio, race, cap, r, j, []);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class HomeStateTests
         Assert.Equal("CLR/RNG/WAR", Of(32, "WAR/CLR/RNG", null).Now!.TrioKey);
         var (r, j) = TwoOpen();
         Reinc(r, "Human", ["WAR", "CLR", "RNG"], 12, 20);   // a second open relevel of the same trio
-        var h = HomeState.Of(20, "WAR/CLR/RNG", null, 50, r, j);
+        var h = HomeState.Of(20, "WAR/CLR/RNG", null, 50, r, j, []);
         Assert.Equal("leveling", h.Mode);
         Assert.Null(h.Now);
     }
@@ -115,14 +115,14 @@ public sealed class HomeStateTests
     [Fact]
     public void Below_the_cap_with_no_loadout_known_and_nothing_open_Home_levels()
     {
-        Assert.Equal("leveling", HomeState.Of(20, null, null, 50, new Roster(), []).Mode);
+        Assert.Equal("leveling", HomeState.Of(20, null, null, 50, new Roster(), [], []).Mode);
     }
 
     [Fact]
     public void With_no_level_seen_yet_Home_asks_for_a_who_even_with_a_relevel_open()
     {
         Assert.Equal("nolevel", Of(null, null, null).Mode);
-        Assert.Equal("nolevel", HomeState.Of(null, null, null, 50, new Roster(), []).Mode);
+        Assert.Equal("nolevel", HomeState.Of(null, null, null, 50, new Roster(), [], []).Mode);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class HomeStateTests
         e.Flush();
         var journeys = Journeys.Build([], e.State, new TrackerOptions());
         Assert.Empty(journeys);
-        var h = HomeState.Of(50, null, null, 50, e.State.Roster, journeys);
+        var h = HomeState.Of(50, null, null, 50, e.State.Roster, journeys, []);
         Assert.Equal([1, 2], h.Parked.Select(p => p.Number));
         Assert.Equal([1, 1], h.Parked.Select(p => p.Level));
         Assert.Equal(3, h.NextNumber);

@@ -40,7 +40,7 @@ public class ShareTests
             L("12:12:00", "You have entered Befallen."),
             L("12:13:00", "You gain experience! (12.000%)"),
             L("12:13:00", "You have slain a rat!"),
-            L("12:40:00", "You have entered Befallen 4 (Refined)."),
+            L("13:00:00", "You have entered Befallen 4 (Refined)."),
         }) e.ProcessLine(l);
         e.Flush();
         return (e, s);
@@ -58,7 +58,7 @@ public class ShareTests
     public void ASlotsTrioIsSharedAsCarriedAndTheSlotIsNeverSent()
     {
         var (e, s) = Run();
-        var v = Assert.Single(s.Closed);
+        var v = Assert.Single(s.Closed, v => !v.OpenWorld);
         (v.TrioConfirmed, v.TrioFrom, v.Slot) = (false, "slot", 6);
         var p = ShareBuilder.Build("0.7.1", "oggok", "Venun_oggok", new byte[16], s.Closed, [], s.Kills, s.Levels, e.State, new TrackerOptions());
         var crawl = Assert.Single(p.Crawls);
@@ -166,7 +166,7 @@ public class ShareTests
         Assert.Equal(0.9, levels, 3);
         Assert.Equal(0.9, killLevels, 3);
         var (e2, s2) = Run();
-        var built = Assert.Single(s2.Closed);
+        var built = Assert.Single(s2.Closed, v => !v.OpenWorld);
         Assert.True(active > 0);
         Assert.Equal(ActiveTime.Minutes(built, new TrackerOptions().IdleThresholdSeconds, e2.State.LastTime ?? DateTime.Now), active, 3);
         // Reincarnations come first in the order, then the crawl, then the rat hunted outside.

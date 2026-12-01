@@ -69,7 +69,7 @@ public class KillsAtCapTests
             L("10:03:00", "A ghoul has been slain by Stranger!"),    // no party XP: someone else's kill
             L("10:05:00", "You have slain a ghoul!"));
         Assert.Equal(2, s.Kills.Count);
-        Assert.All(s.Kills, k => Assert.Null(k.VisitId));
+        Assert.All(s.Kills, k => Assert.StartsWith("o-", k.VisitId));
         Assert.Single(s.Kills, k => k.Party);
     }
 
@@ -254,7 +254,7 @@ public class KillsAtCapTests
         var grey = new[] { L("09:59:00", "You have gained a level! Welcome to level 30!"),
             L("10:01:00", "You have slain a rat!"), L("10:02:00", "You have slain a rat!") };
         var (_, s2) = Run(grey);
-        Assert.Single(Analysis.FieldHunts.From(s2.Kills, o));   // no XP lines at all: not touched
+        Assert.Single(Analysis.FieldHunts.From(s2.Kills.Select(k => k with { VisitId = null }).ToList(), o));   // no XP lines at all: not touched
     }
 
     [Fact]

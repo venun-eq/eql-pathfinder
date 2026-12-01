@@ -134,6 +134,15 @@
   @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 #8fd18f66; } 50% { box-shadow: 0 0 0 5px #8fd18f00; } }
   .verdict { margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--soft); display: flex; gap: 8px; }
   .verdict svg { flex: none; margin-top: 2px; }
+  /* The read that didn't finish: one card for the problem, and the report form inside it */
+  .card.problem { border-color: #6b5a2f; }
+  .problem .hd { font-weight: 700; color: var(--amber); }
+  .problem .why { color: var(--muted); margin-top: 4px; }
+  .problem .err { margin-top: 8px; font: 11.5px/1.45 "Cascadia Mono", Consolas, monospace; color: var(--faint); overflow-wrap: anywhere; }
+  .problem .acts { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .problem textarea, .problem input[type=text] { width: 100%; margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--rail); color: var(--text); font: inherit; }
+  .problem textarea { height: 170px; resize: vertical; font: 11.5px/1.45 "Cascadia Mono", Consolas, monospace; color: var(--soft); }
+  .problem textarea:focus, .problem input[type=text]:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
   .watching { display: flex; align-items: center; gap: 10px; color: var(--muted); margin-top: 10px; }
   .watching i { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); animation: blink 1.4s ease-in-out infinite; }
   @keyframes blink { 50% { opacity: .25; } }
@@ -270,6 +279,7 @@
       <div class="r x"><span>Time of day</span><b>never</b></div></div></div>
     <div class="scene" data-art="log"></div>
     <div class="scene" data-art="reinc"></div>
+    <div class="scene" data-art="how"></div>
     <div class="scene" data-art="overlay"></div>
     <div class="scene" data-art="share"></div>
     <div class="scene" data-art="ready"></div>
@@ -356,6 +366,15 @@
         <div id="reincBody" aria-live="polite"></div>
       </section>
 
+      <!-- ======================================================== How you level (the beta's routes) -->
+      <section class="step usage" data-step="how" aria-labelledby="h-how">
+        <div class="eyebrow">How you level</div>
+        <h1 id="h-how">How do you like to relevel?</h1>
+        <p class="lead">Harder difficulties drop more motes but take longer. Pick your trade; Settings can change it.</p>
+        <div class="choice" id="howChoices" role="radiogroup" aria-label="How you level"></div>
+        <p class="small" id="howFoot" style="margin-top: 16px" hidden></p>
+      </section>
+
       <!-- ======================================================== Overlay -->
       <section class="step" data-step="overlay" aria-labelledby="h-overlay">
         <div class="eyebrow">While you play</div>
@@ -413,7 +432,7 @@ const ago = sec => sec == null ? "never" : sec < 90 ? `${Math.round(sec)} second
 
 const STEPS = [
   { key: "welcome", label: "Welcome" }, { key: "usage", label: "Usage" }, { key: "log", label: "Your log" }, { key: "reinc", label: "Reincarnations" },
-  { key: "overlay", label: "Overlay" }, { key: "share", label: "Together" }, { key: "ready", label: "Ready" },
+  { key: "how", label: "How you level" }, { key: "overlay", label: "Overlay" }, { key: "share", label: "Together" }, { key: "ready", label: "Ready" },
 ];
 const SIZES = [
   { key: "Compact", name: "Compact", help: "One bar and your level", rows: 1 },
@@ -427,7 +446,9 @@ const CLASS_NAMES = { WAR: "Warrior", CLR: "Cleric", PAL: "Paladin", RNG: "Range
 let mode = "firstrun", flow = STEPS.map(s => s.key), at = 0;
 let settings = { overlaySize: "Compact" };
 let chars = null;
-let read = { started: false, percent: 0, done: false, error: null, character: "", roster: null, visits: 0 };
+let read = { started: false, percent: 0, done: false, failed: false, summaryFailed: false, stalled: false, cause: "", canRetry: false, error: null, character: "", roster: null, visits: 0 };
+// The report form: the text is the app's (cleaned), the page only holds what the player edits.
+let report = { open: false, text: null, contact: "", sending: false, sent: false, error: null };
 let reincAnswer = null;
 let copied = 0;
 let usage = { selected: null, noDeletes: false };   // the app's answer (none = not asked yet); the page shows what it's told
@@ -437,21 +458,36 @@ function feed(m) {
   switch (m.kind) {
     case "init":
       mode = m.mode || "firstrun";
-      flow = mode === "change" ? ["log", "reinc", "ready"] : STEPS.map(s => s.key);
+      flow = mode === "change" ? ["log", "reinc", "ready"] : STEPS.map(s => s.key).filter(k => k !== "how" || m.settings?.routes);   // How you level follows the routes switch (engine RouteSwitch)
       settings = Object.assign(settings, m.settings || {});
       if (mode === "tour") read.started = true;
       usage = m.usage || usage;
       at = 0;
       break;
     case "usage": usage = m.usage || usage; break;
+    case "tourRoutes": tourRoutes = m.choices?.length ? m : null; if (flow[at] === "how") renderHow(); break;
     case "usagePreview": usageText = m.text; break;
     case "shareConfig": shareNeedsCode = !!m.requireCode; break;
     case "chars": chars = m; break;
-    case "progress": read.started = true; read.percent = m.percent; read.character = m.character || read.character; read.done = false; read.error = null; break;
+    case "progress": read.started = true; read.percent = m.percent; read.character = m.character || read.character; read.done = false; read.failed = false; read.summaryFailed = false; read.error = null; break;
     case "imported":
       read.started = true;
-      if (m.ok) { read.done = true; read.error = null; read.percent = 100; read.roster = m.roster; read.visits = m.visits; read.character = m.character || read.character; }
-      else { read.error = m.error || "Couldn't read the log."; }
+      read.stalled = false;
+      if (m.read ?? m.ok) {
+        read.done = true; read.failed = false; read.error = null; read.percent = 100; read.character = m.character || read.character;
+        read.summaryFailed = !!m.summaryFailed;
+        read.roster = read.summaryFailed ? null : m.roster; read.visits = m.visits || 0;
+      } else {
+        read.done = false; read.failed = true; read.summaryFailed = false; read.roster = null;
+        read.cause = m.cause || "Unknown"; read.canRetry = !!m.canRetry; read.percent = m.percent ?? read.percent; read.error = m.error || "Couldn't read the log.";
+      }
+      break;
+    case "stalled": read.stalled = !!m.stalled; break;
+    case "reportText": report.text = m.text; break;
+    case "feedbackSent":
+      if (m.from !== "welcome") break;
+      report.sending = false;
+      if (m.ok) { report.sent = true; report.open = false; report.error = null; } else report.error = m.error || "It didn't send (no connection?). Your text is still here; try again.";
       break;
   }
   render();
@@ -483,6 +519,7 @@ function render() {
   back.style.visibility = at === 0 ? "hidden" : "visible";
   next.disabled = false;
   next.textContent = "Next";
+  next.classList.add("primary");
   if (key === "usage") {
     next.disabled = usage.selected == null;
     if (next.disabled) $("#where").textContent += " · Choose Yes or No to go on";
@@ -494,16 +531,33 @@ function render() {
     next.textContent = mode === "tour" ? "Next" : sel ? `Use ${sel.name}` : "Next";
   }
   if (key === "ready") {
-    next.textContent = mode === "tour" ? "Done" : "Start tracking";
-    next.disabled = mode !== "tour" && !read.done;
+    const stuck = mode !== "tour" && (read.failed || (read.stalled && !read.done));
+    next.textContent = mode === "tour" ? "Done" : stuck ? "Start tracking anyway" : "Start tracking";
+    next.disabled = mode !== "tour" && !read.done && !stuck;
+    next.classList.toggle("primary", !report.open);   // Send is the one gold button while the form is open
   }
   renderArt(key);
   if (key === "usage") renderUsage();
   if (key === "log") renderLog();
   if (key === "reinc") renderReinc();
+  if (key === "how") renderHow();
   if (key === "overlay") renderSizes();
   if (key === "share") renderChoices();
   if (key === "ready") renderReady();
+}
+
+// The How you level step (the beta): Like I play is shown picked until a card is clicked; only a click writes anything.
+const HOW = [["likeYouPlay", "Like I play (recommended)", "Follows your relevels; Balanced until you've finished one"], ["mostMotes", "Most motes", "D4 all the way"],
+  ["balanced", "Balanced", "D4 while it pays, then fastest"], ["fastest", "Fastest", "The quickest places at each level"]];
+let howChoice = null, tourRoutes = null;   // tourRoutes: the engine's solve from the players who share (to, choices[{choice, hours, t5}]); null without their file
+const tourMinutes = m => { m = Math.round(Math.abs(m)); if (m < 1) return "under 1 min"; if (m < 60) return m + " min"; const h = m / 60; return Number(h.toFixed(1)) < 100 ? h.toFixed(1) + " h" : Math.round(h).toLocaleString("en-US") + " h"; };   // timeWords, as the app's pages write a time
+function renderHow() {
+  const foot = $("#howFoot");
+  foot.hidden = !tourRoutes;
+  if (tourRoutes) foot.textContent = `From players who share: levels 1–${tourRoutes.to}, with no XP penalty.`;
+  $("#howChoices").innerHTML = HOW.map(([k, name, what]) => { const on = (howChoice ?? "likeYouPlay") === k;
+    const n = tourRoutes?.choices.find(c => c.choice === k); if (n) what += ` · ${`≈ ${tourMinutes(n.hours * 60)}, ${Math.round(n.t5)} T5-eq`.replaceAll(" ", " ")}`;   // no-break spaces: "≈" never parts from its numbers at a line's end
+    return `<button class="opt${on ? " sel" : ""}" type="button" role="radio" aria-checked="${on}" data-how="${k}"><span class="radio"></span><span><b>${esc(name)}</b><span>${esc(what)}</span></span></button>`; }).join("");
 }
 
 // The Usage step: the cards show the answer the app reports; the preview is the app's own text, asked for while it's open.
@@ -568,7 +622,15 @@ function renderLog() {
 
 function renderReinc() {
   const body = $("#reincBody");
-  if (read.error) { body.innerHTML = `<div class="card" style="margin-top: 16px">${ICON.warn} Couldn't read the log: ${esc(read.error)}</div>`; return; }
+  if (read.failed) {
+    const pr = problem();
+    body.innerHTML = `<div class="card problem" style="margin-top: 16px"><div class="hd">${ICON.warn} ${pr.head}</div><div class="why">${read.canRetry ? "The last step lets you try again, start anyway or send a report." : "The last step lets you start anyway or send a report."}</div></div>`;
+    return;
+  }
+  if (read.done && !read.roster) {
+    body.innerHTML = `<div class="card problem" style="margin-top: 16px"><div class="hd">${ICON.warn} Pathfinder read your history but couldn't show its summary here.</div><div class="why">You can set your reincarnations on the Roster page once it's running.</div></div>`;
+    return;
+  }
   if (!read.done && mode === "tour") {
     body.innerHTML = `<div class="card" style="margin-top: 18px"><div class="watching" style="margin: 0"><i></i>Catching up on your log… this takes a few seconds after an update.</div></div>`;
     return;
@@ -653,32 +715,93 @@ function renderChoices() {
   }
 }
 
+// The failed read's words, by the cause the app worked out (the page only words it).
+function problem() {
+  const own = read.character ? esc(read.character) + "'s log" : "your log";
+  switch (read.cause) {
+    case "LogInUse": return { head: "Another program has " + own + " open, so Pathfinder couldn't finish reading it.", why: "Often a backup, a virus scan or OneDrive. Close it, or wait a minute, then try again." };
+    case "DatabaseInUse": return { head: "Another program has Pathfinder's history open, so it couldn't save yours.", why: "Usually a second copy of Pathfinder: close it from the compass by the clock, then try again." };
+    case "DiskFull": return { head: "The disk is full, so Pathfinder couldn't save your history.", why: "Free some space, then try again." };
+    default: return { head: Math.round(read.percent) >= 100 ? "Pathfinder read all of " + own + ", then stopped." : "Pathfinder stopped at " + Math.round(read.percent) + "% of " + own + ".", why: "It hit an error it didn't expect, so trying again would stop the same way. A report tells us what went wrong.", err: read.error };
+  }
+}
+
+function reportForm() {
+  const waiting = report.text == null;
+  return `<div class="hd">Send a report</div>
+    <div class="why">This is everything it sends, and you can add to it. Your character's name, folders and clock times are taken out.</div>
+    <textarea id="reportText" maxlength="4000" spellcheck="false" aria-label="The report"${waiting ? " disabled" : ""}>${esc(waiting ? "Getting the details…" : report.text)}</textarea>
+    <input id="reportContact" type="text" maxlength="60" autocomplete="off" aria-label="Your Discord name" placeholder="Your Discord name, if you'd like an answer there (optional)" value="${esc(report.contact)}">
+    <div class="small" style="margin-top: 8px">Also sent: Pathfinder's version, and an anonymous id so Help → Your reports can show you our answer.</div>
+    <div class="acts"><button class="btn quiet" type="button" data-act="cancelReport">Cancel</button>
+      <button class="btn primary" type="button" data-act="sendReport"${waiting || report.sending ? " disabled" : ""}>${report.sending ? "Sending…" : "Send"}</button>
+      ${report.error ? `<span class="warn small">${esc(report.error)}</span>` : ""}</div>`;
+}
+
+const sentLine = `<span class="good">✓</span> Report sent. Our answer will show in Help → Your reports.`;
+
 function renderReady() {
   const s = selectedChar();
   const live = s && s.ageSeconds != null && s.ageSeconds < liveSec;
-  const reading = mode !== "tour" && !read.done;
-  $("#readyEyebrow").textContent = reading ? "Almost there" : "All set";
-  $("#h-ready").textContent = reading ? "Finishing your history" : mode === "tour" ? "That's the tour" : "You're ready";
+  const failed = mode !== "tour" && read.failed;
+  const reading = mode !== "tour" && !read.done && !failed;
+  const stalled = reading && read.stalled;
+  const stuck = failed || stalled;
+  $("#readyEyebrow").textContent = reading || failed ? "Almost there" : "All set";
+  $("#h-ready").textContent = failed ? "Your history didn't finish reading" : reading ? "Finishing your history" : mode === "tour" ? "That's the tour" : "You're ready";
   const r = read.roster;
   const done = r ? r.classes.filter(c => c.rank > 0).length : null, races = r ? r.races.filter(x => x.rank > 0).length : null;
   const row = (ok, k, v) => `<div><span class="${ok ? "ok" : "no"}">${ok ? "✓" : "!"}</span><span class="k">${k}</span><span>${v}</span></div>`;
   const prog = reading
     ? `<div class="card" style="margin-top: 16px"><div style="display: flex; justify-content: space-between"><span>Reading ${esc(read.character || "your")}'s log…</span>
         <span class="muted">${Math.round(read.percent)}%</span></div><div class="bar"><i style="width: ${read.percent}%"></i></div></div>` : "";
-  $("#readyBody").innerHTML = prog + `<div class="checks">
+  const sentLink = report.sent ? sentLine : `<button class="link" type="button" data-act="report">Send a report</button>`;
+  const retry = read.canRetry ? `<button class="btn" type="button" data-act="retry">Try again</button>` : "";
+  let problemCard = "";
+  if (failed) {
+    const pr = problem();
+    const buttons = report.sent ? (retry ? `<div class="acts">${retry}</div>` : "")
+      : `<div class="acts">${retry}<button class="btn${read.canRetry ? " quiet" : ""}" type="button" data-act="report">Send a report</button></div>`;
+    const sentRow = report.sent ? `<div class="why" style="margin-top: 8px">${sentLine}</div>` : "";
+    problemCard = `<div class="card problem" style="margin-top: 16px">${report.open ? reportForm()
+      : `<div class="hd">${ICON.warn} ${pr.head}</div><div class="why">${pr.why}</div>${sentRow}${pr.err ? `<div class="err">${esc(pr.err)}</div>` : ""}${buttons}`}</div>`;
+  } else if (stalled) {
+    problemCard = report.open ? `<div class="card problem" style="margin-top: 12px">${reportForm()}</div>`
+      : `<div class="verdict">${ICON.warn}<span><b>Nothing has moved for 2 minutes.</b> It may still finish, or it may be stuck. Start anyway to read it again in the background, or send a report.</span></div>
+        <div style="margin-top: 10px">${report.sent ? sentLine : `<button class="btn" type="button" data-act="report">Send a report</button>`}</div>`;
+  } else if (read.done && read.summaryFailed && report.open) {
+    problemCard = `<div class="card problem" style="margin-top: 16px">${reportForm()}</div>`;
+  }
+  const history = failed ? row(false, "History", "not read yet")
+    : stalled ? row(false, "History", "still reading")
+    : read.done && read.summaryFailed ? row(false, "History", "read; its summary couldn't be shown here · " + sentLink)
+    : read.done ? row(true, "History", `${read.visits.toLocaleString()} zone visits${r?.logStart ? " since " + day(r.logStart) : ""}`) : "";
+  const ae = document.activeElement;
+  const keep = { id: ae?.id, a: ae?.selectionStart, z: ae?.selectionEnd, top: $("#reportText")?.scrollTop };
+  $("#readyBody").innerHTML = prog + problemCard + `<div class="checks">
       ${s ? row(true, "Character", `${esc(s.name)} on ${esc(s.server)}`) : ""}
       ${s ? row(!!live || !chars?.gameRunning, "Log", live ? "on, and being written now" : chars?.gameRunning ? "quiet: type /log on in game" : "found; checked again whenever you play") : ""}
-      ${read.done ? row(true, "History", `${read.visits.toLocaleString()} zone visits${r?.logStart ? " since " + day(r.logStart) : ""}`) : ""}
+      ${history}
       ${r ? row(true, "Reincarnated", done || races ? `${done} of 16 classes, ${races} races` : "nothing yet") : ""}
       ${mode !== "change" ? row(true, "Overlay", esc(settings.overlaySize)) : ""}
     </div>
     <div class="sublbl" style="margin-top: 18px">What happens next</div>
     <ul class="next3">
+      ${stuck ? "<li>Start anyway, and Pathfinder follows your log from now and reads your history again in the background. Until that works, History and your usual pace are missing your earlier crawls.</li>" : ""}
       <li>Zone into any crawl and the overlay starts measuring. Between crawls it suggests where to go next.</li>
       <li>Open Pathfinder from the compass by the clock: Home, Ask, Plan, History and Upgrades.</li>
-      <li>This tour lives under Help if you want it again.</li>
+      ${stuck ? "" : "<li>This tour lives under Help if you want it again.</li>"}
       <li><span>Questions, or want to compare notes? Join the <a href="https://eqlpathfinder.com/discord" target="_blank" rel="noopener">Discord</a>. The code is on <a href="https://eqlpathfinder.com/github" target="_blank" rel="noopener">GitHub</a>.</span></li>
     </ul>`;
+  // The page redraws on every message: the box being typed in keeps its focus, caret and scroll.
+  if (keep.id === "reportText" || keep.id === "reportContact") {
+    const e = $("#" + keep.id);
+    if (e) {
+      e.focus({ preventScroll: true });
+      try { e.setSelectionRange(keep.a, keep.z); } catch (_) { /* not a text box */ }
+      if (keep.top != null && keep.id === "reportText") e.scrollTop = keep.top;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- pictures
@@ -713,7 +836,7 @@ const ROUTE = `<path class="route" d="M30 292 C 62 262, 52 230, 88 218 S 134 240
 function renderArt(key) {
   const el = $(`.scene[data-art="${key}"]`);
   if (!el) return;
-  if ((key === "welcome" || key === "share") && !el.innerHTML) el.innerHTML = compass(320, ROUTE);
+  if ((key === "welcome" || key === "share" || key === "how") && !el.innerHTML) el.innerHTML = compass(320, ROUTE);
   if (key === "log") {
     const s = selectedChar();
     const live = s && s.ageSeconds != null && s.ageSeconds < liveSec;
@@ -779,7 +902,7 @@ $("#next").addEventListener("click", () => {
   // Invite-only sharing without a code waits for one: Home asks again (ShareIntroSeen stays false until then).
   if (key === "ready") {
     if (choices.share && !settings.shareEnabled && (!shareNeedsCode || shareCodeText)) post("share", { on: true, code: shareCodeText || null });
-    post("finish"); return;
+    post("finish", { how: flow.includes("how") }); return;
   }
   go(at + 1);
 });
@@ -794,11 +917,22 @@ $("#copyCmd").addEventListener("click", () => {
   clearTimeout(copied);
   copied = setTimeout(() => b.textContent = "Copy", 1600);
 });
+document.addEventListener("input", e => {
+  if (e.target.id === "reportText") report.text = e.target.value;
+  if (e.target.id === "reportContact") report.contact = e.target.value;
+});
 document.addEventListener("click", e => {
   const t = e.target;
+  const act = t.closest("[data-act]")?.dataset.act;
+  if (act === "retry") { read.failed = false; read.error = null; read.percent = 0; post("import"); render(); return; }
+  if (act === "report") { report.open = true; report.text = null; report.error = null; post("report"); render(); return; }
+  if (act === "cancelReport") { report.open = false; render(); return; }
+  if (act === "sendReport") { if (report.sending || report.text == null) return; report.sending = true; report.error = null; post("sendReport", { text: report.text, contact: report.contact.trim() }); render(); return; }
   if (t.closest("#browse")) { post("browse"); return; }
   const ch = t.closest("[data-char]");
   if (ch && !chars?.locked) { chars.selected = ch.dataset.char; post("select", { key: ch.dataset.char }); render(); return; }
+  const hw = t.closest("[data-how]");
+  if (hw) { howChoice = hw.dataset.how; post("setting", { key: "routeChoice", value: howChoice }); renderHow(); $(`[data-how="${howChoice}"]`)?.focus(); return; }
   const u = t.closest("[data-usage]");
   if (u) {
     post("setting", { key: "usage", value: u.dataset.usage === "yes" });

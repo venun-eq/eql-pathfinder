@@ -199,6 +199,20 @@ public class TrioInferenceTests
     }
 
     [Fact]
+    public void AnOpenWorldVisitBetweenCrawlsDoesNotChangeTheirTrio()
+    {
+        // open-world-visits: the instances' trios (and so the trio and rank a shared crawl or hunt carries) are the ones they had
+        // before open-world visits existed. The /who-less crawl fills back from the next /who, not from the open-world visit between.
+        var a = V(0, 10, null, false);
+        var o = V(1, 12, "SHD/SHM/NEC", false);
+        o.OpenWorld = true; o.TrioFrom = "slot"; o.Race = "Half Elf";
+        var c = V(2, 12, "PAL/MNK/ENC", true);
+        var calls = PlayFacts.From([a, o, c], new EngineState(), Spells).Calls;
+        Assert.Equal(("PAL/MNK/ENC", "Ogre"), (calls[a.Id].Trio, calls[a.Id].Race));
+        Assert.Equal("SHD/SHM/NEC", calls[o.Id].Trio);   // the open-world visit still has its own
+    }
+
+    [Fact]
     public void AnUnmetSlotVisitHasNoTrioWhateverItsCastsOrTheNextWhoSay()
     {
         var a = V(0, 10, "PAL/MNK/ENC", true);

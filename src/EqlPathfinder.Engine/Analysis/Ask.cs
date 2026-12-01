@@ -67,9 +67,9 @@ public sealed record LevelingSegment(string Place, string Zone, int? Difficulty,
     /// <summary>The boss slain in a raid, when the log showed one.</summary>
     public string? Boss { get; init; }
 
-    public static LevelingSegment From(VisitStats v, int rank = 0, double partyShare = 0) => new(PlaceName(v.BaseZone, v.Difficulty), ZoneName(v.BaseZone),
+    public static LevelingSegment From(VisitStats v, int rank = 0, double partyShare = 0) => new(v.OpenWorld ? OpenPlace(v.BaseZone) : PlaceName(v.BaseZone, v.Difficulty), ZoneName(v.BaseZone),
         v.Difficulty, v.Start, v.LevelStart, v.ActiveMinutes, v.LevelsGained, v.T5, v.HighTierT5, v.Fragments, v.Kills, v.Deaths, v.Dps ?? 0, rank,
-        v.Difficulty != null ? "crawl" : "instance", partyShare, v.Trio)
+        v.OpenWorld ? "open world" : v.Difficulty != null ? "crawl" : "instance", partyShare, v.Trio)
     { XpKills = v.XpKills, VisitId = v.Id, KillLevels = v.KillLevels, Completed = v.Completed, Refunded = v.Refunded, Ended = v.State is "finished" or "left", Raid = v.Raid, Boss = v.Boss };
 
     /// <summary>An open-world hunt (no damage is kept outside instances, so its damage per second is unknown).</summary>
@@ -116,6 +116,18 @@ public sealed record PlaceLevels(string Place, double?[] Minutes, double[] T5Per
     public int CrawlsAt(int level) => level >= 1 && level <= Crawls.Length ? Crawls[level - 1] : 0;
     public DateTime? LastAt(int level) => level >= 1 && level <= Last.Length ? Last[level - 1] : null;
 
+    /// <summary>The median finished crawl that began at each level (rank 0 XP in levels). Yours only: not sent, not in the shared files.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RunStats? Runs { get; init; }
+
+    /// <summary>The median finished crawl at this level, else the level below, else the one above (docs/specs/token-runs.md); null with none.</summary>
+    public (double Minutes, double Levels)? RunNear(int level)
+    {
+        foreach (var l in new[] { level, level - 1, level + 1 })
+            if (Runs != null && l >= 1 && l <= Runs.Minutes.Length && Runs.Minutes[l - 1] > 0) return (Runs.Minutes[l - 1], Runs.Levels[l - 1]);
+        return null;
+    }
+
     /// <summary>Per-level extra rates when present in the source (local logs or schema 2+ community files).</summary>
     public LevelExtras? Extras { get; init; }
 
@@ -125,12 +137,12 @@ public sealed record PlaceLevels(string Place, double?[] Minutes, double[] T5Per
     /// visit within 17% and ranked two places right 94% of the time, against 10-level bands' 19% and 86%). Null when none of
     /// those levels was played here. Zone gates are the caller's: this only knows the numbers.
     /// </summary>
-    public LevelWindow? Window(int level, int k = AskData.WindowLevels)
+    public LevelWindow? Window(int level, int k = AskData.WindowLevels, int? cap = null)
     {
         double w = 0, m = 0, t5 = 0, hi = 0, fr = 0, de = 0, ki = 0, dw = 0, dps = 0, hours = 0;
         int visits = 0;
         DateTime? last = null;
-        for (int j = Math.Max(1, level - k); j <= Math.Min(Minutes.Length, level + k); j++)
+        for (int j = Math.Max(1, level - k); j <= Math.Min(cap is { } c ? Math.Min(Minutes.Length, c - 1) : Minutes.Length, level + k); j++)
         {
             if (At(j) is not { } a || CrawlsAt(j) <= 0) continue;
             double wj = (k + 1 - Math.Abs(j - level)) * CrawlsAt(j);
@@ -148,6 +160,9 @@ public sealed record PlaceLevels(string Place, double?[] Minutes, double[] T5Per
             hi / w, fr / w, de / w, ki / w, dw > 0 ? dps / dw : 0, last);
     }
 }
+
+/// <summary>Finished crawls by the level they began at (arrays of 49, level 1 first): the median active minutes and XP in levels of the bar at rank 0; 0 where none.</summary>
+public sealed record RunStats(double[] Minutes, double[] Levels);
 
 /// <summary>Rates per level beyond minutes and motes (arrays of 49, level 1 first); <see cref="Hours"/> are plain totals.</summary>
 public sealed record LevelExtras(double[] Hours, double[] HighTierPerHour, double[] FragmentsPerHour, double[] DeathsPerHour,
@@ -202,12 +217,49 @@ public sealed class AskData
     /// <summary>Those visits, with the level each started at, when and its type: a page counts the ones in its own level and scope (the farm answer's Left out).</summary>
     public IReadOnlyList<(int Level, DateTime Start, string Type)> UnratedAt { get; init; } = [];
 
-    public static readonly string[] BandNames = ["1-10", "11-20", "21-30", "31-40", "41-49", "50"];
+    /// <summary>The caps in <see cref="Expansions.All"/>, lowest first: each one is a band's name, and the levels between two caps are a band.</summary>
+    private static int[] Caps => Expansions.All.Select(e => e.LevelCap).Distinct().Order().ToArray();
+
+    /// <summary>The file's band order (docs/specs/ask-bands-past-cap.md): the tens to the first cap, then each cap and the levels up to the next one ("50", "50-54", "55").</summary>
+    public static readonly string[] BandNames = MakeBandNames();
+
+    private static string[] MakeBandNames()
+    {
+        var caps = Caps;
+        var names = new List<string>();
+        for (int lo = 1; lo < caps[0]; lo += 10) names.Add($"{lo}-{Math.Min(lo + 9, caps[0] - 1)}");
+        for (int i = 0; i < caps.Length; i++)
+        {
+            names.Add(caps[i].ToString());
+            if (i + 1 < caps.Length) names.Add($"{caps[i]}-{caps[i + 1] - 1}");
+        }
+        return names.ToArray();
+    }
+
+    /// <summary>The cap a play at <paramref name="level"/> was under when none is known: the lowest listed cap that holds it (the highest when none does).</summary>
+    public static int CapHolding(int level)
+    {
+        var caps = Caps;
+        foreach (var c in caps) if (c >= level) return c;
+        return caps[^1];
+    }
 
     /// <summary>How many bars Ask keeps per place: the levels that need XP to the highest cap in <see cref="Expansions.All"/>, so a later expansion is one more entry there.</summary>
     public static int BarCount => Expansions.MaxCap(Expansions.All) - 1;
 
-    public static string BandOf(int level) => level <= 10 ? "1-10" : level <= 20 ? "11-20" : level <= 30 ? "21-30" : level <= 40 ? "31-40" : level <= 49 ? "41-49" : "50";
+    /// <summary>
+    /// The band a play at <paramref name="level"/> under <paramref name="cap"/> belongs to (null: the lowest cap holding the level): at or
+    /// above its cap, the cap's own name ("50", "55"); below it, the leveling band holding the level.
+    /// </summary>
+    public static string BandOf(int level, int? cap = null)
+    {
+        int c = cap ?? CapHolding(level);
+        if (level >= c) return c.ToString();
+        var caps = Caps;
+        if (level < caps[0]) { int lo = (level - 1) / 10 * 10 + 1; return $"{lo}-{Math.Min(lo + 9, caps[0] - 1)}"; }
+        int i = Array.FindLastIndex(caps, x => x <= level);
+        return i + 1 < caps.Length ? $"{caps[i]}-{caps[i + 1] - 1}" : caps[i].ToString();
+    }
 
     /// <summary>
     /// Exponential decay half-life in days for weighting older visits. A 30-day half-life balances
@@ -239,11 +291,11 @@ public sealed class AskData
         var places = Levels(ranked, W);
         var placesSincePatch = Levels(ranked.Where(v => v.Start >= patch), W);
 
-        var placed = ranked.Where(v => v.LevelStart != null && (v.Cap is not { } cap || v.LevelStart >= cap || BandOf(v.LevelStart.Value) != BandNames[^1])).ToList();   // every source: crawls, other instances, the open world
+        var placed = ranked.Where(v => v.LevelStart != null).ToList();   // every source: crawls, other instances, the open world
         var bands = new List<BandStat>();
         foreach (var since in new[] { false, true })
             bands.AddRange(placed.Where(v => !since || v.Start >= patch)
-                .GroupBy(v => (Band: BandOf(v.LevelStart!.Value), v.Place))
+                .GroupBy(v => (Band: BandOf(v.LevelStart!.Value, v.Cap), v.Place))
                 .Select(g => Stat(g.Key.Band, g.Key.Place, since, g.ToList(), W)));
 
         var diffs = ranked.Where(v => v.LevelStart != null).Where(v => v.Difficulty != null && v.LevelStart < (v.Cap ?? Expansions.All[0].LevelCap))
@@ -307,6 +359,11 @@ public sealed class AskData
         {
             if (!cells.TryGetValue(v.Place, out var c)) cells[v.Place] = c = new Cells();
             double perLevel = v.ActiveMinutes / v.Levels, left = v.Levels, w = weight(v);
+            if (v.Completed && v.Difficulty != null)
+            {
+                (c.RunMin[v.LevelStart!.Value] ??= []).Add(v.ActiveMinutes);
+                (c.RunLv[v.LevelStart.Value] ??= []).Add(v.Levels * v.XpAt(v.LevelStart.Value));
+            }
             for (int L = v.LevelStart!.Value; left > 1e-9 && L <= BarCount; L++)
             {
                 double part = Math.Min(1, left), share = w * part / v.Levels;
@@ -337,11 +394,19 @@ public sealed class AskData
                 Enumerable.Range(1, BarCount).Select(L => c.N[L]).ToArray(),
                 Enumerable.Range(1, BarCount).Select(L => c.Last[L]).ToArray())
             {
+                Runs = c.RunMin.Any(x => x != null) ? new RunStats(Per(L => Median(c.RunMin[L])), Per(L => Median(c.RunLv[L]))) : null,
                 Extras = new LevelExtras(Per(L => Math.Round(c.RawMin[L] / 60, 3)), Per(L => PerHour(c.High, L)), Per(L => PerHour(c.Frag, L)),
                     Per(L => PerHour(c.Deaths, L)), Per(L => c.MinA[L] > 0 ? Math.Round(c.Kills[L] / c.MinA[L], 2) : 0),
                     Per(L => c.DpsDen[L] > 0 ? Math.Round(c.DpsNum[L] / c.DpsDen[L]) : 0)),
             };
         }).Where(p => p.Minutes.Any(m => m != null)).ToList();
+    }
+
+    private static double Median(List<double>? xs)
+    {
+        if (xs == null || xs.Count == 0) return 0;
+        var s = xs.Order().ToList();
+        return Math.Round(s.Count % 2 == 1 ? s[s.Count / 2] : (s[s.Count / 2 - 1] + s[s.Count / 2]) / 2, 3);
     }
 
     /// <summary>Running sums for one place, indexed by level (0 unused).</summary>
@@ -351,6 +416,7 @@ public sealed class AskData
             T5 = new double[BarCount + 1], High = new double[BarCount + 1], Frag = new double[BarCount + 1], Deaths = new double[BarCount + 1], Kills = new double[BarCount + 1],
             DpsNum = new double[BarCount + 1], DpsDen = new double[BarCount + 1];
         public readonly int[] N = new int[BarCount + 1];
+        public readonly List<double>?[] RunMin = new List<double>?[BarCount + 1], RunLv = new List<double>?[BarCount + 1];
         public readonly DateTime?[] Last = new DateTime?[BarCount + 1];
     }
 
@@ -358,19 +424,19 @@ public sealed class AskData
     public const int WindowLevels = 1;
 
     /// <summary>The levels a window around <paramref name="level"/> spans, for labels ("39-41").</summary>
-    public static string WindowOf(int level) => $"{Math.Max(1, level - WindowLevels)}-{Math.Min(49, level + WindowLevels)}";
+    public static string WindowOf(int level, int? cap = null) => $"{Math.Max(1, level - WindowLevels)}-{Math.Min((cap ?? CapHolding(level)) - 1, level + WindowLevels)}";
 
     /// <summary>
     /// Every place open at a level (zone gates) with play within <see cref="WindowLevels"/> of it, as rows like a band's:
     /// what Mote farm, "Is my damage normal" and Every place rank below the cap. Rates are at rank 0; Visits is the most
     /// visits behind any one of the levels. A source without extras (an older community file) gives minutes and motes only.
     /// </summary>
-    public List<BandStat> Near(int level, bool sincePatch) =>
+    public List<BandStat> Near(int level, bool sincePatch, int? cap = null) =>
         (sincePatch ? PlacesSincePatch : Places).Where(p => ZoneGates.Open(p.Place, level))
-            .Select(p => (p, W: p.Window(level))).Where(x => x.W != null).Select(x =>
+            .Select(p => (p, W: p.Window(level, cap: cap))).Where(x => x.W != null).Select(x =>
             {
                 var w = x.W!;
-                return new BandStat(WindowOf(level), x.p.Place, sincePatch, w.Visits, Math.Round(w.Hours ?? 0, 2), Math.Round(60 / w.Minutes, 2),
+                return new BandStat(WindowOf(level, cap), x.p.Place, sincePatch, w.Visits, Math.Round(w.Hours ?? 0, 2), Math.Round(60 / w.Minutes, 2),
                     Math.Round(w.T5PerHour, 2), Math.Round(w.HighTierPerHour, 2), Math.Round(w.FragmentsPerHour, 2), Math.Round(w.DeathsPerHour, 2),
                     Math.Round(w.KillsPerMinute, 2), Math.Round(w.Dps), w.Last ?? DateTime.MinValue)
                 { Exact = w.Exact };
@@ -450,7 +516,7 @@ public static class Ask
     /// trio being leveled. With <paramref name="pool"/> (the players who share), places only they have played join, and a
     /// place both have is read as yours and theirs together (<see cref="PoolVisits"/>).
     /// </summary>
-    public static Route Chain(AskData d, int from, int to, bool countMotes, double farmRate, Xp xpMultiplier = default, AskData? pool = null)
+    internal static Route Chain(AskData d, int from, int to, bool countMotes, double farmRate, Xp xpMultiplier = default, AskData? pool = null)
     {
         farmRate = Math.Max(1, farmRate);
         var mine = d.Places.GroupBy(p => p.Place).ToDictionary(g => g.Key, g => g.First());
@@ -612,21 +678,24 @@ public static class Ask
     /// The rows a level is ranked from: every place around it (±1 level, <see cref="AskData.Near"/>) below the cap, the cap's
     /// own rows at it. Never a 10-level band: those compared one place's play at 21–25 with another's at 26–30.
     /// </summary>
-    public static IEnumerable<BandStat> RowsAt(AskData d, int level, bool sincePatch) => level < Expansions.All[0].LevelCap
-        ? d.Near(level, sincePatch)
-        : level > Expansions.All[0].LevelCap ? []   // nothing farmed past the first cap until the bands read the new levels
-        : d.Bands.Where(b => b.Band == AskData.BandOf(level) && b.SincePatch == sincePatch && ZoneGates.Open(b.Place, level));
+    public static IEnumerable<BandStat> RowsAt(AskData d, int level, bool sincePatch, int? cap = null)
+    {
+        int c = cap ?? AskData.CapHolding(level);
+        return level < c ? d.Near(level, sincePatch, c)
+            : level > c ? []
+            : d.Bands.Where(b => b.Band == AskData.BandOf(level, c) && b.SincePatch == sincePatch && ZoneGates.Open(b.Place, level));
+    }
 
-    /// <summary>Mote farms at a level, most T5-eq per hour first (places that looted almost nothing, or rest on too little, are left out).</summary>
-    public static List<BandStat> Farms(AskData d, int level, bool sincePatch) =>
-        RowsAt(d, level, sincePatch).Where(b => b.T5PerHour >= 1 && Enough(d, b)).OrderByDescending(b => b.T5PerHour).ToList();
+    /// <summary>Mote farms at a level, most T5-eq per hour first (places that looted almost nothing, or rest on too little, are left out). <paramref name="cap"/> is the asker's (null: the lowest cap holding the level).</summary>
+    public static List<BandStat> Farms(AskData d, int level, bool sincePatch, int? cap = null) =>
+        RowsAt(d, level, sincePatch, cap).Where(b => b.T5PerHour >= 1 && Enough(d, b)).OrderByDescending(b => b.T5PerHour).ToList();
 
     /// <summary>Total crawls at a level (whether ranked as a farm or not), so views distinguish "too few yet" from "none".</summary>
-    public static int FarmCrawls(AskData d, int level, bool sincePatch) => RowsAt(d, level, sincePatch).Sum(b => b.Crawls);
+    public static int FarmCrawls(AskData d, int level, bool sincePatch, int? cap = null) => RowsAt(d, level, sincePatch, cap).Sum(b => b.Crawls);
 
     /// <summary>Your damage per active second in each place at a level, highest first.</summary>
-    public static List<BandStat> Damage(AskData d, int level) =>
-        RowsAt(d, level, false).Where(b => b.Dps > 0 && b.T5PerHour >= 1 && Enough(d, b)).OrderByDescending(b => b.Dps).ToList();
+    public static List<BandStat> Damage(AskData d, int level, int? cap = null) =>
+        RowsAt(d, level, false, cap).Where(b => b.Dps > 0 && b.T5PerHour >= 1 && Enough(d, b)).OrderByDescending(b => b.Dps).ToList();
 
     /// <summary>The difficulty comparison nearest a level (the player's own, by default).</summary>
     public static DifficultyCompare? NearestDifficulty(AskData d, int level) =>

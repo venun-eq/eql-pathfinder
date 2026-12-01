@@ -8,8 +8,9 @@ namespace EqlPathfinder.App;
 /// In-app updates from a Velopack release feed: releases.win.json (regular releases) and, for copies in the beta,
 /// releases.beta.json too. The feed is a static web address, or for this PC the releases\ folder it builds into.
 /// Checks 20 s after start and every 3 hours, and for a folder feed also as soon as a new release lands in it.
-/// A downloaded update installs the next time Pathfinder starts, by itself once it's safe (App.MaybeInstallUpdate: the game
-/// closed a while, Pathfinder out of sight), or right away from "Restart to update".
+/// A downloaded update installs only when the player clicks "Restart to update" (the title-bar pill, Settings, the tray),
+/// or at the next start the player makes (Velopack's start-up apply in Program.Main). Nothing installs on a timer, on
+/// Exit or while the window is hidden: an install mid-game pulled players out of full-screen games (report #34).
 /// </summary>
 internal sealed class Updater : IDisposable
 {
@@ -37,6 +38,9 @@ internal sealed class Updater : IDisposable
 
     /// <summary>Raised on a worker thread when an update finished downloading in the background.</summary>
     public event Action<VelopackAsset>? Downloaded;
+
+    /// <summary>Raised on a worker thread when a background check ends, whatever it found.</summary>
+    public event Action? BackgroundCheckEnded;
 
     public string Feed { get; }
     public bool Enabled => _mgr != null;
@@ -160,20 +164,17 @@ internal sealed class Updater : IDisposable
             AppSettings.LogError("update check", ex);
             return Outcome.Failed;
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+            if (!interactive) BackgroundCheckEnded?.Invoke();
+        }
     }
 
-    /// <summary>Exits, installs the downloaded update and starts the new version (with <paramref name="args"/>).</summary>
+    /// <summary>Exits, installs the downloaded update and starts the new version (with <paramref name="args"/>). The one place an update installs from.</summary>
     public void RestartToUpdate(string[]? args = null)
     {
         if (_mgr != null && Pending != null) (_pendingFrom ?? _mgr).ApplyUpdatesAndRestart(Pending, args);
-    }
-
-    /// <summary>The first line of a release's notes, for a notification.</summary>
-    public static string Headline(string? markdown)
-    {
-        var line = (markdown ?? "").Split('\n').Select(l => l.Trim().TrimStart('#', '-', '*', ' ')).FirstOrDefault(l => l.Length > 0) ?? "";
-        return line.Length > 160 ? line[..157] + "…" : line;
     }
 
     /// <summary>Notes saved when the update that just installed was downloaded (version, then markdown).</summary>

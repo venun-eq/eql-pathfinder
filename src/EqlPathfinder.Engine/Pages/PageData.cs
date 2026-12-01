@@ -58,14 +58,24 @@ public sealed record PageSettings
     public required string? Version { get; init; }
     public required string? PendingUpdate { get; init; }
     public required bool UpdatesEnabled { get; init; }
+    /// <summary>"checking", "latest" or "failed" after a check the player asked for; null otherwise. A pending update wins over it.</summary>
+    public required string? UpdateCheck { get; init; }
+    /// <summary>The What's new to show after an update (null: none waiting), drawn as a dialog over the page.</summary>
+    public required PageWhatsNew? WhatsNew { get; init; }
     public required string? LogsDir { get; init; }
     public required string? Character { get; init; }
     public required bool GameRunning { get; init; }
     public required bool Beta { get; init; }
     public required bool OnBetaBuild { get; init; }
+    /// <summary>The one switch for routes (<see cref="RouteSwitch"/>): every page reads this, none reads Beta for routes.</summary>
+    public bool Routes => RouteSwitch.On(Beta);
+    /// <summary>True once routes are on for everyone: the pages drop "beta" from routes' words.</summary>
+    public bool RoutesForEveryone => RouteSwitch.ForEveryone;
     public required bool ShareEnabled { get; init; }
     public required bool Usage { get; init; }
     public required IReadOnlyList<string> NoticesSeen { get; init; }
+    /// <summary>The PC's answer to "Do you own Kunark?" in the words the buttons post: "owned", "notOwned" or "unsure" (<see cref="Tracking.Ownership.Word"/>).</summary>
+    public required string KunarkChoice { get; init; }
     /// <summary>
     /// The last Campaign edit the window has finished with (saved, dropped or failed), by the number the page sent it
     /// with: the page stops showing its unsaved copy at this number, whether or not the plan changed. 0 before any.
@@ -75,6 +85,9 @@ public sealed record PageSettings
 
 /// <summary>One of Settings' fragment values: how high mote-fed gear goes, and the value that makes.</summary>
 public sealed record PageFragmentChoice(int Goal, double Value);
+
+/// <summary>What's new: the version, the one before it (null: not known), the release notes as saved (null: none), and whether the first re-read is running.</summary>
+public sealed record PageWhatsNew(string Version, string? From, string? Notes, bool Rereading);
 
 /// <summary>An overlay's row on the Settings page: what it is, and the player's choices for it.</summary>
 public sealed record PageOverlay
@@ -86,6 +99,21 @@ public sealed record PageOverlay
     public required bool Locked { get; init; }
     public required double Opacity { get; init; }
     public required IReadOnlyDictionary<string, string> Options { get; init; }
+}
+
+/// <summary>
+/// Where routes turn on. Until 1.0 it is Join the beta, on any build (no beta builds ship: docs/specs/routes-follow-beta.md); release-1-0 sets <see cref="ForEveryone"/>
+/// and routes are on for every player, with the words that no longer say "beta".
+/// </summary>
+public static class RouteSwitch
+{
+    /// <summary>Routes for everyone (1.0). False until release-1-0 flips it.</summary>
+    public static bool ForEveryone => false;
+
+    public static bool On(bool beta) => On(beta, ForEveryone);
+
+    /// <summary>The same rule with the flag given, so a test can try both.</summary>
+    public static bool On(bool beta, bool forEveryone) => forEveryone || beta;
 }
 
 /// <summary>The page data: the one message without a <c>kind</c>, which every page draws from.</summary>
@@ -100,9 +128,24 @@ public static class PageData
     /// <param name="campaign">The player's Plan → Campaign.</param>
     /// <param name="settings">Read by the app on its own thread, before the query.</param>
     /// <param name="planner">The new planner's switch, carries and card, in the beta only (<see cref="PlannerSwitch.PageInput"/>).</param>
-    public static object Build(TrackerService s, LiveSnapshot? snapshot, CampaignPlan? campaign, PageSettings settings, PlannerInput? planner = null)
+    /// <param name="route">The route in force (<see cref="TrackerService.RouteInForce"/>), in the beta only; null off it.</param>
+    /// <param name="routePrefs">The saved route choice the beta's Home follows: the one <paramref name="route"/> was built from (null: nothing saved).</param>
+    public static object Build(TrackerService s, LiveSnapshot? snapshot, CampaignPlan? campaign, PageSettings settings, PlannerInput? planner = null, Func<TrackerService, object>? route = null, RoutePrefs? routePrefs = null)
     {
         var history = s.History(5000);
+        if (route != null)
+            return new
+            {
+                character = s.Logs.Name,
+                server = s.Logs.Server,
+                fragmentValue = s.FragmentValue,
+                generated = DateTime.Now,
+                snapshot,
+                history,
+                reinc = s.ReincarnationData(campaign, history, planner, routes: true, route: routePrefs),
+                settings,
+                route = route(s),
+            };
         return new
         {
             character = s.Logs.Name,
@@ -111,9 +154,7 @@ public static class PageData
             generated = DateTime.Now,
             snapshot,
             history,
-            drops = s.NotableDrops(5000),
-            ledger = s.LootLedger(),
-            reinc = s.ReincarnationData(campaign, history, planner),
+            reinc = s.ReincarnationData(campaign, history, planner, routes: settings.Routes),
             settings,
         };
     }

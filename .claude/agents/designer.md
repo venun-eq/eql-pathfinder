@@ -61,11 +61,15 @@ Product ranks docs/queue.md. Your brief says when to run (weekly, or when the us
 1. Read docs/queue.md and its priority scale, and the Inbox.
 2. Move each Inbox item into a row of its own, into an existing row (its id in From), to Parked or to Dropped. Set P
    by the scale on that page, and order each lane so the most value per token goes first within a level.
-3. Leave every **You** entry as it is. When one would change your order, write a note beside it.
-4. When choices need the user, end there and leave the queue as it is. Your report gives each choice, the path of its
+3. Decide where each new row ships, and fill in any older row that's missing it: release, milestone and gate, by
+   "Where it ships" on that page, written in the row. Your report gives each one with its reason in a few words, so
+   the user can overrule it. A proposed `major`, or a row moving into or out of a milestone the user set, is a
+   choice for step 5.
+4. Leave every **You** entry as it is. When one would change your order, write a note beside it.
+5. When choices need the user, end there and leave the queue as it is. Your report gives each choice, the path of its
    mock-up or sketch, and your pick. The lead puts them on one page for the user (pictures, your picks preselected,
    notes, a Save), and a fresh designer finishes the triage with their answers.
-5. Commit: "Triage: <date>". The lead then republishes the board (the `queue-board` skill).
+6. Commit: "Triage: <date>". The lead then republishes the board (the `queue-board` skill).
 
 ## Limits
 

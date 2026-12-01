@@ -5,7 +5,14 @@ using EqlPathfinder.Engine.Parsing;
 namespace EqlPathfinder.Engine.Combat;
 
 /// <summary>Someone else's hit: a group member, their pet, or a mob hitting one of them.</summary>
-public sealed record OtherDamage(DateTime Time, string Actor, string Target, int Amount, string? Ability, bool Critical) : LogEvent(Time);
+/// <param name="Tick">A damage-over-time tick ("X has taken N damage from <spell> by <actor>.").</param>
+public sealed record OtherDamage(DateTime Time, string Actor, string Target, int Amount, string? Ability, bool Critical, bool Tick = false) : LogEvent(Time);
+
+/// <summary>
+/// Your cast stopped: "Your Odium X spell is interrupted." or "Your spell fizzles!" / "Your Odium X spell fizzles!".
+/// <see cref="Spell"/> is null when the line doesn't name it (the cast last begun).
+/// </summary>
+public sealed record CastStopped(DateTime Time, string? Spell) : LogEvent(Time);
 
 /// <summary>A heal. <see cref="Actor"/> is "You" for yours; <see cref="Target"/> is "you" when it landed on you.</summary>
 public sealed record HealLanded(DateTime Time, string Actor, string Target, int Amount, string Ability) : LogEvent(Time);
@@ -17,7 +24,11 @@ public sealed record SpellHitYou(DateTime Time, string From, int Amount, string 
 /// A swing that did no damage (a miss, dodge, parry, riposte or block) or a resisted spell: no numbers, but it shows the
 /// fight is on. <see cref="Actor"/> is "You" for yours; <see cref="Target"/> is "YOU" when it was at you.
 /// </summary>
-public sealed record Swing(DateTime Time, string Actor, string Target) : LogEvent(Time);
+public enum SwingStop { Miss, Dodge, Parry, Riposte, Block, Resist }
+
+/// <param name="Ability">The row it counts on: the verb's skill ("Kick", "Archery", else "Melee"), or the resisted spell without its rank.</param>
+/// <param name="Stop">What stopped it.</param>
+public sealed record Swing(DateTime Time, string Actor, string Target, string Ability, SwingStop Stop) : LogEvent(Time);
 
 /// <summary>
 /// The fight meter's extra lines, tried only when <see cref="LineParser"/> found nothing: other fighters' damage and
@@ -31,6 +42,14 @@ public static partial class CombatParser
     public static LogEvent? Parse(in LogLine line)
     {
         var b = line.Body;
+        // Before the length guard: "Your spell fizzles!" is 19 characters. Observed: "is interrupted"; the fizzle's shape is not (docs/log-formats.md).
+        if (b.StartsWith("Your ", O))
+        {
+            if (b == "Your spell fizzles!") return new CastStopped(line.Time, null);
+            if (b == "Your spell is interrupted.") return new CastStopped(line.Time, null);
+            if (b.EndsWith(" spell is interrupted.", O)) return new CastStopped(line.Time, LineParser.StripRank(b[5..^22]));
+            if (b.EndsWith(" spell fizzles!", O)) return new CastStopped(line.Time, LineParser.StripRank(b[5..^15]));
+        }
         if (b.Length < 20 || b.Contains(", '", O)) return null;   // chat
         if (b.Contains(" points of ", O) || b.Contains(" point of ", O))
         {
@@ -56,15 +75,22 @@ public static partial class CombatParser
         {
             // "You try to crush a zombie, but miss!" / "A zombie tries to hit YOU, but YOU dodge!" (not "…, but you are protected.")
             var m = SwingRx().Match(b);
-            return m.Success ? new Swing(line.Time, LineParser.NormalizeMob(m.Groups["a"].Value), LineParser.NormalizeMob(m.Groups["t"].Value)) : null;
+            if (!m.Success) return null;
+            string k = m.Groups["k"].Value;
+            var stop = k.StartsWith("dodge", O) ? SwingStop.Dodge : k.StartsWith("parr", O) ? SwingStop.Parry
+                : k.StartsWith("riposte", O) ? SwingStop.Riposte : k.StartsWith("block", O) ? SwingStop.Block : SwingStop.Miss;
+            return new Swing(line.Time, LineParser.NormalizeMob(m.Groups["a"].Value), LineParser.NormalizeMob(m.Groups["t"].Value),
+                LineParser.MeleeSkill(m.Groups["v"].Value) ?? "Melee", stop);
         }
         if (b.EndsWith('!') && b.Contains(" resist", O))
         {
             // "A gnoll resisted your Ignite!" / "A gnoll resisted Labtik's Strike III!" / "You resist a gnoll's Root!"
             var m = ResistedRx().Match(b);
-            if (m.Success) return new Swing(line.Time, m.Groups["a"].Value == "your" ? "You" : m.Groups["a"].Value, LineParser.NormalizeMob(m.Groups["t"].Value));
+            if (m.Success)
+                return new Swing(line.Time, m.Groups["a"].Value == "your" ? "You" : m.Groups["a"].Value, LineParser.NormalizeMob(m.Groups["t"].Value),
+                    LineParser.StripRank(m.Groups["s"].Value), SwingStop.Resist);
             m = YouResistRx().Match(b);
-            return m.Success ? new Swing(line.Time, LineParser.NormalizeMob(m.Groups["a"].Value), "YOU") : null;
+            return m.Success ? new Swing(line.Time, LineParser.NormalizeMob(m.Groups["a"].Value), "YOU", LineParser.StripRank(m.Groups["s"].Value), SwingStop.Resist) : null;
         }
         if (b.Contains(" healed ", O))
         {
@@ -80,7 +106,7 @@ public static partial class CombatParser
             var m = OtherDotRx().Match(b);
             if (m.Success)
                 return new OtherDamage(line.Time, m.Groups["a"].Value, LineParser.NormalizeMob(m.Groups["t"].Value), Int(m),
-                    LineParser.StripRank(m.Groups["s"].Value), Crit(m));
+                    LineParser.StripRank(m.Groups["s"].Value), Crit(m), true);
         }
         return null;
     }
@@ -106,12 +132,12 @@ public static partial class CombatParser
     [GeneratedRegex(@"^(?<t>.+?) has taken (?<n>\d+) damage from (?<s>.+?) by (?<a>[A-Z][a-z]+)\.(?: \((?<tag>[^)]+)\))*$", RegexOptions.CultureInvariant)]
     private static partial Regex OtherDotRx();
 
-    [GeneratedRegex(@"^(?<a>.+?) tr(?:y|ies) to [a-z]+ (?:on )?(?<t>.+?), but (?:miss|.+ (?:dodges?|parr(?:y|ies)|ripostes?|blocks?)!)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<a>.+?) tr(?:y|ies) to (?<v>[a-z]+) (?:on )?(?<t>.+?), but (?:miss|.+ (?<k>dodges?|parr(?:y|ies)|ripostes?|blocks?)!)", RegexOptions.CultureInvariant)]
     private static partial Regex SwingRx();
 
-    [GeneratedRegex(@"^(?<t>.+?) resisted (?:(?<a>your)|(?<a>[A-Z][a-z]+)'s) .+!$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<t>.+?) resisted (?:(?<a>your)|(?<a>[A-Z][a-z]+)'s) (?<s>.+)!$", RegexOptions.CultureInvariant)]
     private static partial Regex ResistedRx();
 
-    [GeneratedRegex(@"^You resist (?<a>.+?)'s .+!$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^You resist (?<a>.+?)'s (?<s>.+)!$", RegexOptions.CultureInvariant)]
     private static partial Regex YouResistRx();
 }

@@ -122,10 +122,4 @@ public class NextRankingServiceTests
         }
     }
 
-    /// <summary>The service's clock, fixed: the crawls' times and the service's "now" come from one instant, so the time of day the suite runs at can't move a crawl across midnight.</summary>
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(now, TimeZoneInfo.Local.GetUtcOffset(now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
-    }
 }

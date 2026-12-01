@@ -29,13 +29,13 @@ public class UpgradeTests
                 old.Offsets[log] = new FileInfo(log).Length;
                 store.Commit(logs.Key, new PathfinderStore.Batch(), old);
 
-                using var svc = new TrackerService(store, logs, new TrackerOptions());
+                using var svc = new TrackerService(store, logs, new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 18, 13, 0, 0)));
                 Assert.True(svc.HasHistory);
                 Assert.True(svc.NeedsRebuild);
                 await svc.ImportHistoryAsync();
                 Assert.False(svc.NeedsRebuild);
 
-                using var again = new TrackerService(store, logs, new TrackerOptions());
+                using var again = new TrackerService(store, logs, new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 18, 13, 0, 0)));
                 Assert.False(again.NeedsRebuild);
                 var roster = await again.Query(s => s.ReincarnationData());
                 Assert.NotNull(roster);
@@ -63,7 +63,7 @@ public class UpgradeTests
             var old = new Checkpoint { State = new EngineState { Character = "Venun", Version = 9 } };
             old.Offsets[log] = new FileInfo(log).Length;
             store.Commit(logs.Key, new PathfinderStore.Batch(), old);
-            using var svc = new TrackerService(store, logs, new TrackerOptions());
+            using var svc = new TrackerService(store, logs, new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 18, 13, 0, 0)));
             Assert.True(svc.HasHistory);
             Assert.True(svc.NeedsRebuild);
         }

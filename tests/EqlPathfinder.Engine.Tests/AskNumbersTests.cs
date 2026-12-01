@@ -90,7 +90,7 @@ public class FarmRateValueTests
             File.WriteAllText(log, "");
             var o = new EqlPathfinder.Engine.Tracking.TrackerOptions { FarmRateMode = "manual", FarmRateManual = 120 };
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), o);
+            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), o, new FixedClock(FixedClock.Day));
             Assert.Equal(120, svc.FarmRateNow());
             o.FarmRateManual = 90;
             Assert.Equal(90, svc.FarmRateNow());

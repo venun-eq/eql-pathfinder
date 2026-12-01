@@ -96,15 +96,19 @@ public static class ShareBuilder
         bool After(DateTime t) => since == null || t >= since;
         var play = facts ?? PlayFacts.From(visits, s);
         var killsByVisit = kills.Where(k => k.VisitId != null).GroupBy(k => k.VisitId!).ToDictionary(g => g.Key, g => g.OrderBy(k => k.Time).ToList());
-        var field = FieldHunts.From(kills.Where(k => k.VisitId == null && After(k.Time)), o);
+        // The open world goes as it was sent before open-world visits (decisions 6-7, until open-world-share): hunts made from the kills of
+        // the open-world visits, the one still open included, by the rule that cut them before, and never an open-world visit as an instance.
+        var openIds = visits.Where(v => v.OpenWorld).Select(v => v.Id).ToHashSet(StringComparer.Ordinal);
+        bool OpenKill(KillRecord k) => k.VisitId == null || openIds.Contains(k.VisitId);
+        var field = FieldHunts.From(kills.Where(k => OpenKill(k) && After(k.Time)).Select(k => k with { VisitId = null }), o);   // FieldHunts takes kills with no visit
         // Play during a bonus-XP event goes marked ("bonus": true), so the community job can leave it out: a bonus makes a place
         // look faster than it is. Only marked units carry the field, so nothing else changes on the wire.
         bool? Bonus(DateTime from, DateTime to) => play.DuringBonus(from, to) ? true : null;
-        var openKills = kills.Where(k => k.VisitId == null).OrderBy(k => k.Time).ToList();
+        var openKills = kills.Where(OpenKill).OrderBy(k => k.Time).ToList();
 
         // One order for everything, in place of clock times.
         // Dungeon Crawls, and any other instance with a kill in it ("kind": "crawl" or "instance").
-        var crawlVisits = visits.Where(v => v.Closed && (v.Difficulty != null || v.Kills > 0) && !v.PlayedOnACapLoadout(o.CapOn(v)) && After(v.Start))
+        var crawlVisits = visits.Where(v => v.Closed && !v.OpenWorld && (v.Difficulty != null || v.Kills > 0) && !v.PlayedOnACapLoadout(o.CapOn(v)) && After(v.Start))
             .OrderBy(v => v.Start).ToList();
         var reincs = s.Roster.Classes.Values.SelectMany(i => i.Seen.Select(t => (Time: t, Kind: "class", i.Name)))
             .Concat(s.Roster.Races.Values.SelectMany(i => i.Seen.Select(t => (Time: t, Kind: "race", i.Name))))

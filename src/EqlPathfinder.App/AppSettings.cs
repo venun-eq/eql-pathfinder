@@ -105,6 +105,9 @@ public sealed class AppSettings : EqlPathfinder.Engine.Analysis.IPlannerSettings
     /// </summary>
     public Dictionary<string, Dictionary<string, EqlPathfinder.Engine.Tracking.EnteredCount>> EnteredCounts { get; set; } = new();
 
+    /// <summary>The version that started last, and the What's new waiting to be seen for it (docs/specs/update-on-click.md).</summary>
+    public EqlPathfinder.Engine.Updates.WhatsNewState WhatsNew { get; set; } = new();
+
     /// <summary>The welcome tour version this copy has shown (0 = none yet).</summary>
     public int WelcomeSeen { get; set; }
 
@@ -179,6 +182,25 @@ public sealed class AppSettings : EqlPathfinder.Engine.Analysis.IPlannerSettings
     /// plan is "no plan yet". Campaigns above holds the old planner's plans, which are never read: the card's Got it removes them.
     /// </summary>
     public Dictionary<string, EqlPathfinder.Engine.Analysis.NewCampaignPlan> NewCampaigns { get; set; } = new();
+
+    /// <summary>
+    /// How each character likes to level, with its pins (Name_server): what Use this route and the Settings and tour questions save. No entry: never chose.
+    /// A word a later version writes is kept as it is and read as Like you play.
+    /// </summary>
+    public Dictionary<string, EqlPathfinder.Engine.Analysis.RoutePrefs> Routes { get; set; } = new();
+
+    /// <summary>Whether the player owns each expansion past the first (name to choice), one for the PC. No entry: no choice, read as assumed. Words and a day, never the engine's number (kunark-owned-answer).</summary>
+    public Dictionary<string, EqlPathfinder.Engine.Tracking.OwnedChoice> OwnedExpansions { get; set; } = new();
+
+    public EqlPathfinder.Engine.Analysis.RoutePrefs? RoutesFor(string? character) =>
+        Routes.FirstOrDefault(kv => kv.Key.Equals(character, StringComparison.OrdinalIgnoreCase)).Value;
+
+    /// <summary>Replaces the entry (never edits its lists: the tracker thread may be reading it).</summary>
+    public void SetRoutes(string character, EqlPathfinder.Engine.Analysis.RoutePrefs prefs)
+    {
+        foreach (var k in Routes.Keys.Where(k => k.Equals(character, StringComparison.OrdinalIgnoreCase)).ToList()) Routes.Remove(k);
+        Routes[character] = prefs;
+    }
 
     public EqlPathfinder.Engine.Upgrades.MoteBank BankFor(string? character) =>
         Banks.FirstOrDefault(kv => kv.Key.Equals(character, StringComparison.OrdinalIgnoreCase)).Value ?? new();

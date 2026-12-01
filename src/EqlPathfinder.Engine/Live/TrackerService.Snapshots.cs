@@ -19,6 +19,7 @@ public sealed partial class TrackerService
         {
             var all = new List<Visit>(_history);
             if (_engine.State.Current is { } c) all.Add(c);
+            if (_engine.State.Left is { } left) all.Add(left);
             return all;
         }
     }
@@ -59,8 +60,9 @@ public sealed partial class TrackerService
 
         double? levelPct = s.LevelPositionKnown ? Math.Min(100, s.KillPercentInLevel) : null;
         double? nextLevelMin = EstimateNextLevelMinutes(farming, levelPct, curStats, pace);
-        var jv = BuildActiveJourneyView(s, CapNow);
-        var next = CachedNextStep(history, cur, farming, farmRate, s, now);
+        var where = NowFor(o.Route, o.Routes);   // the one answer for where you are: the header and Next read it
+        var jv = BuildActiveJourneyView(where, Journeys(), CapNow);
+        var next = CachedNextStep(history, cur, farming, farmRate, s, now, where);
 
         var chain = new List<Visit>(history.TakeLast(60));
         if (cur != null) chain.Add(cur);
@@ -78,7 +80,9 @@ public sealed partial class TrackerService
             s.LastTime is { } t && (now - t).TotalMinutes > 5, _importing, _importPercent,
             farming ? "farming" : "leveling", curStats, cost, notKnown ? null : pace, levelPct, nextLevelMin,
             effectiveNext, jv, SessionStats.From(session, eff, o), sessionDrops, recent, _highTier.ToList(),
-            s.Looted.T5(o.FragmentValue), s.Looted.HighTierT5(o.FragmentValue), o.FragmentValue, s.Loadout);
+            s.Looted.T5(o.FragmentValue), s.Looted.HighTierT5(o.FragmentValue), o.FragmentValue, s.Loadout,
+            curStats != null && !farming ? where.TryForCrawl(cur!.BaseZone, cur.Difficulty, cur.LevelStart, s.Level) : null)
+        { CapNotOwned = CapNotOwned, OnRoute = where.Route != null };
     }
 
     private bool IsFarmingMode(int? level, int levelCap) => ModeSetting switch
@@ -103,23 +107,24 @@ public sealed partial class TrackerService
         return lvh is > 0.1 ? (100 - pct) / 100 / lvh.Value * 60 : null;
     }
 
-    private JourneyView? BuildActiveJourneyView(EngineState s, int levelCap)
+    private static JourneyView? BuildActiveJourneyView(NowAnswer where, IReadOnlyList<Journey> journeys, int levelCap)
     {
-        var active = Journeys().FirstOrDefault(j => !j.Done && s.Trio != null && j.TrioKey == ClassNames.TrioKey(s.Trio));
-        return active == null ? null : new JourneyView(active.Trio, active.Race, s.Level ?? active.LevelNow, levelCap, active.ActiveHours, active.EtaHours, active.EtaNote);
+        if (where.JourneyIndex is not { } at) return null;   // the relevel the loadout plays: one rule, HomeState's
+        var active = where.WithHours(journeys)[at];
+        return new JourneyView(active.Trio, active.Race, active.Level, levelCap, active.ActiveHours, active.EtaHours, active.EtaNote);
     }
 
-    private NextStep? CachedNextStep(List<Visit> history, Visit? cur, bool farming, double farmRate, EngineState s, DateTime now)
+    private NextStep? CachedNextStep(List<Visit> history, Visit? cur, bool farming, double farmRate, EngineState s, DateTime now, NowAnswer where)
     {
         if (cur != null && !cur.Completed) return null;
-        // Include _revision so Reward Chest loot and trailing kills after "completed" update the done card immediately.
-        var key = $"{history.Count}|{s.Level}|{cur?.Id}|{_revision}|{farming}|{farmRate}|{SettingsKey()}|{now:yyyyMMddHH}";
-        if (_nextCache.Key != key) _nextCache = (key, BuildNext(history, cur, farming, s));
+        // Include _revision so Reward Chest loot and trailing kills after "completed" update the done card immediately; the route is the answer's key (its choices, pins and cells).
+        var key = $"{history.Count}|{s.Level}|{cur?.Id}|{_revision}|{farming}|{farmRate}|{SettingsKey()}|{now:yyyyMMddHH}|{where.Key}";
+        if (_nextCache.Key != key) _nextCache = (key, BuildNext(history, cur, farming, s, where));
         return _nextCache.Value;
     }
 
     /// <summary>Between crawls: how the last one ranked, and the best next choice from your history (<see cref="NextRanking"/>).</summary>
-    private NextStep? BuildNext(List<Visit> history, Visit? finished, bool farming, EngineState s)
+    private NextStep? BuildNext(List<Visit> history, Visit? finished, bool farming, EngineState s, NowAnswer where)
     {
         var o = _options;
         VisitStats? lastStats = null;
@@ -141,7 +146,7 @@ public sealed partial class TrackerService
         IReadOnlyList<NextOption> choices = [];
         NextStep? BuildStep() => lastStats == null && choices.Count == 0
             ? null
-            : new NextStep { Last = lastStats, Place = place, Of = of, Options = choices, LastPace = judged?.Pace, LastPlace = judged?.Place, LastNotClear = judged?.NotClear, LastKind = judged?.Kind, LastFarm = judged?.Farm, LastBoss = lastStats?.Boss };
+            : new NextStep { Last = lastStats, Place = place, Of = of, Options = choices, LastPace = judged?.Pace, LastPlace = judged?.Place, LastNotClear = judged?.NotClear, LastKind = judged?.Kind, LastFarm = judged?.Farm, LastLevels = judged?.Levels, OnRoute = where.Route != null, LastBoss = lastStats?.Boss };
 
         // Where next comes from Ask's tables (instances: the overlay is between crawls), so the overlay, Home and the Ask page
         // give one answer: older visits fade, pre-nerf DDD is left out, levels are for the XP your trio needs.
@@ -156,7 +161,8 @@ public sealed partial class TrackerService
         if (s.Level is not { } level || level >= CapNow) return BuildStep();
         // What the player is doing ranks the next place: the last visit played for motes ranks by cost against farming, else by speed.
         bool motes = judged != null ? VisitKinds.ByMotes(judged.Kind) : last != null && last.Difficulty is { } lastDiff && o.FarmDifficulties.Contains(lastDiff);
-        choices = NextRanking.Leveling(d, level, CapNow, motes, FarmRateNow(), xp, lastLabel);
+        var stops = where.Route != null ? where.Next.Select(st => (st.Place, st.From, st.Try ? $"a try · to {st.To}" : st.Know is { } know ? $"{know} · to {st.To}" : null)).ToList() : null;   // the beta: the answer's first two stops
+        choices = NextRanking.Leveling(d, level, CapNow, motes, FarmRateNow(), xp, lastLabel, stops);
         return BuildStep();
     }
 
@@ -202,7 +208,7 @@ public sealed partial class TrackerService
 
     private Verdict? Judge(Visit v, VisitStats st)
     {
-        if (v.Difficulty == null || v.LevelStart == null) return null;
+        if (v.Difficulty == null && !v.OpenWorld || v.LevelStart == null || v.OpenWorld && v.BaseZone == "") return null;
         if (st.Raid) return new(VisitKinds.Raid, null, null, null);
         var (instances, byId, byPlace) = PaceData();
         if (!byId.TryGetValue(v.Id, out var run))
@@ -213,7 +219,7 @@ public sealed partial class TrackerService
             run = LevelingSegment.From(st, facts.RankAt(trio, v.Start), facts.PartyShare(v.Id)) with { Trio = trio, RankAtLevel = facts.RankByLevel(trio, v.Start, _options), Cap = _options.CapOn(v) };
         }
         return Verdicts.Judge(run, instances, byPlace.GetValueOrDefault(run.Place) ?? [], _options.FarmDifficulties, _options,
-            grouped => CommunityForYou()?.For("instances", grouped ? "group" : "solo"));
+            grouped => CommunityForYou()?.For("instances", grouped ? "group" : "solo"), levelsToo: true);   // the overlay judges levels/h below the cap for everyone (overlay-rows)
     }
 
     /// <summary>Every closed crawl judged, for History; rebuilt when Ask's segments or the farmed difficulties change.</summary>
@@ -230,5 +236,5 @@ public sealed partial class TrackerService
 
     /// <summary>Judges an in-progress visit with the same <see cref="Judge"/> rules as History, or null if lacking difficulty/level.</summary>
     private PaceCheck? PaceOf(Visit v, VisitStats st) =>
-        Judge(v, st) is { } j ? new PaceCheck(j.Kind, j.Pace, j.Place, j.Farm, st.Boss) : null;
+        Judge(v, st) is { } j ? new PaceCheck(j.Kind, j.Pace, j.Place, j.Farm, st.Boss) { Levels = j.Levels } : null;
 }

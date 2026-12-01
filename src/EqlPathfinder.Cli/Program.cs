@@ -457,6 +457,7 @@ void PrintCrawls()
 {
     var visits = sink.Visits.Where(v => InRange(v.Start)).ToList();
     if (engine.State.Current is { } cur && InRange(cur.Start)) visits.Add(cur);
+    if (engine.State.Left is { } left && InRange(left.Start)) visits.Add(left);
     Console.WriteLine($"{"Start",-11} {"Trio",-11} {"Zone",-26} {"D",1} {"Lvl",-5} {"Min",5} {"Idle",4} {"Rst",4} {"Levels",-8} {"Lv/h",4} {"T5",5} {"Chest",5} {"T5/h",5} {"Hi",3} {"Kills",5} {"K/m",4} {"DPS",5} {"fDPS",5} {"TTK",4} {"Done",4} {"Dth",3}");
     var now = engine.State.LastTime ?? DateTime.Now;
     foreach (var v in visits)
@@ -523,6 +524,7 @@ void PrintReincarnations()
     var st = engine.State;
     var all = sink.Visits.ToList();
     if (st.Current != null) all.Add(st.Current);
+    if (st.Left != null) all.Add(st.Left);
     Console.WriteLine("ROSTER (rank, level)");
     Console.WriteLine("  " + string.Join("  ", ClassNames.All.Select(c => { var i = st.Roster.Classes.GetValueOrDefault(c.Abbrev); return $"{c.Abbrev} r{i?.Rank ?? 0} L{i?.Level?.ToString() ?? "?"}"; })));
     Console.WriteLine("  " + string.Join("  ", st.Roster.Races.Values.Where(r => r.Rank > 0).Select(r => $"{r.Name} r{r.Rank} L{r.Level?.ToString() ?? "?"}")));

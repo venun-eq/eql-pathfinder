@@ -26,7 +26,7 @@ public static class ActiveTime
     }
 
     /// <summary>Seconds from one moment to another with the time spent outside the instance taken out.</summary>
-    private static double Counted(double from, double to, IReadOnlyList<(double From, double To)> pauses)
+    public static double Counted(double from, double to, IReadOnlyList<(double From, double To)> pauses)
     {
         double s = Math.Max(0, to - from);
         foreach (var (pf, pt) in pauses)
@@ -43,6 +43,20 @@ public static class ActiveTime
         double S(DateTime t) => (t - v.Start).TotalSeconds;
         return Minutes(v.CrawlSeconds(now), v.KillTimes.Select(S).ToList(), S(v.IdleEnd(now)),
             v.Pauses.Select(p => (S(p.From), S(p.To))).ToList(), thresholdSeconds);
+    }
+
+    /// <summary>
+    /// A visit's active minutes up to <paramref name="upTo"/> (a ding): the same idle rule and pauses, the kills up to it, and the time after it left
+    /// out. At or past the visit's end it is <see cref="Minutes(Visit, double, DateTime)"/>.
+    /// </summary>
+    public static double MinutesTo(Visit v, double thresholdSeconds, DateTime now, DateTime upTo)
+    {
+        double S(DateTime t) => (t - v.Start).TotalSeconds;
+        var pauses = v.Pauses.Select(p => (S(p.From), S(p.To))).ToList();
+        var end = v.IdleEnd(now);
+        if (upTo > end) upTo = end;
+        double crawl = Math.Max(0, v.CrawlSeconds(now) - Counted(S(upTo), S(end), pauses));
+        return Minutes(crawl, v.KillTimes.Where(t => t <= upTo).Select(S).ToList(), S(upTo), pauses, thresholdSeconds);
     }
 
     /// <summary>The same rule on seconds from the start: the time inside less idle (the community job reads a shared crawl this way).</summary>

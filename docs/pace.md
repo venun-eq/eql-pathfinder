@@ -63,7 +63,7 @@ Single kills swing far more (named mobs against trash), so verdicts use whole ru
   place**: the same test for a place that never was. "Beats" means faster in Ask's level-by-level table by more than the
   noise of both: 2 standard errors of a run's ±13% swing over each side's runs, and at least 10%. The faster place needs at least 2 visits at the level, your own place at least 1, and Fading needs 2 visits at your place 3 levels back.
   (`PlaceCheck` in `Analysis/RunPace.cs`.) Only places at the **same difficulty** compare (open world only with open
-  world), and the words are "<place> levels faster" and "Fading · <place> levels faster": D4 never loses to D0.
+  world: an open-world visit is its own place, "Zone · open world", never the instance of the same name), and the words are "<place> levels faster" and "Fading · <place> levels faster": D4 never loses to D0.
 - **Judged by what was played** (docs/specs/judge-by-play.md, `Analysis/VisitKinds.cs`): a visit is a raid (its boss), grouped
   (most kills gave party experience), farming (a difficulty in Settings → How you play, D3 and D4 to start; an instance that
   ended without "completed"; any visit at the cap) or leveling (the rest). Everything but leveling is judged by T5-eq an
@@ -75,9 +75,10 @@ Single kills swing far more (named mobs against trash), so verdicts use whole ru
 
 ## Where it shows
 
-- **Overlay, in a crawl (leveling):** rows Levels/h, Kill speed and XP per kill. Each tick is your usual here at this
-  level, at your XP penalty. The header word is the kill speed verdict. The note gives the reason in this order: slow
-  kills, low XP per kill, Fading or Slower place, completion XP still to come, then what the tick is. Farming is
+- **Overlay, in a crawl (leveling, D0-D2):** Levels/h alone, its tick your usual here at this level, at your XP
+  penalty, its own word ("19% slower", "on pace"); the header keeps the clock. One why line under it, only when
+  Levels/h is slower: slow kills, or low XP per kill. The foot names the yardstick once ("Against your usual here:
+  your 14 visits."), or Fading or Slower place, or completion XP still to come. Farming is
   judged in T5-eq an hour against your usual within 2 levels (below the cap; at the cap every level is 50).
 - **Overlay, between crawls:** the run's levels an hour as it happened, then the verdict line, plus Fading or Slower
   place when one applies.
@@ -114,6 +115,7 @@ Single kills swing far more (named mobs against trash), so verdicts use whole ru
   solo, group against group, instances only), the overlay adds "Players here: 3.9 kills a minute, 2.6 levels/h (3
   players)" at your XP penalty. It's context only and never a verdict (`OthersHere` in `Analysis/RunPace.cs`).
 - A relevel's XP rank counts the trio's classes only, not the race (`Journeys.Build`, 11-17).
+- A relevel's members are the classes reincarnated in its burst, or the race alone when it is played on three classes already at the cap (`Journeys.StartOf`, `Build`; 11-29). A class at the cap when a crawl began is help and is not asked which reincarnation the crawl belongs to. A reincarnation played one loadout at a time is one relevel number with a journey per loadout (`Relevels.Of`, `Journeys.RelevelNumbers`), and one header in History's Visits (`Stretches`, which row sits under which journey is `Journey.CrawlIds`). Known limit: two below-cap members of different reincarnations in one loadout go under the later one (the queue's relevel-levelings rows).
 - **The XP penalty is by level** (11-24, the user; `Incarnation.RankAt`, `Roster.TrioRankAt`): a reincarnation makes a bar
   bigger only if the class had reached that level before making it. Each reincarnation the log sees keeps the highest level
   its class had been seen at (the cap of that day when never seen, and never below the first expansion's cap), beside
@@ -123,6 +125,14 @@ Single kills swing far more (named mobs against trash), so verdicts use whole ru
   first cap only (a count typed after 12-08 can't say how many came after 55). Players who share: their play past 50 is taken
   as played, their `Rank` as sent (decision 15, queue row penalty-by-level-shared). Ask, the relevel paces and the overlay take
   the multiplier of each level (`LevelingSegment.XpAt`, `Journey.XpAt`, `Xp`), never one for the whole visit.
+- **The trio's highest rank sets the bar: checked 11-30** (penalty-check, the user's log). Method: solo
+  "You gain experience! (x%)" lines, bonus XP left out, cells of one mob at one level with 3 or more kills, compared across
+  relevels. RNG/ENC/BST, with RNG at 3 and ENC and BST at 2, earned 0.923 of the % per kill of four all-rank-2 relevels at
+  levels 10 and up (21 cells; 0.89 over all 33), against 0.923 if the highest rank sets the bar and 1.0 if the earning class's
+  own does; low cells outnumbered high 22 to 5. SHD/ROG/BER (BER at 1) gave 1.00, as the highest rank predicts. Confidence is
+  moderate: single cells are noisy (group size, instance kind and the earning member aren't in the log), and no stretch had one
+  member leveling beside members already at 50. A clean proof: a loadout with one class at 0 or 1 beside two at 3, leveled
+  solo on the same mobs with no bonus event, or another player's mixed-rank log.
 - **Hours to go stop at the highest level a finished relevel reached** (`Journeys.HoursPerLevel`, `Journey.EtaTo`): a level
   nobody played has no hours, so at or above it a relevel has none ("≈ 6 h to 50" at 32; nothing at 50).
 - **Ask keeps a bar for every level the list reaches** (`AskData.BarCount` = highest cap - 1), not 49. A visit below the cap of
@@ -135,6 +145,20 @@ Single kills swing far more (named mobs against trash), so verdicts use whole ru
   verdict: their trios and gear differ. When you share, your own play is taken out of theirs (`CommunityView.Without`,
   docs/ask-backtest.md). How the route blends the two:
   docs/ask-backtest.md.
+
+## The bar at the cap
+
+After the ding to the cap, the XP bar keeps filling (`CapPercent`, never levels) until it is full (the user, 11-25).
+It is real progress for a trio that will level on: when the cap rises, that trio starts the new level with the old
+cap's bar already earned. A reincarnation needs only the ding and drops the trio to level 1, so for a relevel that
+ends in a reincarnation the bar after the ding is worth nothing: a route or plan ends at the ding, and its hours
+stop there. design.md rule 25 has what players are told.
+Before the next cap's day (read from the expansion list), Home and Campaign say what to do with that bar
+(`CapFills`, `Analysis/CapFill.cs`, docs/specs/fill-cap-bar-before-kunark.md): for the trio on now, whether Campaign
+reincarnates it next, later or never again (levels on), and how full the bar is since its ding (the kept visits'
+`CapBar`, at most 100; a floor when no ding was read). The route still ends at the ding. None of it is sent from the
+next cap's day on.
+Campaign's band also says how many runs fit before that day (`CapDeadlines`, `Analysis/CapDeadline.cs`, sent as `campaign.capDeadline`): the leveling run's hours left, then each run at the typical relevel re-figured to its XP, against the releveling hours a day of the last `Samples.RateWindowDays` days (a relevel counts for the share of its days inside; none under `Samples.MinRateLogDays` days of log) times the days to the cap's day. No line for a non-buyer, when every run fits, with no runs left, or from the day.
 
 ## The farm rate at the cap
 
@@ -157,3 +181,15 @@ How far from your usual a farming or grouped visit's T5-eq an hour may be and st
 More or less is only past the band (`FarmPace.For`: `DefaultBand`, `MinBand`, `MaxBand`; GoldenNumbersTests
 `TheBandIsTheSpreadOfYourOwnVisitsInLogsAndIsClamped`). The real-data check's `usual.mjs` holds these numbers from this
 section, not from the code. Every other number's definition is in [calculations.md](calculations.md).
+
+## Your usual per level and difficulty (routes, 11-25)
+
+The route model reads rank-0 numbers per place and level (yours, and the shared file's) and works at view time: each
+level's cell blends the two by visit counts (your weight n ÷ (n + the pool's visits, at most 3)), and hours at a level
+scale by that level's own XP penalty, the loot an hour staying as it is. A route is then a per-level choice, never a
+stored fact. docs/specs/route-model.md has the method and the numbers behind it.
+
+- **Below the cap, a farming or grouped visit is judged by levels an hour too** (beta, `Verdicts.cs`, docs/specs/levels-judged-below-cap.md,
+  design rule 19): `Verdict.Levels` holds the leveling verdict against your visits at the same place and difficulty, and the row carries
+  it as `VisitStats.Leveled` (and `StopLevelPace` for a stop), apart from `Pace` and `KillSpeed`, so the Kill speed tile and a relevel's own
+  pace read only leveling visits. Off the beta there is no `Leveled` and every page reads as before.

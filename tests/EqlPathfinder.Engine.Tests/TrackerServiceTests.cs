@@ -19,7 +19,7 @@ public class TrackerServiceTests
         var dir = Path.Combine(Path.GetTempPath(), "pf-chest-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var log = Path.Combine(dir, "eqlog_Venun_oggok.txt");
-        var t0 = DateTime.Now.AddMinutes(-20);
+        var t0 = FixedClock.Day.AddMinutes(-20);
         string L(double minutes, string text) =>
             $"[{t0.AddMinutes(minutes).ToString("ddd MMM dd HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture)}] {text}";
         var lines = new List<string>
@@ -35,7 +35,7 @@ public class TrackerServiceTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions()) { ModeSetting = "Farming" };
+            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(FixedClock.Day)) { ModeSetting = "Farming" };
             await svc.ImportHistoryAsync();
             svc.Start();
 
@@ -66,7 +66,7 @@ public class TrackerServiceTests
         var dir = Path.Combine(Path.GetTempPath(), "pf-late-kill-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var log = Path.Combine(dir, "eqlog_Venun_oggok.txt");
-        var t0 = DateTime.Now.AddMinutes(-20);
+        var t0 = FixedClock.Day.AddMinutes(-20);
         string L(double minutes, string text) =>
             $"[{t0.AddMinutes(minutes).ToString("ddd MMM dd HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture)}] {text}";
         var lines = new List<string>
@@ -85,7 +85,7 @@ public class TrackerServiceTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions()) { ModeSetting = "Leveling" };
+            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(FixedClock.Day)) { ModeSetting = "Leveling" };
             await svc.ImportHistoryAsync();
             svc.Start();
 
@@ -132,7 +132,7 @@ public class TrackerServiceTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions());
+            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(FixedClock.Day));
             int inside = 0, most = 0;
             int Probe(TrackerService s)
             {
@@ -176,7 +176,7 @@ public class TrackerServiceTests
         var dir = Path.Combine(Path.GetTempPath(), "pf-stop-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var log = Path.Combine(dir, "eqlog_Venun_oggok.txt");
-        var t0 = DateTime.Now.AddHours(-14);
+        var t0 = FixedClock.Day.AddHours(-14);
         var lines = new List<string>();
         int slot = 0;
         string L(double minutes, string text) =>
@@ -206,7 +206,7 @@ public class TrackerServiceTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions());
+            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(FixedClock.Day));
             await svc.ImportHistoryAsync();
             var rows = svc.History(100).AsEnumerable().Reverse().ToList();   // oldest first
 
@@ -260,7 +260,7 @@ public class TrackerServiceTests
             async Task<double?> LastT5(DateTime now)
             {
                 using var store = new PathfinderStore(Path.Combine(dir, $"t{now.Ticks}.db"));
-                using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new SetClock(now)) { ModeSetting = "Farming" };
+                using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(now)) { ModeSetting = "Farming" };
                 await svc.ImportHistoryAsync();
                 svc.Start();
                 return (await svc.Query(s => s.BuildSnapshot())).Next?.Last?.T5;
@@ -292,7 +292,7 @@ public class TrackerServiceTests
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
             store.AddLoadoutEvent("Venun_oggok", new DateTime(2026, 11, 22, 18, 0, 0), "swap", 4);
             store.AddLoadoutEvent("Venun_oggok", new DateTime(2026, 11, 22, 19, 0, 0), "swap", 3);
-            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new SetClock(new DateTime(2026, 11, 24, 17, 45, 40)));
+            using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 24, 17, 45, 40)));
             await svc.ImportHistoryAsync();
             store.AddLoadoutEvent("Venun_oggok", new DateTime(2026, 11, 24, 17, 45, 32), "swap", 4);
             svc.Start();
@@ -306,9 +306,4 @@ public class TrackerServiceTests
         }
     }
 
-    private sealed class SetClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(now, TimeZoneInfo.Local.GetUtcOffset(now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
-    }
 }

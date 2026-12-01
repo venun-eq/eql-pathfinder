@@ -296,7 +296,7 @@ public static partial class Campaign
         int raceNow = Then(race, pr.GetValueOrDefault(race));
         if (raceNow is > 0 and <= ClassNames.MaxPassiveRank) gains.Add(new("race", race, raceNow));
         else if (raceNow > ClassNames.MaxPassiveRank) past.Add(race);
-        int rank = Math.Max(classes.Max(c => Then(c, pc.GetValueOrDefault(c))), raceNow);
+        int rank = classes.Max(c => Then(c, pc.GetValueOrDefault(c)));   // the trio's top class sets the bar, the race adds none (docs/pace.md)
         if (item.Open == null)
             return new CampaignRun(n + 1, item.LoadoutIndex, race, classes, "done", rank, 0, gains, past, Round: RoundOf(gains), At: item.At);
         return new CampaignRun(n + 1, item.LoadoutIndex, race, classes, "leveling", rank, rank > 0 ? Planner.XpMultiplier(rank) : 0, gains, past,
@@ -319,7 +319,7 @@ public static partial class Campaign
         else past.Add(l.Race);
         int compAfter = Math.Min(ClassNames.MaxPassiveRank, pc.Values.Min());
         if (compAfter > compBefore) gains.Add(new("completionist", "", compAfter));
-        int rank = Math.Max(l.Classes.Max(c => pc[c]), pr[l.Race]);
+        int rank = l.Classes.Max(c => pc[c]);
         xp = Planner.XpMultiplier(rank);
         return new CampaignRun(number, loadoutIndex, l.Race, l.Classes, afterFirst ? "planned" : "next", rank, xp, gains, past, Round: RoundOf(gains));
     }

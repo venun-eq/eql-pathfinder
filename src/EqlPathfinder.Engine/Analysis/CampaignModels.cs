@@ -136,6 +136,9 @@ public sealed class CampaignPlan
     /// <summary>Whether the planner reads the ranked lists (the new plan) rather than <see cref="First"/>.</summary>
     [JsonIgnore]
     public bool Ranked => ClassOrder != null || RaceOrder != null;
+    /// <summary>The levels runs are costed over, set by whoever builds the plan (null: one zone, every bar at the count to the first cap). Never stored.</summary>
+    [JsonIgnore]
+    public RankZones? Zones { get; set; }
 
     /// <summary>A copy with only real classes and races, targets 0 to 3, and whole loadouts (settings.json may be hand-edited).</summary>
     public CampaignPlan Normalized()
@@ -183,6 +186,7 @@ public sealed class CampaignPlan
             Since = loadouts.Count > 0 ? Since : null,
             Prefer = (Prefer ?? [.. Campaign.DefaultPrefer]).Where(p => Campaign.Preferences.Any(x => x.Key == p)).Distinct().ToList(),
             Combos = CleanCombos(Combos),
+            Zones = Zones,
         };
     }
 
@@ -221,7 +225,11 @@ public sealed record CampaignGain(string Kind, string Key, int Rank);
 /// </summary>
 public sealed record CampaignRun(int N, int Loadout, string Race, IReadOnlyList<string> Classes, string State,
     int RankAfter, double Xp, IReadOnlyList<CampaignGain> Gains, IReadOnlyList<string> Past,
-    int? Level = null, double? EtaHours = null, int? Crawls = null, int Round = 0, DateTime? At = null, int? EtaTo = null);
+    int? Level = null, double? EtaHours = null, int? Crawls = null, int Round = 0, DateTime? At = null, int? EtaTo = null)
+{
+    /// <summary>A leveling run, before the next cap's day: whether Campaign plays its trio again (<see cref="CapFills"/>); null otherwise.</summary>
+    public CapFill? CapFill { get; init; }
+}
 
 /// <summary>A goal: the rank you want, the rank now, and the rank once the plan is played.</summary>
 public sealed record CampaignGoal(string Kind, string Key, int Target, int Now, int AtEnd);
@@ -305,4 +313,7 @@ public sealed record CampaignView(
     /// <summary>What "What you want first" draws: each ranked row line, the race header and the Don't care line (<see cref="Campaign.FirstLane"/>). Only in the new planner with a ranked plan.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CampaignFirstLane? FirstLane { get; init; }
+    /// <summary>How many runs fit before the next cap's day (<see cref="CapDeadlines"/>); null when there is nothing to say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CapDeadline? CapDeadline { get; init; }
 }

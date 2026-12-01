@@ -94,7 +94,8 @@ public sealed record MeterQuery(string Scope = "fight", string By = "fighter", s
 /// <param name="Tick">Where your usual falls along this row's bar (0..1), so the bar reads as ahead of it or short of it.</param>
 public sealed record MeterRow(string Layout, string Label, string? Sub, long Amount, double PerSecond, double Share, double Bar, double? UsualPct,
     string Kind = "other", string? Open = null, string? Key = null, DateTime? FightStart = null, double Seconds = 0, int Count = 0,
-    int Hits = 0, int Crits = 0, int Max = 0, bool Live = false, double? Tick = null);
+    int Hits = 0, int Crits = 0, int Max = 0, bool Live = false, double? Tick = null,
+    string? Landed = null, bool LandedFew = false, string? LandedTip = null);   // stub (hit-percentage, qa): the Landed cell, dim when under 20 tries, its tooltip
 
 /// <param name="Unit">"DPS" or "HPS".</param>
 /// <param name="UsualPct">Your damage per second (you and your pet) against your usual here; null when there's no usual yet.</param>
@@ -102,7 +103,12 @@ public sealed record MeterRow(string Layout, string Label, string? Sub, long Amo
 /// <param name="CanBack">A row is open: the view can go back.</param>
 /// <param name="Clock">The clock the numbers use ("active" or "kill"); <c>OtherSeconds</c> and <c>OtherPerSecond</c> are the same view on the other one.</param>
 public sealed record MeterView(string Title, double Seconds, double PerSecond, string Unit, double? UsualPct, string By, bool CanBack,
-    IReadOnlyList<MeterRow> Rows, string Footer, string PlaceLabel, string Clock = "active", double OtherSeconds = 0, double OtherPerSecond = 0);
+    IReadOnlyList<MeterRow> Rows, string Footer, string PlaceLabel, string Clock = "active", double OtherSeconds = 0, double OtherPerSecond = 0,
+    bool ShowsLanded = false)   // the opened view has a Landed column (you or your pet)
+{
+    /// <summary>The Landed column head's tooltip.</summary>
+    public string LandedHeadTip => "How often it did damage. Empty when this session's log has none of your misses: the game's chat filter may be hiding them.";
+}
 
 /// <summary>The meter's slices: this fight, this crawl or zone, this session; by fighter, spell, mob or fight.</summary>
 public static class MeterViews
@@ -235,19 +241,24 @@ public static class MeterViews
         bool me = fighter == f.Me || KindOf(s.Fights, fighter) == "me";
         // Opening yourself shows your pets too, one line each (open one for its own spells): your row counts them.
         var pets = me ? PetTotals(s.Fights) : [];
+        // Only you and your pet: a group member's misses reach the log only with the game's filter on for them.
+        bool petOpened = !me && PetNames(f.Fights.Concat(f.Open).ToList()).Contains(fighter);
+        var seen = me || petOpened ? LandedSeen(f) : default;
+        bool shows = me || petOpened;
         long fighterTotal = Math.Max(1, abilities.Values.Sum(a => a.Damage) + pets.Sum(p => p.Stat.Damage));
         double? petUsual = pets.Count == 1 && t.Usual?.ByAbility.GetValueOrDefault(Usual.PetKey) is > 0 and var pu ? pu : null;
-        var rows = abilities.Select(kv => new MeterRow("ability", kv.Key, null, kv.Value.Damage,
+        var rows = abilities.Where(kv => kv.Value.Damage > 0).Select(kv => WithCell(new MeterRow("ability", kv.Key, null, kv.Value.Damage,
                 kv.Value.Damage / t.Seconds, (double)kv.Value.Damage / fighterTotal, (double)kv.Value.Damage / fighterTotal,
                 me && t.Usual?.ByAbility.GetValueOrDefault(kv.Key) is > 0 and var ua ? kv.Value.Damage / t.Seconds / ua : null,
-                Hits: kv.Value.Hits, Crits: kv.Value.Crits, Max: kv.Value.Max))
-            .Concat(pets.Select(p => new MeterRow("ability", $"{p.Name} (pet)", "pet", p.Stat.Damage, p.Stat.Damage / t.Seconds,
+                Hits: kv.Value.Hits, Crits: kv.Value.Crits, Max: kv.Value.Max),
+                shows ? RowCell(kv.Key, kv.Value, petOpened ? seen.Pet : seen.Me) : null))
+            .Concat(pets.Select(p => WithCell(new MeterRow("ability", $"{p.Name} (pet)", "pet", p.Stat.Damage, p.Stat.Damage / t.Seconds,
                 (double)p.Stat.Damage / fighterTotal, (double)p.Stat.Damage / fighterTotal,
                 petUsual is { } u1 ? p.Stat.Damage / t.Seconds / u1 : null, "pet", "fighter", p.Name,
-                Hits: p.Stat.Hits, Crits: p.Stat.Crits, Max: p.Stat.Max)))
+                Hits: p.Stat.Hits, Crits: p.Stat.Crits, Max: p.Stat.Max), PetCell(p.Rows, seen.Pet))))
             .OrderByDescending(r => r.Amount).ToList();
         return new MeterView(fighter, t.Seconds, fighterTotal / t.Seconds, "DPS", me ? t.UsualPct : null, "spell", true,
-            rows, footer, s.PlaceLabel, t.Clock, t.OtherSeconds, fighterTotal / t.OtherSeconds);
+            rows, footer, s.PlaceLabel, t.Clock, t.OtherSeconds, fighterTotal / t.OtherSeconds, shows);
     }
 
     private static List<MeterRow> RowsBySpell(List<Fight> fights, double seconds, long mine, Usual? usual)
@@ -359,17 +370,101 @@ public static class MeterViews
     }
 
     /// <summary>Your pets in these fights, each with its damage, hits, crits and biggest hit summed over its spells and melee.</summary>
-    private static List<(string Name, AbilityStat Stat)> PetTotals(List<Fight> fights)
+    private static List<(string Name, AbilityStat Stat, List<(string Row, AbilityStat Stat)> Rows)> PetTotals(List<Fight> fights)
     {
         var by = new Dictionary<string, AbilityStat>(StringComparer.Ordinal);
+        var rowsBy = new Dictionary<string, Dictionary<string, AbilityStat>>(StringComparer.Ordinal);
         var myPets = PetNames(fights);
         foreach (var (name, who) in fights.SelectMany(x => x.Fighters).Where(kv => myPets.Contains(kv.Key)))
         {
-            if (!by.TryGetValue(name, out var sum)) by[name] = sum = new AbilityStat();
+            if (!by.TryGetValue(name, out var sum)) { by[name] = sum = new AbilityStat(); rowsBy[name] = new(StringComparer.Ordinal); }
             sum.Add(who.Total);
+            foreach (var (row, a) in who.Abilities)
+            {
+                if (!rowsBy[name].TryGetValue(row, out var r)) rowsBy[name][row] = r = new AbilityStat();
+                r.Add(a);
+            }
         }
-        return by.Where(kv => kv.Value.Damage > 0).Select(kv => (kv.Key, kv.Value)).ToList();
+        return by.Where(kv => kv.Value.Damage > 0).Select(kv => (kv.Key, kv.Value, rowsBy[kv.Key].Select(r => (r.Key, r.Value)).ToList())).ToList();
     }
+
+    // ---- Landed (hit-percentage): what share of a row's tries did damage. Facts are stored raw; every rule is here.
+
+    /// <summary>Under this many tries a row shows its count, not a percentage.</summary>
+    private const int LandedFrom = 20;
+
+    /// <summary>Whether this session has a non-landed swing, and a resist or resisted cast, of yours and of your pet's: the chat filter can hide them.</summary>
+    private readonly record struct Seen(bool Swings, bool Resists);
+    private readonly record struct LandedSeenBy(Seen Me, Seen Pet);
+
+    private static LandedSeenBy LandedSeen(MeterFrame f)
+    {
+        bool ms = false, mr = false, ps = false, pr = false;
+        foreach (var who in f.Fights.Concat(f.Open).SelectMany(x => x.Fighters.Values).Where(w => w.Kind is "me" or "pet"))
+            foreach (var a in who.Abilities.Values)
+            {
+                bool swing = a.Missed + a.Dodged + a.Parried + a.Riposted + a.Blocked > 0, resist = a.Resists + a.CastsResisted > 0;
+                if (who.Kind == "me") { ms |= swing; mr |= resist; }
+                else { ps |= swing; pr |= resist; }
+            }
+        return new(new(ms, mr), new(ps, pr));
+    }
+
+    /// <summary>One row's tries: what landed, how many tries, what stopped the rest, and what to call them.</summary>
+    private readonly record struct Tries(int Landed, int Total, string Unit, string[] Stopped);
+
+    private static Tries? TriesOf(string row, AbilityStat a, Seen seen)
+    {
+        if (row == "Damage shield") return null;
+        if (row == "Melee" || EqlPathfinder.Engine.Parsing.LineParser.MeleeSkills.Contains(row))
+        {
+            int lost = a.Missed + a.Dodged + a.Parried + a.Riposted + a.Blocked;
+            if (!seen.Swings || lost + a.Hits == 0) return null;
+            return new(a.Hits, a.Hits + lost, "swings", Stops(a.Missed, a.Dodged, a.Parried, a.Riposted, a.Blocked, 0));
+        }
+        if (!seen.Resists) return null;
+        if (a.Ticks > 0)   // a DoT: by cast, because a tick isn't a try. No cast of its own (a proc, a song, a pet's): no cell.
+        {
+            int casts = a.CastsLanded + a.CastsResisted;
+            return casts == 0 ? null : new(a.CastsLanded, casts, "casts", Stops(0, 0, 0, 0, 0, a.CastsResisted));
+        }
+        return a.Hits + a.Resists == 0 ? null : new(a.Hits, a.Hits + a.Resists, "casts", Stops(0, 0, 0, 0, 0, a.Resists));
+    }
+
+    private static string[] Stops(int missed, int dodged, int parried, int riposted, int blocked, int resisted) =>
+        new[] { (missed, "missed"), (dodged, "dodged"), (parried, "parried"), (riposted, "riposted"), (blocked, "blocked"), (resisted, "resisted") }
+            .Where(x => x.Item1 > 0).Select(x => $"{x.Item1} {x.Item2}").ToArray();
+
+    /// <summary>The nearest whole percent, but 100% only when nothing missed and 0% only when nothing landed.</summary>
+    internal static int Percent(int landed, int total) =>
+        landed >= total ? 100 : landed <= 0 ? 0 : Math.Clamp((200 * landed + total) / (2 * total), 1, 99);
+
+    private static (string Text, bool Few, string Tip)? CellOf(Tries? t)
+    {
+        if (t is not { } x) return null;
+        bool few = x.Total < LandedFrom;
+        string head = $"{x.Landed} of {x.Total} {x.Unit} landed";
+        string tip = few ? $"{head}. Too few {x.Unit} yet: the percentage shows from {LandedFrom}."
+            : x.Stopped.Length > 0 ? $"{head}: {string.Join(", ", x.Stopped)}." : $"{head}.";
+        return (few ? $"{x.Landed}/{x.Total}" : $"{Percent(x.Landed, x.Total)}%", few, tip);
+    }
+
+    private static (string Text, bool Few, string Tip)? RowCell(string row, AbilityStat a, Seen seen) => CellOf(TriesOf(row, a, seen));
+
+    /// <summary>Your pet's row in your view mixes swings and casts: it sums its rows that have a cell.</summary>
+    private static (string Text, bool Few, string Tip)? PetCell(List<(string Row, AbilityStat Stat)> rows, Seen seen)
+    {
+        var all = rows.Select(r => TriesOf(r.Row, r.Stat, seen)).OfType<Tries>().ToList();
+        if (all.Count == 0) return null;
+        var stops = all.SelectMany(t => t.Stopped).GroupBy(s => s[(s.IndexOf(' ') + 1)..])
+            .Select(g => (Kind: g.Key, N: g.Sum(s => int.Parse(s[..s.IndexOf(' ')])))).ToList();
+        string[] order = ["missed", "dodged", "parried", "riposted", "blocked", "resisted"];
+        return CellOf(new Tries(all.Sum(t => t.Landed), all.Sum(t => t.Total), "tries",
+            stops.OrderBy(s => Array.IndexOf(order, s.Kind)).Select(s => $"{s.N} {s.Kind}").ToArray()));
+    }
+
+    private static MeterRow WithCell(MeterRow r, (string Text, bool Few, string Tip)? c) =>
+        c is { } x ? r with { Landed = x.Text, LandedFew = x.Few, LandedTip = x.Tip } : r;
 
     /// <summary>
     /// The names your pets had in these fights. A pet counts as one of other fighters until it first says "Attacking …

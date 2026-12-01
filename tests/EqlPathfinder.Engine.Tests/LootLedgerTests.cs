@@ -38,7 +38,7 @@ public class LootLedgerTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using (var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions()))
+            using (var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 14, 15, 0, 0))))
                 await svc.ImportHistoryAsync();
             var (totals, since) = store.LootTotals(TestLog.Key);
             Assert.NotNull(since);
@@ -52,6 +52,41 @@ public class LootLedgerTests
             Assert.Equal(expected.Values.Sum(), all.Sum(x => x.Count));
             Assert.Contains(all, x => x.InInstance && x.Place is { } p && p.StartsWith("Befallen D"));
             Assert.Contains(all, x => x.Chest && x.Kind == LootKind.Fragment);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>Open-world loot has its visit's id now, and still reads as outside an instance (open-world-visits, decision 1: AllLoot reads the visit's OpenWorld fact).</summary>
+    [Fact]
+    public async Task LootInAnOpenWorldVisitReadsAsOutsideAnInstance()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pf-ledger-ow-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var log = Path.Combine(dir, TestLog.LiveName);
+        File.WriteAllLines(log, [
+            "[Sun Nov 15 10:00:00 2026] You have entered West Karana.",
+            "[Sun Nov 15 10:01:00 2026] You gain experience! (2.000%)",
+            "[Sun Nov 15 10:01:00 2026] You have slain a gnoll!",
+            "[Sun Nov 15 10:01:05 2026] You looted a Mote of Infinitesimal Potential from a gnoll's corpse and stored it in your currency",
+            "[Sun Nov 15 10:05:00 2026] You have entered Befallen 4 (Refined).",
+            "[Sun Nov 15 10:06:00 2026] You gain experience! (2.000%)",
+            "[Sun Nov 15 10:06:00 2026] You have slain a ghoul!",
+            "[Sun Nov 15 10:06:05 2026] You looted a Mote of Infinitesimal Potential from a ghoul's corpse and stored it in your currency",
+            "[Sun Nov 15 10:55:00 2026] You have entered Oggok.",
+        ]);
+        try
+        {
+            using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
+            using (var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(new DateTime(2026, 11, 15, 11, 0, 0))))
+                await svc.ImportHistoryAsync();
+            var all = store.AllLoot(TestLog.Key);
+            var open = Assert.Single(all, x => !x.InInstance);
+            Assert.Equal("West Karana", open.Place);
+            var inst = Assert.Single(all, x => x.InInstance);
+            Assert.Equal("Befallen D4", inst.Place);
         }
         finally
         {

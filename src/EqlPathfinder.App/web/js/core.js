@@ -7,8 +7,25 @@ const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, d = 1) => (v == null || isNaN(v)) ? "" : Number(v).toFixed(d);
 const signed = (v, d = 1) => v == null ? "—" : (v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+/**
+ * The one way to write a span in words (docs/specs/even-and-durations.md): "under 1 min", "14 min", "1.5 h" (one decimal under 100 h), "1,240 h".
+ * Takes minutes, rounds them to whole ones first, and writes the size only: a difference adds its sign with `wayWords`.
+ */
+const timeWords = m => {
+  m = Math.round(Math.abs(m ?? 0));
+  if (m < 1) return "under 1 min";
+  if (m < 60) return `${m} min`;
+  const h = m / 60;
+  return Number(h.toFixed(1)) < 100 ? `${h.toFixed(1)} h` : `${Math.round(h).toLocaleString("en-US")} h`;
+};
+/** A difference as a column reads it, from the engine's word (Rates.Way): "even", "+1.5 h" (slower) or "−12 min" (quicker). */
+const wayWords = (way, m) => way === "even" ? "even" : (way === "behind" ? "+" : "−") + timeWords(m);
+/** The colour class of the engine's word: red behind, green ahead, grey even. */
+const wayClass = way => way === "behind" ? "warn" : way === "ahead" ? "good" : "muted";
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const zoneShort = (z, d) => (z || "").replace(/^The /, "") + (d != null ? " D" + d : "");
+/** A place in words: the open world says so after its name (docs/specs/open-world-visits.md). */
+const zoneWords = (z, d, open) => zoneShort(z, d) + (open ? " (open world)" : "");
 /** The runs a usual needs, from the engine (RunPace.MinRuns); 3 only until the first data arrives. */
 const usualRuns = () => data?.reinc?.usualRuns ?? 3;
 /** Every clock time the page has shown, as written: Report a problem hides each one from its screenshot (report.js), in any locale. */
@@ -61,6 +78,7 @@ function show(p, keepScroll) {
   const changed = p !== page;
   const was = page;
   page = p;
+  if (p !== "ask") window.routeLeft?.();   // leaving Ask clears its refusal line
   if (changed && was === "campaign") window.campLeft?.();   // the one-time race list line is over
   if (p !== seenPage) { seenPage = p; post("seen", { page: p }); }
   store.set("page", p);
@@ -76,15 +94,18 @@ function show(p, keepScroll) {
   if (changed || !keepScroll) $("#main").scrollTop = 0;
   if (p === "home") drawRace();
   if (p === "relevels") drawRelevels();
-  if (p === "loot") { if (changed) post("loot"); drawLootChart(); }
+  if (p === "crawls" && changed && data) askCrawlTiles();
+  if (p === "loot") { if (changed) { post("loot"); askLootTiles(true); } drawLootChart(); }
   if (p === "upgrade") { syncUpForm(); if (changed) requestUpgrade(true); }
   if (p === "settings" && changed) post("share", { action: "status" });
   if (p === "help" && changed) { post("roadmap"); post("myReports"); }
-  if (p === "ask" && changed) { if (!askAnswer) renderAsk(); post("ask", askState); }
+  if (p === "ask" && changed) { if (!askAnswer || data.route) renderAsk(); post("ask", askState); }   // Your route, in the beta, draws from the page data, so it is drawn again at once: the range is back at its default
+  else if (p === "ask" && askAnswer && data.route) renderAsk();   // a data message moves the default range with your level
 }
 window.show = show;
 $$(".rail button[data-page]").forEach(b => b.addEventListener("click", () => show(b.dataset.page)));
 document.addEventListener("click", e => {
+  if (e.target.closest("[data-from-here-end]")) post("setting", { key: "routeFromHereEnd", value: true });   // Back to: ends this relevel's "from here"; the data message that follows redraws
   const g = e.target.closest("[data-go]");
   if (!g) return;
   // A link can open Ask on a question: data-ask-q="farm" (Home's "Every farm at 50").
@@ -128,6 +149,9 @@ window.chrome?.webview?.addEventListener("message", e => {
 
 onHost(e => {
   if (e.data?.kind === "loot") { lootRows = e.data.rows; renderLoot(); return; }
+  // The engine's answers to the filter the page posted (a number older than the one applied is a stale answer: dropped; none is taken as current).
+  if (e.data?.kind === "lootTiles") { if (e.data.n != null && e.data.n < lootAppliedN) return; lootAppliedN = e.data.n ?? lootAppliedN; lootTiles = e.data.answer; renderLoot(); return; }
+  if (e.data?.kind === "crawlTiles") { if (e.data.n != null && e.data.n < crawlAppliedN) return; crawlAppliedN = e.data.n ?? crawlAppliedN; crawlTiles = e.data.answer.tiles; renderCrawlTiles(); return; }
   if (e.data?.kind === "sharePreview") { sharePreview = e.data; shareBusy = false; renderShare(); return; }
   if (e.data?.kind === "shareStatus") { shareStatus = e.data; renderShare(); syncShareCard(); renderHomeShare(); return; }
   if (e.data?.kind === "ask") { askAnswer = e.data; renderAsk(); return; }
@@ -145,13 +169,13 @@ onHost(e => {
   farmWaiting = false;
   campOnData();
   render();
-  if (page === "loot") post("loot");
+  if (page === "loot") { post("loot"); askLootTiles(true); }
   if (page === "ask") post("ask", askState);
   if (page === "upgrade") requestUpgrade(); // loot since the counts were entered adds to the bank
 });
 
 /** What a level needs, from the expansion's list (reinc.newLevels): shown in the (i) and on Help, empty before the cap rises. */
-const newLevelsText = () => { const n = newLv(); return n ? `A level needs the extra XP only for the reincarnations made after your class or race reached it: levels ${n.from + 1} to ${n.to}, new with ${n.expansion}, need their usual XP until then.` : ""; };
+const newLevelsText = () => { const n = newLv(); return n ? `A level needs the extra XP only for the reincarnations made after your trio's classes reached it: levels ${n.from + 1} to ${n.to}, new with ${n.expansion}, need their usual XP until then.` : ""; };
 const newLevelsHelp = () => newLevelsText() ? `<p>${newLevelsText()}</p>` : "";
 function render() {
   if (!data) return;
@@ -165,6 +189,8 @@ function render() {
   renderLoot();
   renderRelevels();
   renderSettings();
+  renderWhatsNew();
+  renderHelpRoutes();
   show(page, true);
 }
 
@@ -173,6 +199,8 @@ function render() {
 const cap = () => data.reinc?.levelCap ?? 50;
 /** The difficulties you farm for motes (Settings → How you play), in words: "D3 and D4", "D3", "none". */
 const farmWords = (diffs = data?.settings?.farmDifficulties ?? [3, 4], join = "and") => { const f = diffs.map(d => "D" + d); return f.length ? f.length === 1 ? f[0] : f.slice(0, -1).join(", ") + " " + join + " " + f.at(-1) : "no difficulty"; };
+/** Below the cap, a farmed or grouped visit is judged by levels/h too (rule 19): in the beta, as Home's verdict is. Every page that says the rule asks this. */
+const levelsToo = () => !!data?.settings?.beta;
 const pct = l => (l - 1) / (cap() - 1) * 100;
 /** The open relevel of the trio and race on now, as the engine says (reinc.homeNow). None at the cap, or when the loadout isn't known. */
 const activeJourney = () => {
@@ -251,7 +279,11 @@ function ranked(opts) {
   return [...opts].sort((a, b) => { const d = m.sort(a, b); return (isNaN(d) ? 0 : d) || b.crawls - a.crawls; });
 }
 /** The rest of the way from where you are, as Ask answers it (its route from your level to the cap), leg by leg. */
+/** The engine's words beside a stop in a Next line: a try, or how well you know it (See the world). */
+const stopTag = b => b.try ? " (a try)" : b.know ? ` · ${b.know}` : "";
 function suggestedRoute() {
+  // On the beta the route answer's strip (docs/specs/now-answer.md), with its token runs marked as in Home's band route; off it Ask's own route.
+  if (data.reinc?.now) return data.reinc.now.strip.map(b => ({ zone: b.place + (b.token ? " ◆" : "") + stopTag(b), from: b.from, to: b.to }));
   return (data.reinc?.home?.route?.legs ?? []).map(l => ({ zone: l.place, from: l.from, to: l.to }));
 }
 
@@ -281,8 +313,28 @@ const INFO = {
   },
   xp: {
     title: "+% XP to level", q: "What's the XP to level?",
-    get body() { return "<p>Your reincarnation penalty: every level needs more XP, so the bar to fill is bigger. Mobs give the same XP; each kill just fills a smaller share of the bar.</p><p>It's 10% for each reincarnation of the most-reincarnated of your trio and race: a class reincarnated twice means +20%. Times Pathfinder compares are re-figured to the same XP to level.</p>" + newLevelsHelp(); },
+    get body() { return "<p>Your reincarnation penalty: every level needs more XP, so the bar to fill is bigger. Mobs give the same XP; each kill just fills a smaller share of the bar.</p><p>It's 10% for each reincarnation of the most-reincarnated class of your trio: a class reincarnated twice means +20%. Times Pathfinder compares are re-figured to the same XP to level.</p>" + newLevelsHelp(); },
     help: "help-pace",
+  },
+  bandVerdict: {
+    title: "Your usual", q: "What is my usual?",
+    body: "<p>Each stretch of levels is compared with your usual there, at the difficulty you played it. Your usual is the middle of your visits at those levels (any of your trios, at this trio's XP); where you have few, players who share fill in.</p>",
+  },
+  tryPlaces: {
+    title: "A try", q: "What is a try?",
+    body: "<p>Now and then your route puts in a place with under 3 visits (yours and players who share), to learn if it beats the places you know. At most one a relevel; on Fastest only when it costs 5 min or less. Its time is a rough guess until you've played it.</p>",
+  },
+  capLeg: {
+    title: "To fill the bar", q: "How is the time to fill the bar worked out?",
+    body: "<p>Your own crawls at the cap: how fast each place filled the bar, for the place your route's choice picks. It is the hours for what's left of the bar, at this trio's XP to level.</p>",
+  },
+  pastCapToGo: {
+    title: "No hours yet", q: "Why are there no hours to go?",
+    get body() { const lv = data.reinc?.homeNow?.leveling, words = lv?.noUsualFrom != null ? `${lv.noUsualFrom}–${lv.noUsualTo}` : newLv() ? `${newLv().from + 1}–${newLv().to}` : "these levels"; return `<p>Nobody has numbers at ${words} yet. A place gets hours once you've played it ${usualRuns()} times at those levels, or ${usualRuns()} players who share have.</p><p>Until then, the levels count down as you ding.</p>`; },
+  },
+  bandToGo: {
+    title: "To go on your route", q: "How is the time to go worked out?",
+    body: "<p>Your usual for each stretch ahead, at the difficulty your route plays it and at this trio's XP. Levels nobody has numbers for are left out and named.</p>",
   },
   estimate: {
     title: "An estimate", q: "What does ≈ mean?",
@@ -301,6 +353,10 @@ const INFO = {
     title: "Completionist", q: "What's Completionist?",
     body: "<p>A passive of its own, ranks 1 to 3. It goes up when every class reaches that rank: every class reincarnated once for rank 1, twice for 2, three times for 3.</p><p>Only classes count, so the plan brings every class to 1, then 2, then 3, and it comes as soon as it can.</p>",
     help: "help-campaign",
+  },
+  capDeadline: {
+    title: "How many runs fit before the new cap?", q: "How many runs fit before the new cap?",
+    body: "",   // campDeadlineLine passes the whole text
   },
   cheapest: {
     title: "Cheapest path", q: "What's the cheapest path?",
@@ -325,6 +381,20 @@ const INFO = {
   blend: {
     title: "Your time and theirs", q: "How do your times and the players' combine?",
     body: "<p>Where players who share have played a place too, its time is yours and theirs together. Their number counts as much as one of your visits: with one visit the time is half yours, with four it's 80% yours.</p><p>A place only they've played uses their time.</p>",
+  },
+  askMethod: {
+    title: "How this answer is worked out", q: "How is this answer worked out?",
+    get body() { return askMethodBody(askAnswer); },
+  },
+  askShared: {
+    title: "Your time and theirs", q: "How do your times and the players' combine?",
+    get body() { return askSharedBody(askAnswer); },
+  },
+  askLeftOut: {
+    title: "Left out of this answer", q: "What's left out?",
+    body: "",
+    get table() { return { head: ["Why", "Visits"], rows: askLeftOutRows(askAnswer) }; },
+    get foot() { return askLeftOutFoot(askAnswer); },
   },
   vtp: {
     title: "Void-Touched Potential", q: "Where's a Void-Touched Potential best used?",
@@ -424,3 +494,23 @@ const rateRule = () => `it starts at ${rateFromKills() ?? "enough"} kills, or wh
 const noRateWhy = () => `No rate: under ${rateFromKills() ?? "enough"} kills and not finished.`;
 /** A rate or "—" in .dim: null is no rate yet, 0 is a fact. */
 const rateCell = (x, d = 1, cls = "") => x == null ? `<span class="dim" title="${esc(noRateWhy())}">—</span>` : cls ? `<span class="${cls}">${fmt(x, d)}</span>` : fmt(x, d);
+
+// ---------------------------------------------------------------- the cap's bar before the next cap (docs/specs/fill-cap-bar-before-kunark.md)
+// The engine's capFill (HomeNow.CapFill, CampaignRun.CapFill) says what Campaign does with a trio and how full the bar is; the pages only pick words.
+/** The cap's bar and the day the next cap opens, as the engine sent them: "50", "51", "12-08", "Kunark". */
+const capFillNames = cf => ({ cap: cf.cap, next: cf.cap + 1, day: cf.day?.slice(5), name: cf.expansion });
+/** The engine says this player has not bought the next cap's expansion (capFill.owning): its words never read `day`, which is null for them. */
+const capNotOwned = cf => cf?.owning === "NotOwned";
+/** "then fill 50's bar before 12-08" or "then reincarnate at the ding"; "" when Campaign plays the trio later, or there is no plan. */
+function capFillThen(cf, short = false) {
+  if (!cf || !["levelsOn", "next"].includes(cf.plan) || capNotOwned(cf) && cf.plan === "levelsOn") return "";   // a non-buyer's trio that levels on has nothing to fill before a day
+  const n = capFillNames(cf);
+  return cf.plan === "next" ? (short ? "then reincarnate" : "then reincarnate at the ding") : short ? `then fill ${n.cap}'s bar` : `then fill ${n.cap}'s bar before ${n.day}`;
+}
+/** The hover for it: the trio's classes as "RNG / ENC / BST". */
+function capFillThenTip(cf, classes) {
+  if (!cf) return "";
+  const n = capFillNames(cf), trio = classes.join(" / ");
+  return cf.plan === "next" ? "Your campaign's next run reincarnates this trio: XP past the ding is lost."
+    : `Your campaign doesn't reincarnate ${trio} again: XP past the ding carries into ${n.next} when ${n.name} opens on ${n.day}.`;
+}

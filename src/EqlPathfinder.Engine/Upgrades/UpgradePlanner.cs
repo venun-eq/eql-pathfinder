@@ -43,7 +43,11 @@ public sealed record UpgradePlan(
     IReadOnlyList<UpgradeStep> Steps, IReadOnlyList<CondenseStep> Condense,
     int[] MotesFromBank, int[] FragmentsFromBank, int[] MotesToFarm, double FarmT5, double CostT5, long Overshoot,
     int EndTier, long EndProgress, IReadOnlyList<double> CostByVtps,
-    IReadOnlyList<MergeStep>? Merges = null, double? CostOtherWay = null);
+    IReadOnlyList<MergeStep>? Merges = null, double? CostOtherWay = null)
+{
+    /// <summary>The motes taken from the bank, at T5-eq (<see cref="MoteTiers.T5Of"/>).</summary>
+    public double MotesFromBankT5 => MoteTiers.T5Of(MotesFromBank);
+}
 
 /// <summary>
 /// The cheapest way to raise an item or spell. The search covers every mix of owned motes and fragments plus Majors still

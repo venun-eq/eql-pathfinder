@@ -62,6 +62,15 @@ public class CampaignFirstLaneTests
     }
 
     [Fact]
+    public void ARaceAheadOfTheClassesDoesNotMakeTheRunCostMoreSoTheWantedRaceIsPlaced()
+    {
+        var rr = NoRaces;
+        rr["Troll"] = 2;
+        var v = Planned(Plan("classes", [], [W("Troll")]), null, rr);
+        Assert.Equal("Troll", v.Runs[0].Race);
+    }
+
+    [Fact]
     public void RankedRacesGoInThePlayersOrderWhenTheyCostTheSame()
     {
         var v = Planned(Plan(null, [], [W("Iksar", 1), W("Troll", 1), W("Human", 1)]));

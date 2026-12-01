@@ -39,8 +39,6 @@ public class PageDataTests
         generated = DateTime.Now,
         snapshot = snap,
         history = s.History(5000),
-        drops = s.NotableDrops(5000),
-        ledger = s.LootLedger(),
         reinc = s.ReincarnationData(campaign),
         settings,
     };
@@ -65,10 +63,10 @@ public class PageDataTests
               "overlaysOnlyWithGame": true, "overlaysLocked": false, "arranging": true,
               "shareIntroSeen": true,
               "farmRate": 7.5, "farmRateMode": "manual", "goal": "motes", "farmDifficulties": [2, 4], "startWindow": "Tray",
-              "version": "9.9.9", "pendingUpdate": null, "updatesEnabled": true,
+              "version": "9.9.9", "pendingUpdate": null, "updatesEnabled": true, "updateCheck": null, "whatsNew": null,
               "logsDir": "C:\\Games\\Logs", "character": "Testchar_testserver", "gameRunning": true,
-              "beta": true, "onBetaBuild": false, "shareEnabled": true,
-              "usage": false, "noticesSeen": ["usage-counts"], "campaignAnswered": 3
+              "beta": false, "onBetaBuild": false, "routes": false, "routesForEveryone": false, "shareEnabled": true,
+              "usage": false, "noticesSeen": ["usage-counts"], "kunarkChoice": "unsure", "campaignAnswered": 3
             }
             """)!;
         s["fragmentRecommendedValue"] = Potential.RecommendedFragmentValue;
@@ -95,6 +93,48 @@ public class PageDataTests
         Assert.True(was.RootElement.GetProperty("history").GetArrayLength() > 0, "the fixture should give the pages some crawls");
         Assert.Equal(JsonValueKind.Object, was.RootElement.GetProperty("snapshot").ValueKind);
         AssertSameMessage(before, after);
+    }
+
+    /// <summary>The beta's one new field (routes-you-can-shape): the route in force, after settings, from the fixture's own numbers; never there off the beta.</summary>
+    [Fact]
+    public async Task TheBetaAddsTheRouteInForceAfterSettings()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pf-pagedata-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var log = Path.Combine(dir, TestLog.LiveName);
+        File.Copy(TestLog.BefallenUnrest, log);
+        try
+        {
+            using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
+            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(FixedClock.Day));
+            await svc.ImportHistoryAsync();
+            var json = await svc.Query(s => JsonSerializer.Serialize(PageData.Build(s, null, new CampaignPlan(), Settings(), null,
+                t => t.RouteInForce(new RoutePrefs { Choice = RoutePrefs.Fastest, Pins = [new RoutePin("Kedge Keep")] })), PageJson.Options));
+            using var doc = JsonDocument.Parse(json);
+            var names = doc.RootElement.EnumerateObject().Select(p => p.Name).ToList();
+            Assert.Equal("route", names[^1]);
+            Assert.Equal("settings", names[^2]);
+            var route = doc.RootElement.GetProperty("route");
+            Assert.Equal("fastest", route.GetProperty("choice").GetString());
+            Assert.False(route.GetProperty("neverChose").GetBoolean());
+            Assert.Equal(1, route.GetProperty("pins").GetArrayLength());
+            Assert.Equal(8, route.GetProperty("token").GetProperty("missing").GetArrayLength());   // no token line in the fixture: 0 of 5
+            Assert.Equal(["mostMotes", "balanced", "fastest"], route.GetProperty("choices").EnumerateArray().Select(c => c.GetProperty("choice").GetString()));
+            Assert.True(route.TryGetProperty("rows", out _));
+            Assert.Equal(100, route.GetProperty("balanced").GetProperty("threshold").GetDouble());   // the page draws these words and numbers, it works none out
+            Assert.Equal("twice the 50 T5-eq/h a trio farming motes usually earns", route.GetProperty("balanced").GetProperty("words").GetString());
+            Assert.All(route.GetProperty("rows").EnumerateArray(), r => Assert.False(string.IsNullOrEmpty(r.GetProperty("name").GetString())));
+            Assert.All(route.GetProperty("legs").EnumerateArray(), l => Assert.Contains(l.GetProperty("source").GetString(), new[] { "your visits", "players who share", "your visits and players who share" }));
+            Assert.Equal(8, route.GetProperty("token").GetProperty("noNumbers").GetArrayLength());   // no place of the eight has numbers in this log: named, not just left off
+            Assert.Equal("Kedge", route.GetProperty("token").GetProperty("chips")[0].GetProperty("short").GetString());
+            Assert.Equal(8, route.GetProperty("maxPins").GetInt32());
+            Assert.True(route.TryGetProperty("pinOptions", out _));
+            Assert.All(route.GetProperty("choices").EnumerateArray(), c => Assert.True(c.TryGetProperty("highTo", out _)));
+            Assert.All(route.GetProperty("choices").EnumerateArray().Select(c => c.GetProperty("words").GetString()), w => Assert.Equal("no levels on the way", w));   // the cards use RouteWords (the fixture has no numbers): the old words said "no D4 on the way" and Fastest had none
+            Assert.False(route.GetProperty("travel").GetProperty("yours").GetBoolean());
+            Assert.DoesNotContain(doc.RootElement.GetProperty("route").GetProperty("legs").EnumerateArray(), l => l.GetProperty("to").GetInt32() > route.GetProperty("to").GetInt32());
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
 
     /// <summary>Nothing yet: the log was turned on today and the overlay hasn't drawn. Every field is still there, as before.</summary>
@@ -186,7 +226,7 @@ public class PageDataTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions());
+            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(FixedClock.Day));
             await svc.ImportHistoryAsync();
             // On the tracker's turn, as the window asks (MainWindow.Refresh).
             return await svc.Query(s =>
@@ -208,7 +248,7 @@ public class PageDataTests
     {
         using var was = JsonDocument.Parse(before);
         using var now = JsonDocument.Parse(after);
-        Assert.Equal(["character", "server", "fragmentValue", "generated", "snapshot", "history", "drops", "ledger", "reinc", "settings"],
+        Assert.Equal(["character", "server", "fragmentValue", "generated", "snapshot", "history", "reinc", "settings"],
             was.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
         var difference = Difference(was.RootElement, now.RootElement, "data");
         Assert.True(difference == null, "The page data isn't what the window sent before. " + difference);
@@ -269,7 +309,7 @@ public class PageDataFirstLaneTests
         try
         {
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions());
+            using var svc = new TrackerService(store, TestLog.Logs(log), new TrackerOptions(), new FixedClock(FixedClock.Day));
             await svc.ImportHistoryAsync();
             var (ranked, unranked) = await svc.Query(s =>
             {

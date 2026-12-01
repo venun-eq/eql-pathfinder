@@ -47,8 +47,9 @@ Check every screen as each of these. Most design mistakes so far were right for 
    the same as no goal. While an answer is on its way, keep what was there, faded. Never blank the page.
 10. **The XP penalty is more XP to level, never less XP per kill.** The bar is bigger and a kill gives what it
     always did. "+40% XP to level", never "XP ×1.4". The penalty is by level: a level needs it only for the
-    reincarnations made after the class or race reached that level, so a new cap's levels need their usual XP at
-    first (the user, 11-24: "Level 51-55 however, levels I've never done before, have 0% penalty"). Show the penalty
+    reincarnations made after the trio's classes reached that level, so a new cap's levels need their usual XP at
+    first (the user, 11-24: "Level 51-55 however, levels I've never done before, have 0% penalty"). The race
+    never counts, at any level (the user decided this 11-30). Show the penalty
     of the level the player is at, and say when it changes along the way.
 11. **Pick from what's shown before reaching for drop-downs.** The loadout builder was "a lot of drop downs".
     Goals first, then a picker for hand edits.
@@ -67,16 +68,30 @@ Check every screen as each of these. Most design mistakes so far were right for 
 17. **Campaign says "leveling" for a reincarnated run below the cap, whatever loadout you are on.** Home's "Parked"
     and "Open relevels" are about the loadout on now; Campaign's chip, "Leveling: ...", "Also leveling" and "2 leveling"
     are about the run (the designer proposed "open"; the user chose "leveling", 11-18).
-18. **Compare relevels like for like, by difficulty, and never fold loot into hours.** Home said "To beat: 7.3 h" from
-    a relevel played 71% at D0 to a player on a D4 motes route (report #5). The goal picks the route, the route's
-    difficulty picks the relevels it's compared with ("mostly D4": over half the active hours there), in plain hours
-    with T5-eq beside them; with none of that kind, say so. Net hours (loot turned into farming time saved) went to
-    −116 h on 11-18, because a D4 relevel loots ten times what an hour of this player's farming does.
-19. **Read what the player is doing from their play; only Ask asks what they want.** Home's Fastest | Counting motes
-    switch (0.10.10) and Settings' goal were scrapped on 11-18: "that should be inferred by the behavior of the
-    character through logs". Difficulties the player farms (default D3, D4), grouped play, unfinished instances and the
-    cap are judged by T5-eq/h; the rest by levels/h; raids by boss kills. A visit is compared only with the same kind
-    at the same difficulty: report #9's D4 rows all read "Slower place" against D0.
+18. **Compare like for like, band by band, and never fold loot into hours.** Home said "To beat: 7.3 h" from
+    a relevel played 71% at D0 to a player on a D4 motes route (report #5). Each level band is compared with your
+    usual at that band and the difficulty you played it, whatever the rest of the relevel was; where your visits are
+    thin, the players who share fill in, said so. No relevel carries one word ("mostly D4", "mixed"): a finished one
+    describes itself by its bands ("D4 1–41 · D1 41–50"). Hours stay plain hours with T5-eq beside them. Net hours
+    (loot turned into farming time saved) went to −116 h on 11-18, because a D4 relevel loots ten times what an hour
+    of this player's farming does. *Replaced 11-25:* "the route's difficulty picks the relevels it's compared with
+    (mostly D4: over half the active hours there)". A relevel played D4 to 35 and then fast had nothing to race (#23,
+    #26); the user: "It doesn't know what to compare itself to most of the time."
+19. **Read what the player is doing from their play; how they want to level is one personal setting.** Home's
+    Fastest | Counting motes switch (0.10.10) and Settings' goal were scrapped on 11-18: "that should be inferred by
+    the behavior of the character through logs". **Below the cap, levels/h is always shown and judged**, at every
+    difficulty, against your usual at those levels and that difficulty; at difficulties the player farms (default D3,
+    D4), in grouped play and in unfinished instances, T5-eq/h is judged beside it. At the cap, T5-eq/h alone; raids by
+    boss kills. *Replaced 11-25 (the user, routes):* "Because the goal is ALWAYS releveling … Levels/h should always be
+    prominently tracked no matter the goal … Even if I'm doing D4 content, I want to know how my levels/h compare to
+    other D4 runs." It replaces "difficulties the player farms, grouped play, unfinished instances and the cap are
+    judged by T5-eq/h; the rest by levels/h". A visit is
+    compared only with the same kind at the same difficulty: report #9's D4 rows all read "Slower place" against D0.
+    The route ahead follows the player's choice of trade (Most motes, Balanced, Fastest, or a row of Ask's table), set
+    in Settings → How you play, the tour or Ask, with a default that asks nothing; comparisons never depend on it.
+    When play leaves the route for real, Home offers to follow it and changes nothing by itself. *Replaced 11-25,*
+    for routes: "only Ask asks what they want" (no goal switch outside Ask). The user made Motes/Balanced/Speed each
+    player's choice, with a default, possibly asked in the tour.
 20. **"Typical" is the middle of your own plays; "usual" is only a verdict's baseline.** The median of your farming crawls at 50 since the patch reads "Your typical farm at 50 since the patch" on Home, Ask and the farm rate's (i) alike (the user, 11-18: "usual" there clashed with the baseline a verdict is judged against, and "median" is jargon).
 21. **A colour is a verdict's.** A bar, a number or a word is green or red only when a verdict judges that very number,
     with the verdict's own usual and band; what no verdict judges is grey, with its tick. Amber is the place (Fading,
@@ -90,6 +105,10 @@ Check every screen as each of these. Most design mistakes so far were right for 
   this, without context as another player, I wouldn't know what this means"). Words appear for a cost, a broken
   promise or a choice, in terms a player without context understands. A thing that costs nothing says nothing: no
   "Free.", no "Your combos cost nothing".
+- **Plain words for gamers, as few as do the job** (the user, 11-25, routes: "The text descriptions … can be written
+  more concisely, and in plain English for gamers"; and on the token crawl's "◆ token crawl": "it took me a bit to
+  understand"). Name levels and places ("21–28", "Hate D0"), not "band" or "baseline"; say what a mark counts toward
+  ("◆ counts toward your next reinc token (5 of 8 places)"); one sentence where there were two.
 - **Players know their classes.** What each class brings (tank, heals, slow) isn't spelled out on every row; why the
   plan chose a trio is for a switch the player turns on, if it's built (the user, 11-19, parking campaign-run-chips:
   "I think the people using this know what roles the classes have").
@@ -107,6 +126,52 @@ Check every screen as each of these. Most design mistakes so far were right for 
     race's goal and its rank were one setting (the user, 11-19: "It should start like the classes: nothing ranked,
     and Pathfinder does its thing. The rule: the zero state is the default, and the plan holds only what I
     override.").
+24. **A feature that changes what Home compares ships whole, behind the beta until then** (the user, 11-25, routes).
+    Beta players see it as each part lands; everyone else sees today's Home, overlay, Ask and History unchanged until
+    one regular release brings all of it. New: it replaced nothing.
+25. **At the cap, the bar still fills, and only the ding counts for a reincarnation** (the user, 11-25). After the ding
+    to the cap there is a whole bar of XP still to earn. It gives no level today, but it is kept: when the cap rises
+    (Kunark, 12-08), a trio that filled level 50's bar starts 51 with it done, and one that stopped at the ding has all
+    of 50 still to level. Reincarnating needs only the ding to the cap, and a reincarnation drops the trio to 1, so on
+    a relevel that ends in a reincarnation, XP past the ding is lost. Say what the bar is worth to this trio: banked
+    toward the next cap for a trio that will level on, nothing for one that reincarnates first. Never show the bar
+    filling as levels gained, and never call it wasted for a trio that keeps it.
+26. **Make room for a new number by widening or tightening, and keep the numbers players already read.** Size the
+    space from real names and values in the game's font, so common names fit whole; where a long one is cut, cut the
+    name and keep its number. The hit-percentage design dropped the meter's share after each spell name to fit a
+    Landed column; the user, 11-25: widen the meter and keep the share.
+27. **One "even", one way to write a time** (the user, 11-25). A difference is "even" when it rounds to 0 whole minutes
+    (under 30 seconds either way); the engine says ahead, behind or even, and every page takes its word and colour from
+    that (`Rates.Way`). A span is "under 1 min", "14 min", "1.5 h" (decimal hours from an hour, one decimal under
+    100 h) or "1,240 h" (core.js `timeWords`), on every page, Ask legs and Visits included: "1 h 05" is a number
+    with no unit and has to be converted beside Home's decimal hours. Never "0 min" or "+0 min".
+28. **Where an answer comes from fits in a few short lines, each with a number; how it's worked out and what's left
+    out go behind (i).** Ask's "Where this answer comes from" grew to about 270 words: a community paragraph, a method
+    paragraph and three "Left out:" paragraphs (the user, 11-26: "this wall of text on the Ask page is awful. It
+    screams AI slop"). A source line is a label and its counts; the rule behind it is an (i) beside it.
+29. **A gold border or fill means chosen, and only that:** the Try range, the route's way, a token place on the
+    route. Things side by side that are both true (two sources, two kinds of count) look alike, in plain labels. Ask's
+    gold "Your logs" chip beside a grey "Community" read as one source picked over the other (the user, 11-26: "make it
+    looks like it's 'picked' or chosen OVER community"). Gold numbers for motes and T5-eq stay: that is a unit's
+    colour, not a border.
+30. **Track each race and class as it levels; the trio is only who's paired today.** A kill's XP goes to the
+    lowest-level member or members of the loadout that can earn it, and the others wait: with a BRD 15, ENC 20 and
+    WAR 25, the BRD alone levels 15→20, then the BRD and ENC together 20→25, then all three. Members level apart only
+    while one is below another; the lowest always catch up first. The race and each class keep their own level, XP
+    bar and reincarnations. A relevel, a level, a penalty and a comparison follow the members that level, and the
+    campaign groups members by the reincarnations made together, on top of that. The case: a guildmate leveled the
+    race on three classes at 50, then each new class alone, and History lost three of the four (11-29). The user:
+    "The trio itself means nothing. It's just an ephemeral pairing of characters. The campaign can be useful as an
+    abstraction to track reincarnation pairs, but it must not override the core mechanics of the game"
+    ([character-relevels-design](specs/character-relevels-design.md)).
+31. **A zone is played three ways, and each counts the same.** The open world; a normal instance, which respawns and
+    has no end until you quit it or stay away long enough for it to close; and a dungeon crawl, where killing a share
+    of the mobs and a number of rares ends it with a Reward Chest (outside zones offer it only for the planes). Each
+    instance is solo or multiplayer, and the open world is always scaled at multiplayer numbers: the mobs' HP, their XP
+    and the rest. XP, kills and motes from all three get rows of their own with equal weight: none is the tail of
+    another's row. The case: 26 kills and the ding to 50 after a crawl completed sat on no row (11-29 Hate,
+    visit-after-complete). The user: "We need to capture open world xp, dungeon crawl xp and 'normal instance' xp
+    with equal importance." What a visit, a session and a relevel are on top of the three is queue row visit-kinds.
 
 ## Every screen, in every state
 

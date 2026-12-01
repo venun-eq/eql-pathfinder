@@ -6,6 +6,42 @@ const seg = (key, value, options, label, hint) => `<div class="setrow"><div><div
   <div class="seggroup" role="group" aria-label="${esc(label)}">${options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o];
     return `<button class="${v === value ? "on" : ""}" aria-pressed="${v === value}" data-setting="${key}" data-value="${v}">${t}</button>`; }).join("")}</div></div>`;
 
+/** The beta's How you level (page data's route): the four words, and a row taken from Ask's table as a fifth, selected button. */
+function howYouLevelRow() {
+  const r = data.route;
+  if (!r) return "";
+  const saved = r.savedChoice ?? r.choice, f = r.fromHere;
+  const opts = [["likeYouPlay", "Like you play"], ["mostMotes", "Most motes"], ["balanced", "Balanced"], ["fastest", "Fastest"], ...(r.world ? [["seeTheWorld", "See the world"]] : []), ...(saved === "row" ? [["row", `Yours: ${r.savedName}`]] : [])];
+  const trade = [...(r.choices ?? []), ...(r.world ? [r.world] : [])].filter(c => c.choice !== "likeYouPlay").map(c => `${ROUTE_WORDS[c.choice]} ${fmt(c.hours)} h, ${Math.round(c.t5)} T5-eq`).join(" · ");
+  return `<div class="setrow"><div><div>How you level</div>
+      <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">${r.rank > 0 ? `At +${r.xpExtra}% XP: ` : ""}${trade ? esc(trade) + ". " : ""}Pin dungeons in Ask.</div></div>
+      <div class="seggroup" role="group" aria-label="How you level">${opts.map(([v, t]) => { const on = v === saved;
+        return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-route-choice="${v}">${esc(t)}</button>`; }).join("")}</div></div>${f ? `<div class="dim" style="font-size: 12px; margin: -6px 0 8px">This relevel: ${esc(f.words)}, picked on Home. Your next relevel follows ${esc(r.savedName)}. <button class="link" data-from-here-end="1">Back to ${esc(r.savedName)}</button></div>` : ""}`;
+}
+
+
+/** Settings → How you play → "Do you own Kunark?" (page data's reinc.kunark and settings.kunarkChoice): the words follow the answer in force; proof has no buttons. */
+function kunarkRow() {
+  const k = data.reinc?.kunark, choice = data.settings.kunarkChoice ?? "unsure";
+  if (!k) return "";
+  const day = d => String(d).slice(5), who = n => `<b data-private>${esc(n)}</b>`;
+  const base = `Without it, ${k.oldCap} stays your cap. One answer for every character on this PC.`;
+  let hint = base, right;
+  if (k.proof) {
+    hint = `${who(k.proof.character)} reached level ${k.proof.level} on ${day(k.proof.day)}, so ${esc(k.name)} is yours on every character on this PC.`;
+    right = '<span class="muted">Yes, from your log</span>';
+  } else {
+    if (choice === "unsure" && k.hint) hint = `${base} ${who(k.hint.character)}'s kills at ${k.oldCap} have given no XP since ${day(k.hint.since)}, so Pathfinder reads ${k.oldCap} as your cap.`;
+    else if (choice === "unsure") hint = `${k.started ? "" : `${esc(k.name)} opens ${day(k.opens)}. `}${base} Until your log shows it, Pathfinder counts on ${esc(k.name)}.`;
+    const opts = [["owned", "Yes"], ["notOwned", "Not yet"], ["unsure", "Not sure: tell from my log"]];
+    right = `<div class="seggroup" role="group" aria-label="Do you own ${esc(k.name)}?">${opts.map(([v, t]) =>
+      `<button class="${v === choice ? "on" : ""}" aria-pressed="${v === choice}" data-kunark="${v}">${t}</button>`).join("")}</div>`;
+  }
+  if (k.rereading) hint += `<br>Reading your logs again for a cap of ${k.answer === "notOwned" ? k.oldCap : k.newCap}: a few minutes. Your pages fill in when it's done.`;
+  return `<div class="setrow" id="kunarkRow"><div><div>Do you own ${esc(k.name)}?</div>
+      <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">${hint}</div></div>${right}</div>`;
+}
+
 function renderSettings() {
   const s = data.settings;
   if (!s) return;
@@ -17,17 +53,30 @@ function renderSettings() {
   if (!s.fragmentRecommended && !frags.some(([v]) => v === s.fragmentValue)) frags.push([s.fragmentValue, `${s.fragmentValue}× · set before`]);
   const fragOn = v => v === "recommended" ? !!s.fragmentRecommended : !s.fragmentRecommended && Math.abs(v - s.fragmentValue) < 0.001;
   const server = data.server ? data.server[0].toUpperCase() + data.server.slice(1) : "";
+  const updateRow = (id, title, line, button, warn = false) =>
+    `<div class="setrow" id="updatesRow" data-state="${id}"><div><div${warn ? ' class="warn"' : ""}>${title}</div><div class="dim" style="font-size: 12px">${line}</div></div>${button}</div>`;
   const update = s.pendingUpdate
-    ? `<div class="setrow"><div><div>Version ${esc(s.pendingUpdate)} is ready</div><div class="dim" style="font-size: 12px">It installs by itself once the game is closed and Pathfinder is in the background, or now.</div></div><button class="btn primary" data-action="restartUpdate">Restart to update</button></div>`
-    : `<div class="setrow"><div><div>${s.updatesEnabled ? "Pathfinder checks for updates by itself" : "This copy can't update itself"}</div><div class="dim" style="font-size: 12px">${s.updatesEnabled ? "Shortly after it starts and every 3 hours." : "It wasn't installed with Setup, or has no update source."}</div></div>${s.updatesEnabled ? '<button class="btn" data-action="checkUpdates">Check now</button>' : ""}</div>`;
+    ? updateRow("ready", `Version ${esc(s.pendingUpdate)} is ready`, "Restarting takes a few seconds, and tracking picks up where it left off. Or it installs the next time you start Pathfinder.",
+        '<button class="btn primary" data-action="restartUpdate">Restart to update</button>')
+    : !s.updatesEnabled
+      ? updateRow("off", "This copy can't update itself", "It wasn't installed with Setup, or has no update source.", "")
+      : s.updateCheck === "checking"
+        ? updateRow("checking", "Checking for updates…", "A new version downloads while you wait: a few seconds.", '<button class="btn" disabled>Check now</button>')
+        : s.updateCheck === "latest"
+          ? updateRow("latest", "You have the latest version", "Pathfinder checks again by itself every 3 hours.", '<button class="btn" data-action="checkUpdates">Check now</button>')
+          : s.updateCheck === "failed"
+            ? updateRow("failed", "Couldn't check for updates", "The update site didn't answer. Pathfinder tries again by itself in 3 hours.", '<button class="btn" data-action="checkUpdates">Try again</button>', true)
+            : updateRow("idle", "Pathfinder checks for updates by itself", "Shortly after it starts and every 3 hours.", '<button class="btn" data-action="checkUpdates">Check now</button>');
   // Difficulties farmed for motes (judged by T5-eq/h; others by levels/h). Verdicts fade until refreshed.
   const farmed = s.farmDifficulties ?? [3, 4];
   $("#settingsBody").innerHTML = `
     <section class="card" id="howYouPlay" style="grid-column: 1 / -1"><div class="h">How you play</div>
+      ${howYouLevelRow()}
       <div class="setrow"><div><div>Which difficulties do you farm for motes?</div>
-        <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">Pathfinder judges a visit at these by T5-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at ${cap()} are always judged by T5-eq per hour. To rank places your own way, use Ask.</div></div>
+        <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">${levelsToo() ? `Below ${cap()}, every visit is judged by levels per hour; at these difficulties, in grouped play and in instances you never finished, by T5-eq per hour too. At ${cap()}, by T5-eq per hour alone. To rank places your own way, use Ask.` : `Pathfinder judges a visit at these by T5-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at ${cap()} are always judged by T5-eq per hour. To rank places your own way, use Ask.`}</div></div>
         <div class="seggroup" role="group" aria-label="Difficulties you farm for motes">${[0, 1, 2, 3, 4].map(d => { const on = farmed.includes(d);
           return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-farm-diff="${d}">${on ? "✓ " : ""}D${d}</button>`; }).join("")}</div></div>
+      ${kunarkRow()}
     </section>
     ${overlaysCard(s)}
     <section class="card"><div class="h">Window</div>
@@ -76,7 +125,27 @@ $("#page-help").addEventListener("click", e => {
 $("#settingsBody").addEventListener("click", e => {
   const a = e.target.closest("[data-action]");
   if (a) { post("action", { value: a.dataset.action }); return; }
+  const rc = e.target.closest("[data-route-choice]");
+  if (rc && data.route) {   // the word changes, pins and switch stay (the engine's check answers with the page data)
+    const word = rc.dataset.routeChoice;
+    if (word === "row") return;   // the row is already the choice
+    Object.assign(data.route, { choice: word, switchLevel: null, neverChose: false });
+    post("setting", { key: "routeChoice", value: word });
+    renderSettings();
+    $(`#settingsBody [data-route-choice="${word}"]`)?.focus();
+    return;
+  }
   if (e.target.closest("[data-usage]")) { post("usagePreview"); return; }
+  const kb = e.target.closest("[data-kunark]");
+  if (kb) {
+    const word = kb.dataset.kunark;
+    if (word === (data.settings.kunarkChoice ?? "unsure")) return;
+    data.settings.kunarkChoice = word;   // the choice is on at once; the window's answer follows
+    post("setting", { key: "kunarkOwned", value: word });
+    renderSettings();
+    $(`#settingsBody [data-kunark="${word}"]`)?.focus();
+    return;
+  }
   const fd = e.target.closest("[data-farm-diff]");
   if (fd) {
     const d = Number(fd.dataset.farmDiff), now = data.settings.farmDifficulties ?? [3, 4];

@@ -479,8 +479,9 @@ public class UsageChoiceTests
         sw.SetEnabled(false);   // the No puts the id in the list the forget works through
         var ctx = new UiLikeContext();
         var resumedOn = new TaskCompletionSource<SynchronizationContext?>();
-        ctx.Post(_ => _ = sw.ForgetAsync(_ => { resumedOn.SetResult(SynchronizationContext.Current); return Task.CompletedTask; }, sw.Forgotten), null);
-        await Task.Delay(50);
+        var waiting = new TaskCompletionSource();   // the forget is waiting behind the round before the round lets go
+        ctx.Post(_ => { _ = sw.ForgetAsync(_ => { resumedOn.SetResult(SynchronizationContext.Current); return Task.CompletedTask; }, sw.Forgotten); waiting.SetResult(); }, null);
+        await waiting.Task;
         held.SetResult();
         await round;
         // on the UI thread the delete would wait for the UI; closing then loses it (the client is disposed first)

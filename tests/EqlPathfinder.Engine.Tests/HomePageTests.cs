@@ -66,7 +66,7 @@ public sealed class HomePages : IAsyncLifetime
         var opened = await PageRuns.AtOnce(
             h => h.Open("home", JustStartedMessage.ToJsonString()),
             h => h.Open("home", OneCrawlMessage.ToJsonString()),
-            h => h.Open("home", NoRateMessage.ToJsonString()),
+            h => h.Open("home", NoRateMessage.WithRelevelVisits().ToJsonString()),
             h => h.Run("home",
                 PageStep.Send(AsLogged), PageStep.Read("asks"),
                 PageStep.Send(CountsSet), PageStep.Read("counts set"),

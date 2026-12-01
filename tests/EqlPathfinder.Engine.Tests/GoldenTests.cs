@@ -62,8 +62,9 @@ public class GoldenTests
     public void LevelsLineUp()
     {
         var (e, s) = Load();
-        Assert.Equal(3, s.Closed[0].LevelStart);
-        Assert.Equal(13, s.Closed[0].LevelEnd);
+        var first = s.Closed.First(v => !v.OpenWorld);   // an open-world stay before it is a visit too
+        Assert.Equal(3, first.LevelStart);
+        Assert.Equal(13, first.LevelEnd);
         Assert.Equal(23, e.State.Level);
     }
 }

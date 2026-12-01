@@ -48,9 +48,9 @@ public class RelevelPacesTests
     /// <summary>Two finished relevels on the same route; the first levels 20% faster in every zone (and the second <paramref name="mistmoore"/> as fast in Castle of Mistmoore).</summary>
     private static (List<Visit> Visits, EngineState State) TwoRelevels(double secondPace = 1 / 1.2, double mistmoore = 1)
     {
-        // Every class but BER has reincarnated once; the others did it the day before, with no crawls since.
+        // Every class but BER has reincarnated once; the others did it the day before, with no crawls since. The two trios reincarnated half an hour apart: one burst is one relevel (a reincarnation takes a race and three classes together).
         var others = ClassNames.All.Select(c => c.Abbrev).Except(["RNG", "DRU", "BRD", "WAR", "CLR", "ROG", "BER"]).ToArray();
-        var s = Roster(Trio(T0, "RNG", "DRU", "BRD").Concat(Trio(T0, "WAR", "CLR", "ROG")).Concat(Trio(T0.AddDays(-1), others)).ToArray());
+        var s = Roster(Trio(T0, "RNG", "DRU", "BRD").Concat(Trio(T0.AddMinutes(30), "WAR", "CLR", "ROG")).Concat(Trio(T0.AddDays(-1), others)).ToArray());
         var v = new List<Visit>();
         var t = T0.AddHours(1);
         foreach (var (trio, pace) in new[] { ("RNG/DRU/BRD", 1.0), ("WAR/CLR/ROG", secondPace) })

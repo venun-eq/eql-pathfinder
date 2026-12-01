@@ -57,6 +57,24 @@ for (const r of hist) {
   c.killsPerMinute = has && c.activeMinutes > 0 ? ks.length / c.activeMinutes : null;
   c.dps = has && ah > 0 ? (v.Damage?.Total ?? 0) / (inside - idle) : null;
   c.levelsPerHour = has && ah > 0 ? r.levelsGained / ah : null;
+  // docs/pace.md, at-cap-levels: a visit that dings the cap (started below it) has the levels it made up to the ding over the active minutes to the ding;
+  // the rest is bar, which has no rate. Under 8 kills up to the ding, none.
+  if (v.CapDingAt && !(v.LevelStart >= 50)) {
+    const ding = Math.min(t(v.CapDingAt), end);
+    const kd = ks.filter(k => t(k.time) <= ding);
+    const insideD = Math.max(0, inside - ((end - ding) - pauses.reduce((a, [f, to]) => a + Math.max(0, Math.min(to, end) - Math.max(f, ding)), 0)));
+    let idleD = 0;
+    if (kd.length) {
+      const pts = [start, ...kd.map(k => t(k.time)), ding];
+      for (let i = 1; i < pts.length; i++) {
+        let g = pts[i] - pts[i - 1];
+        for (const [f, to] of pauses) g -= Math.max(0, Math.min(to, pts[i]) - Math.max(f, pts[i - 1]));
+        if (g > IDLE) idleD += g - IDLE;
+      }
+    }
+    const ahd = (insideD - Math.min(idleD, insideD)) / 3600;
+    c.levelsPerHour = kd.length >= MINK && ahd > 0 ? r.levelsGained / ahd : null;
+  }
   c.killLevels = ks.reduce((a, k) => a + (isXp(k) ? k.pct : 0), 0) / 100;
   c.levelsGained = c.killLevels + (r.rewardLevels ?? 0); // kill levels as the docs say, plus the crawl's completion XP
   const secs = ks.map(k => k.secs).filter(s => s != null).sort((a, b) => a - b);

@@ -14,12 +14,6 @@ public class LoadoutStoreTests
     private static readonly DateTime Now = new(2026, 11, 19, 12, 0, 0);
     private static readonly DateTime Day = new(2026, 11, 18);
 
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(now, TimeZoneInfo.Local.GetUtcOffset(now)).ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
-    }
-
     private static string L(string hms, string body) => $"[Wed Nov 18 {hms} 2026] {body}";
     private static DateTime T(string hms) => Day + TimeSpan.Parse(hms, System.Globalization.CultureInfo.InvariantCulture);
 

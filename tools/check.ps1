@@ -55,6 +55,95 @@ try {
 }
 finally { Remove-Item -Recurse -Force $sample -ErrorAction SilentlyContinue }
 
+# The release text ship.ps1 makes from the waiting notes (docs\specs\ship-notes-wording.md): sample notes are written
+# as files a minute apart, read by Get-PendingNotes and put together by Format-ReleaseText. Every case runs, then one
+# failure lists each that didn't hold.
+Write-Host "== release text"
+$rt = @()
+$rtReread = "After this update, Pathfinder re-reads your logs once. It takes a few minutes, and History fills back in when it's done."
+function Read-SampleNotes([string]$Case, [object[]]$Notes) {
+    # Each note is @{ Front = "<front matter lines after the title>"; Body = "<text>" }, kept in this order.
+    $dir = Join-Path ([IO.Path]::GetTempPath()) "eqlp-text-$(Get-Random)"
+    $next = Join-Path $dir "docs\releases\next"
+    New-Item -ItemType Directory -Force $next | Out-Null
+    try {
+        $i = 0
+        foreach ($n in $Notes) {
+            $i++
+            $f = Join-Path $next "note$i.md"
+            [IO.File]::WriteAllText($f, "---`ntitle: Title $i`n$($n.Front)`n---`n$($n.Body)`n", (New-Object Text.UTF8Encoding $false))
+            (Get-Item $f).LastWriteTime = ([datetime]"2026-01-01").AddMinutes($i)
+        }
+        , @(Get-PendingNotes $dir)
+    }
+    catch { $script:rt += "${Case}: reading the notes threw '$($_.Exception.Message)'"; $null }
+    finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+}
+function Test-SampleReleaseText([string]$Case, [object[]]$Notes, [string]$Want) {
+    $parsed = Read-SampleNotes $Case $Notes
+    if ($null -eq $parsed) { return }
+    # One note goes in bare, as PowerShell 5.1 hands a single object on: it has no .Count there.
+    $arg = if ($parsed.Count -eq 1) { $parsed[0] } else { $parsed }
+    try { $got = Format-ReleaseText $arg }
+    catch { $script:rt += "${Case}: Format-ReleaseText threw '$($_.Exception.Message)'"; return }
+    if ("$got" -cne $Want) { $script:rt += "${Case}: got '$("$got" -replace "`n", '\n')', want '$($Want -replace "`n", '\n')'" }
+}
+$rtNo = "reread: false`njob: false"; $rtYes = "reread: true`njob: false"
+Test-SampleReleaseText "one note, no re-read: its text and nothing added" @(@{ Front = $rtNo; Body = "Opening sentence.`n`n- A bullet." }) `
+    "Opening sentence.`n`n- A bullet."
+Test-SampleReleaseText "one note that re-reads, ending with a list: the re-read line joins the list" @(@{ Front = $rtYes; Body = "Opening sentence.`n`n- A bullet." }) `
+    "Opening sentence.`n`n- A bullet.`n- $rtReread"
+Test-SampleReleaseText "one note that re-reads, ending with a paragraph: the re-read line after a blank line" @(@{ Front = $rtYes; Body = "Opening sentence.`n`nA closing paragraph." }) `
+    "Opening sentence.`n`nA closing paragraph.`n`n- $rtReread"
+Test-SampleReleaseText "several notes: the first note's opening sentence leads, no titles" @(
+    @{ Front = $rtNo; Body = "First change.`n`n- A1." }, @{ Front = $rtNo; Body = "Second change.`n`n- B1." }) `
+    "First change.`n`n- A1.`n`nSecond change.`n`n- B1."
+Test-SampleReleaseText "several notes, one re-reads: the line joins the last list" @(
+    @{ Front = $rtYes; Body = "First change.`n`n- A1." }, @{ Front = $rtNo; Body = "Second change.`n`n- B1." }) `
+    "First change.`n`n- A1.`n`nSecond change.`n`n- B1.`n- $rtReread"
+Test-SampleReleaseText "a bump: minor note leads, ahead of a small fix written before it" @(
+    @{ Front = $rtNo; Body = "Small fix.`n`n- F1." }, @{ Front = "$rtNo`nbump: minor"; Body = "New feature.`n`n- N1." }) `
+    "New feature.`n`n- N1.`n`nSmall fix.`n`n- F1."
+Test-SampleReleaseText "a note's own '- No re-read.' last line is dropped" @(@{ Front = $rtNo; Body = "Opening sentence.`n`n- A bullet.`n- No re-read." }) `
+    "Opening sentence.`n`n- A bullet."
+Test-SampleReleaseText "a note's own '- No re-read.' inside its list is dropped" @(@{ Front = $rtNo; Body = "Opening sentence.`n`n- No re-read.`n- A bullet." }) `
+    "Opening sentence.`n`n- A bullet."
+Test-SampleReleaseText "a note says '- No re-read.' and another re-reads: one re-read line, no 'No re-read.'" @(
+    @{ Front = $rtNo; Body = "First change.`n`n- A1.`n- No re-read." }, @{ Front = $rtYes; Body = "Second change.`n`n- B1." }) `
+    "First change.`n`n- A1.`n`nSecond change.`n`n- B1.`n- $rtReread"
+Test-SampleReleaseText "every note is player: false: exactly the small-fixes line" @(
+    @{ Front = "$rtNo`nplayer: false"; Body = "Moved a helper." }, @{ Front = "$rtNo`nplayer: false"; Body = "" }) `
+    "Small fixes and improvements."
+Test-SampleReleaseText "every note is player: false and one re-reads: the small-fixes line, then the re-read line" @(
+    @{ Front = "$rtYes`nplayer: false"; Body = "Raised the engine's version." }) `
+    "Small fixes and improvements.`n`n- $rtReread"
+Test-SampleReleaseText "player: false first, then a player's note: the player's note leads, the internal one says nothing" @(
+    @{ Front = "$rtNo`nplayer: false"; Body = "Moved a helper." }, @{ Front = $rtNo; Body = "Player change.`n`n- P1." }) `
+    "Player change.`n`n- P1."
+Test-SampleReleaseText "the player: false note re-reads: its re-read still shows under the player's note" @(
+    @{ Front = $rtNo; Body = "Player change.`n`n- P1." }, @{ Front = "$rtYes`nplayer: false"; Body = "Raised the engine's version." }) `
+    "Player change.`n`n- P1.`n- $rtReread"
+# What an internal note still counts for: ship.ps1 takes the version bump, the NAS job and the re-read from every note.
+$parsed = Read-SampleNotes "player: false is read" @(
+    @{ Front = "reread: true`njob: true`nbump: minor`nplayer: false"; Body = "" }, @{ Front = $rtNo; Body = "Player change." })
+if ($parsed) {
+    if ($parsed.Count -ne 2) { $rt += "player: false is read: $($parsed.Count) note(s) came back, not 2" }
+    else {
+        $in = $parsed[0]; $out = $parsed[1]
+        if ($in.Player -ne $false -or -not $in.Reread -or -not $in.Job -or -not $in.Minor) { $rt += "player: false is read: the internal note came back as $($in | ConvertTo-Json -Compress), want Player false with Reread, Job and Minor true" }
+        if ($out.Player -ne $true) { $rt += "player: false is read: a note without the key came back with Player '$($out.Player)', want true" }
+    }
+}
+# ship.ps1 must put its text together through Format-ReleaseText, or the samples above prove nothing about a release.
+# Read as source because ship.ps1 can't run here without publishing; this guards the wiring only.
+$shipText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "ship.ps1"))
+if ($shipText -notmatch 'Format-ReleaseText\s+\$notes') { $rt += "ship.ps1 doesn't make its notes with Format-ReleaseText `$notes" }
+if ($shipText.Contains("No re-read.")) { $rt += "ship.ps1 still writes 'No re-read.' itself" }
+# The app's What's new drops the notes' shipped re-read line while it shows its own: notices.js must hold the exact sentence.
+$noticesText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\src\EqlPathfinder.App\web\js\notices.js"))
+if (-not $noticesText.Contains($rtReread)) { $rt += "notices.js doesn't hold the exact re-read sentence Format-ReleaseText writes" }
+if ($rt) { throw "check failed: release text (docs\specs\ship-notes-wording.md):`n  - " + ($rt -join "`n  - ") }
+
 # The cores dev work may use (tools\dev-limits.ps1), on a sample topology like this PC's: 8 P-cores with two threads, 8 E-cores.
 Write-Host "== dev limits"
 $sampleCores = @(0..7 | ForEach-Object { @{ Class = 1; Mask = [uint64](3 -shl (2 * $_)) } }) + @(0..7 | ForEach-Object { @{ Class = 0; Mask = [uint64](1 -shl (16 + $_)) } })
@@ -503,10 +592,26 @@ $env:CLAUDE_PROJECT_DIR = $root
 try {
     $main = Get-MainCheckout
     $call = { param($tool, $path) @{ tool_name = $tool; cwd = $main; tool_input = @{ file_path = $path } } | ConvertTo-Json -Compress }
+    $shell = { param($command) @{ tool_name = "Bash"; cwd = $main; tool_input = @{ command = $command } } | ConvertTo-Json -Compress }
     foreach ($c in @(
             @{ Want = 2; Call = (& $call "Edit" "$main\src\x.cs") },
             @{ Want = 2; Call = (& $call "Write" ("/" + $main.Substring(0, 1).ToLower() + $main.Substring(2).Replace("\", "/") + "/CLAUDE.md")) },   # /c/Users/...
+            @{ Want = 2; Call = (& $call "Write" "$main\src\..\src\x.cs") },
+            @{ Want = 2; Call = (& $call "Write" ((New-Object -ComObject Scripting.FileSystemObject).GetFolder($main).ShortPath + "\src\x.cs")) },   # 8.3 short name
             @{ Want = 0; Call = (& $call "Write" "$main-wt\some-feature\src\x.cs") },
+            # The shells: a plain write into the main checkout is refused, a read from it or a write beside it isn't.
+            @{ Want = 2; Call = (& $shell "echo hi > $main\src\x.cs") },
+            @{ Want = 2; Call = (& $shell "Set-Content -Path '$main\CLAUDE.md' -Value x") },
+            @{ Want = 2; Call = (& $shell ("sed -i s/a/b/ /" + $main.Substring(0, 1).ToLower() + $main.Substring(2).Replace("\", "/") + "/src/x.cs")) },
+            @{ Want = 2; Call = (& $shell "New-Item -ItemType File $main\x.txt") },
+            @{ Want = 2; Call = (& $shell "Set-Content -Encoding utf8 $main\x.txt -Value x") },
+            @{ Want = 2; Call = (& $shell "echo x > src\x.cs") },   # relative, from a shell that starts in main
+            @{ Want = 2; Call = (& $shell "sed -i s/a/b/ src/EqlPathfinder.Cli/Program.cs") },
+            @{ Want = 0; Call = (& $shell "dotnet build 2>&1 > `$null") },
+            @{ Want = 0; Call = (& $shell "ls 2>/dev/null; git status 2>&1; echo x > nul") },
+            @{ Want = 0; Call = (& $shell "cd $main-wt\some-feature; echo x > src\x.cs") },
+            @{ Want = 0; Call = (& $shell "git -C $main log --oneline > $main-wt\some-feature\log.txt") },
+            @{ Want = 0; Call = (& $shell "cat $main\CLAUDE.md") },
             @{ Want = 0; Call = "not json" })) {
         $r = Invoke-Hook $guard $c.Call
         if ($r.Exit -ne $c.Want) { throw "check failed: the main-checkout guard exited $($r.Exit), not $($c.Want), for $($c.Call)" }
@@ -724,6 +829,65 @@ try {
     if ($r.Exit -ne 1 -or $r.Out -notmatch "boot\.js doesn't parse") { throw "check failed: tools\webcheck.mjs passed page scripts where boot.js doesn't parse:`n$($r.Out)" }
 }
 finally { Remove-Item -Recurse -Force $webSample -ErrorAction SilentlyContinue }
+
+# The model gate (docs\model.md "The gate", engineering rule 14): the page scripts and the overlay and meter C# may not
+# gain a sum, a count, a max over rows, a threshold or a clock of their own. tools\modelcheck.mjs against copies of them
+# with one slip in each: a gate that passes them isn't one.
+Write-Host "== model gate"
+$mgApp = Join-Path $root "src\EqlPathfinder.App"
+$mgSample = Join-Path ([IO.Path]::GetTempPath()) "eqlp-model-$(Get-Random)"
+$mgRun = {
+    param([string]$File, [string]$Text, [string]$Allow)
+    # Fresh copies each time: the real scripts, the overlay and meter C#, the real list (plus a line, when given).
+    Remove-Item -Recurse -Force $mgSample -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Join-Path $mgSample "web\js") | Out-Null
+    Copy-Item (Join-Path $mgApp "web\js\*.js") (Join-Path $mgSample "web\js")
+    foreach ($f in "OverlayWindow.xaml.cs", "MeterWindow.cs", "MeterBar.cs", "OverlayChrome.cs") { Copy-Item (Join-Path $mgApp $f) $mgSample }
+    $allowCopy = Join-Path $mgSample "allow.txt"
+    Copy-Item (Join-Path $root "tools\modelcheck.allow") $allowCopy
+    if ($Allow) { [IO.File]::AppendAllText($allowCopy, "$Allow`n") }
+    if ($File) { [IO.File]::AppendAllText((Join-Path $mgSample $File), $Text.Replace('BT', '`')) }
+    # Through cmd, so what it writes to stderr isn't an error here (Windows PowerShell 5.1 under Stop).
+    cmd.exe /c "node `"$root\tools\modelcheck.mjs`" `"$mgSample`" `"$allowCopy`" > `"$mgSample\out.txt`" 2>&1"
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = "$(Get-Content "$mgSample\out.txt" -Raw)" }
+}
+try {
+    $r = & $mgRun
+    if ($r.Exit -ne 0) { throw "check failed: tools\modelcheck.mjs failed the unchanged scripts and overlay code against tools\modelcheck.allow:`n$($r.Out)" }
+    $slips = @(
+        @{ Name = "a new sum in a page script"; File = "web\js\home.js"; Text = "`nconst slipTotal = rows => rows.reduce((a, r) => a + r.hours, 0);`n"; Say = "NEW reduce" },
+        @{ Name = "a new count in a page script"; File = "web\js\ask.js"; Text = "`nconst slipCount = rows => rows.filter(r => r.ok).length;`n"; Say = "NEW filter-count" },
+        @{ Name = "a new clock in a page script"; File = "web\js\loot.js"; Text = "`nconst slipAge = t => (Date.now() - t) / 60000;`n"; Say = "NEW date-now" },
+        @{ Name = "a new threshold in a page script"; File = "web\js\race.js"; Text = "`nconst slipWord = v => v.pace >= 0.93 ? `"slow`" : `"fine`";`n"; Say = "NEW threshold" },
+        @{ Name = "a new max over rows in a page script"; File = "web\js\crawls.js"; Text = "`nconst slipTop = rows => Math.max(...rows.map(r => r.rate));`n"; Say = "NEW math-over-rows" },
+        @{ Name = "a new sum in the overlay"; File = "OverlayWindow.xaml.cs"; Text = "`nclass Slip { double T(System.Collections.Generic.List<double> l) => l.Sum(); }`n"; Say = "NEW linq" },
+        @{ Name = "a new use of the rate rules in the meter"; File = "MeterWindow.cs"; Text = "`nclass Slip2 { bool E(int k) => Rates.Early(1, k); }`n"; Say = "NEW rates" },
+        @{ Name = "a list line whose site is gone"; File = $null; Text = $null; Allow = "web/js/home.js :: no such line anywhere :: slip"; Say = "GONE" },
+        @{ Name = "a script it can't read"; File = "web\js\help.js"; Text = "`nconst slipOpen = `"never closed;`n"; Say = "can't read this line" },
+        @{ Name = "a template still open at the end of a script"; File = "web\js\help.js"; Text = ("`n" + 'const slipT = BTopen ${1}' + "`n"); Say = "still open" },
+        @{ Name = "a template line that starts with //"; File = "web\js\home.js"; Text = ("`n" + 'const slipA = BTx' + "`n" + '// y BT;' + "`n" + 'const slipR = rows => rows.reduce((a, r) => a + r.hours, 0);' + "`n"); Say = "NEW reduce" },
+        @{ Name = "a template line that starts with *"; File = "web\js\home.js"; Text = ("`n" + 'const slipB = BTx' + "`n" + ' * y BT;' + "`n" + 'const slipR = rows => rows.reduce((a, r) => a + r.hours, 0);' + "`n"); Say = "NEW reduce" },
+        @{ Name = "a comparison after a closing bracket"; File = "web\js\home.js"; Text = "`nconst slipDiff = d => Math.abs(d.xp) < 0.005 ? `"same`" : `"more`";`n"; Say = "NEW threshold" },
+        @{ Name = "a comparison with the number on the left"; File = "web\js\home.js"; Text = "`nconst slipLeft2 = v => 0.93 <= v.pace;`n"; Say = "NEW threshold" },
+        @{ Name = "a new threshold in the meter"; File = "MeterWindow.cs"; Text = "`nclass Slip3 { bool B(double p) => p >= 0.9; }`n"; Say = "NEW threshold" },
+        @{ Name = "a site on a line whose string has style="; File = "web\js\home.js"; Text = "`nconst slipMark = rows => ``<i style=`"w`">`${rows.reduce((a, r) => a + r.h, 0)}</i>``;`n"; Say = "NEW reduce" },
+        @{ Name = "// layout inside a string"; File = "web\js\home.js"; Text = "`nconst slipStr = rows => rows.reduce((a, r) => a + r.h, `"// layout`");`n"; Say = "NEW reduce" })
+    $mgPassed = @()
+    foreach ($s in $slips) {
+        $r = & $mgRun $s.File $s.Text $s.Allow
+        if ($r.Exit -ne 1 -or $r.Out -notmatch [regex]::Escape($s.Say)) { $mgPassed += "$($s.Name) (exit $($r.Exit), wanted '$($s.Say)')" }
+    }
+    # What is layout, and so never a site: a line marked `// layout`, and one that sets a position.
+    $r = & $mgRun "web\js\home.js" "`nconst slipPx = a => Math.max(...a.map(x => x.w)); // layout`nconst slipLeft = e => Math.min(e.clientX + 14, innerWidth - 8);`n" $null
+    if ($r.Exit -ne 0) { $mgPassed += "layout (a marked line and a position) failed the gate: $($r.Out)" }
+    if ($mgPassed) { throw "check failed: tools\modelcheck.mjs didn't fail, or didn't say why, on: $($mgPassed -join '; ')" }
+    # A folder with no page scripts is a failure, not an empty pass.
+    Remove-Item -Recurse -Force (Join-Path $mgSample "web\js")
+    cmd.exe /c "node `"$root\tools\modelcheck.mjs`" `"$mgSample`" `"$mgSample\allow.txt`" > nul 2>&1"
+    if ($LASTEXITCODE -ne 1) { throw "check failed: tools\modelcheck.mjs passed a folder with no page scripts" }
+}
+finally { Remove-Item -Recurse -Force $mgSample -ErrorAction SilentlyContinue }
+Invoke-Step "model gate" { node (Join-Path $root "tools\modelcheck.mjs") }
 
 # No tracked file holds an account ID, a login, the owner's names, a home folder or a home-network address
 # (docs\specs\private-settings.md). The words come from this PC's private settings, which are read here and then taken

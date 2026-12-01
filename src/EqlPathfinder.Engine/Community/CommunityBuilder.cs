@@ -19,7 +19,7 @@ namespace EqlPathfinder.Engine.Community;
 public sealed record CommunityRules(int MinPlayers = 2, int MinCrawls = 5, double MaxShare = 0.2, int MinPlayerDays = 0);
 
 /// <summary>
-/// Per-level (1–49) minutes per level (rank 0), T5-eq/h, and optional extra rates with sample counts.
+/// Per-level (1–49 here, from 50 in <see cref="CommunityTables.PlacesPast49"/>) minutes per level (rank 0), T5-eq/h, and optional extra rates with sample counts.
 /// <para>
 /// Split loot fields (<c>Mote…</c> and <c>Fragment…</c>) allow each client to apply its own fragment value;
 /// combined <c>T5PerHour</c> and <c>HighTierPerHour</c> stay populated at <see cref="CommunityBuilder.FragmentValue"/> for older clients.
@@ -41,7 +41,9 @@ public sealed record CommunityColumn(int Difficulty, int Crawls, int Players, do
 public sealed record CommunityCompare(string Zone, int From, int To, IReadOnlyList<CommunityColumn> Columns);
 
 /// <summary>One set of the Ask tables: places by level, places by level band, difficulties side by side.</summary>
-public sealed record CommunityTables(IReadOnlyList<CommunityPlace> Places, IReadOnlyList<CommunityBand> Bands, IReadOnlyList<CommunityCompare> Difficulties);
+/// <param name="PlacesPast49">The same places' arrays from level 50 up (<see cref="CommunityBuilder.BaseLevels"/> + 1), in a list beside <c>Places</c>: every installed app refuses a file whose <c>Places</c> arrays are not 49 long, and ignores a field it does not know (docs/specs/ask-bands-past-cap.md).</param>
+public sealed record CommunityTables(IReadOnlyList<CommunityPlace> Places, IReadOnlyList<CommunityBand> Bands, IReadOnlyList<CommunityCompare> Difficulties,
+    IReadOnlyList<CommunityPlace>? PlacesPast49 = null);
 
 /// <summary>
 /// community/v1.json: the Ask tables built from everyone who shares, each player's numbers worked out on their own
@@ -52,7 +54,7 @@ public sealed record CommunityTables(IReadOnlyList<CommunityPlace> Places, IRead
 /// <param name="Stretches">Open-world hunting stretches behind the numbers (schema 2).</param>
 public sealed record CommunityFile(int Schema, DateTime Generated, int Players, int Crawls, int LeftOut, CommunityRules Rules,
     IReadOnlyList<CommunityPlace> Places, IReadOnlyList<CommunityBand> Bands, IReadOnlyList<CommunityCompare> Difficulties,
-    CommunityTables? Solo = null, CommunityTables? Group = null, int Stretches = 0);
+    CommunityTables? Solo = null, CommunityTables? Group = null, int Stretches = 0, IReadOnlyList<CommunityPlace>? PlacesPast49 = null);
 
 /// <summary>
 /// What a build saw, for the job's log line (not in the file): why play was left out, and how many place-and-level cells
@@ -95,9 +97,64 @@ public static class CommunityBuilder
     /// <summary>The idle threshold the job works active time out with: the app's (<see cref="Tracking.TrackerOptions"/>).</summary>
     public static readonly double IdleThresholdSeconds = new Tracking.TrackerOptions().IdleThresholdSeconds;
 
-    /// <summary>The level cap of a unit's day (the player's local day, yyyy-MM-dd): the app's list of expansions read the way its tracker reads a kill (<see cref="Tracking.Expansions.CapOn"/>). A kill at it adds no XP to a visit (the tracker's EmitKill). A day that does not parse reads as today.</summary>
-    private static int CapOn(string? day, double level) =>
-        Tracking.Expansions.CapOn(Tracking.Expansions.All, DateTime.TryParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : DateTime.Today, (int)level);
+    /// <summary>The level cap of a unit's day (the player's local day, yyyy-MM-dd) on the sharer's own list of caps: the app's rule (<see cref="Tracking.Expansions.CapOn"/>). A kill at it adds no XP to a visit (the tracker's EmitKill). A day that does not parse reads as today.</summary>
+    private static int CapOn(IReadOnlyList<Tracking.Expansion> list, string? day, double level) =>
+        Tracking.Expansions.CapOn(list, DateTime.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : DateTime.Today, (int)level);
+
+    /// <summary>
+    /// One sharer's list of caps, read from their units as the app reads its own log (docs/specs/kunark-owned-community.md):
+    /// <see cref="Tracking.OwnershipEvidence.Of"/> on the units' kill rows, then <see cref="Tracking.Ownership.Of"/> and
+    /// <see cref="Tracking.Ownership.ListFor"/> with no choice. Pure: the same units give the same list.
+    /// </summary>
+    public static IReadOnlyList<Tracking.Expansion> SharerList(IEnumerable<SharedCrawl> crawls, IEnumerable<SharedStretch> stretches)
+    {
+        var all = Tracking.Expansions.All;
+        var units = new List<(DateTime Day, int Seq, string Id, int Top, string? Zone, List<Tracking.DayKill> Kills)>();
+        foreach (var c in crawls ?? [])
+        {
+            if (c == null || !DateTime.TryParseExact(c.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
+            int top = 0;
+            void See(double? lvl) { if (lvl is >= 1 and <= 200) top = Math.Max(top, (int)lvl.Value); }
+            See(c.LevelStart); See(c.LevelEnd);
+            foreach (var d in c.Dings ?? []) See(Num(d, 1));
+            var kills = KillFacts(c.Kills, See);
+            units.Add((day, c.Seq, c.Id ?? "", top, c.Zone, kills));
+        }
+        foreach (var s in stretches ?? [])
+        {
+            if (s == null || !DateTime.TryParseExact(s.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
+            int top = 0;
+            void See(double? lvl) { if (lvl is >= 1 and <= 200) top = Math.Max(top, (int)lvl.Value); }
+            var kills = KillFacts(s.Kills, See);
+            units.Add((day, s.Seq, s.Id ?? "", top, s.Zone, kills));
+        }
+        var days = units.GroupBy(u => u.Day).OrderBy(g => g.Key).Select(g =>
+        {
+            var ordered = g.OrderBy(u => u.Seq).ThenBy(u => u.Id, StringComparer.Ordinal).ToList();
+            return new Tracking.OwnershipDay(g.Key, ordered.Max(u => u.Top), ordered.Where(u => u.Zone != null).Select(u => u.Zone!).Distinct().ToList(),
+                ordered.SelectMany(u => u.Kills).ToList());
+        }).ToList();
+        var facts = new Tracking.OwnershipFacts(days, days.Any(d => d.Kills.Any(k => k.Xp)));
+        var evidence = new List<Tracking.OwnershipEvidence>();
+        for (int i = 1; i < all.Count; i++)
+            if (Tracking.OwnershipEvidence.Of(facts, all[i], all[i - 1].LevelCap) is { } e) evidence.Add(e);
+        return Tracking.Ownership.ListFor(all, Tracking.Ownership.Of(all, evidence, null));
+    }
+
+    /// <summary>A unit's kill rows as the evidence reads them, in order of their time: the level (0 when the row has none) and whether the game printed an XP line (a null or a number above 0, as the app reads it).</summary>
+    private static List<Tracking.DayKill> KillFacts(IReadOnlyList<CompactRow>? rows, Action<double?> seeLevel)
+    {
+        var list = new List<(double T, Tracking.DayKill K)>();
+        foreach (var k in rows ?? [])
+        {
+            var lvl = Num(k, 4);
+            seeLevel(lvl);
+            int level = lvl is >= 1 and <= 200 ? (int)lvl.Value : 0;
+            bool xp = !(Num(k, 1) is { } x && x <= 0);
+            list.Add((Num(k, 0) ?? 0, new Tracking.DayKill(level, xp)));
+        }
+        return list.OrderBy(x => x.T).Select(x => x.K).ToList();
+    }
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -112,12 +169,15 @@ public static class CommunityBuilder
     /// One shared crawl as the Ask math takes it, or null when it's left out: a run from before the 11-10 DDD nerf that
     /// was mostly DDD (shared crawls carry only the day, so all of 11-10 counts as before), or numbers no crawl can have.
     /// </summary>
-    public static LevelingSegment? Visit(SharedCrawl c) => Visit(c, out _);
+    public static LevelingSegment? Visit(SharedCrawl c) => Visit(c, Tracking.Expansions.All, out _);
 
     private static bool ValidZone(string? zone) => !string.IsNullOrWhiteSpace(zone) && zone.Length <= 80 && !zone.Any(char.IsControl);
 
     /// <param name="why">Why the crawl was left out (null when it's kept), for the job's log line.</param>
-    public static LevelingSegment? Visit(SharedCrawl c, out string? why)
+    public static LevelingSegment? Visit(SharedCrawl c, out string? why) => Visit(c, Tracking.Expansions.All, out why);
+
+    /// <param name="list">The sharer's own list of caps (<see cref="SharerList"/>).</param>
+    public static LevelingSegment? Visit(SharedCrawl c, IReadOnlyList<Tracking.Expansion> list, out string? why)
     {
         why = "unreadable facts";
         if (c == null) return null;
@@ -133,9 +193,9 @@ public static class CommunityBuilder
         if (c.Bonus == true) return null;
         why = "from before schema 4";   // no end time: the active minutes can't be worked out from the facts
         if (c.End == null) return null;
-        var (levels, killLevels, active) = Recompute(c);
+        var (levels, killLevels, active) = Recompute(c, list);
         why = "impossible time or levels";
-        if (!double.IsFinite(active) || !double.IsFinite(levels) || !double.IsFinite(killLevels) || active < 0 || active > 600 || levels < 0 || levels > CapOn(c.Day, 0) - 1) return null;
+        if (!double.IsFinite(active) || !double.IsFinite(levels) || !double.IsFinite(killLevels) || active < 0 || active > 600 || levels < 0 || levels > CapOn(list, c.Day, 0) - 1) return null;
         if (active >= 3 && levels / (active / 60) > 60) return null;
         // Reject impossible level spans (e.g., from mid-crawl loadout swaps): a crawl cannot lose levels
         // or span 2+ levels on less than 1 level of XP (reward-only 49->50 dings and cap farming stay valid).
@@ -157,7 +217,7 @@ public static class CommunityBuilder
         return new LevelingSegment(LevelingSegment.PlaceName(c.Zone, c.Difficulty), LevelingSegment.ZoneName(c.Zone), c.Difficulty, day.AddHours(12), c.LevelStart,
             active, levels, t5, loot.MoteHighTierT5 + FragmentValue * loot.FragmentHighTierT5, frags, kills.Count, deaths.Count, dps, c.Rank,
             c.Difficulty != null ? "crawl" : "instance", PartyShare(kills), c.Trio)
-        { KillLevels = killLevels, Loot = loot, XpKills = KnownXpKills(kills, c.Day), Completed = c.Completed, Cap = CapOn(c.Day, c.LevelStart ?? 0) };
+        { KillLevels = killLevels, Loot = loot, XpKills = KnownXpKills(kills, list, c.Day), Completed = c.Completed, Cap = CapOn(list, c.Day, c.LevelStart ?? 0) };
     }
 
     /// <summary>
@@ -165,14 +225,17 @@ public static class CommunityBuilder
     /// levels are the kills' XP plus the rewards' share; active time is the time inside less idle (<see cref="ActiveTime"/>).
     /// Idle needs the end (schema 4); a crawl without one has no active minutes (NaN), and the job leaves it out.
     /// </summary>
-    public static (double Levels, double KillLevels, double ActiveMinutes) Recompute(SharedCrawl c)
+    public static (double Levels, double KillLevels, double ActiveMinutes) Recompute(SharedCrawl c) => Recompute(c, Tracking.Expansions.All);
+
+    /// <param name="list">The sharer's own list of caps (<see cref="SharerList"/>).</param>
+    public static (double Levels, double KillLevels, double ActiveMinutes) Recompute(SharedCrawl c, IReadOnlyList<Tracking.Expansion> list)
     {
         double killXp = 0;
         var killTimes = new List<double>();
         foreach (var k in c.Kills ?? [])
         {
             if (Num(k, 0) is { } t) killTimes.Add(t);
-            if (Num(k, 4) is { } lvl && lvl >= CapOn(c.Day, lvl)) continue;   // at the cap the app counts no XP for a kill
+            if (Num(k, 4) is { } lvl && lvl >= CapOn(list, c.Day, lvl)) continue;   // at the cap the app counts no XP for a kill
             killXp += Num(k, 1) ?? 0;
         }
         double rewardXp = (c.Rewards ?? []).Sum(r => Num(r, 1) ?? 0);
@@ -221,8 +284,8 @@ public static class CommunityBuilder
     }
 
     /// <summary>The kills whose XP the log sized: rows with a number in xp. A null is an XP line with no percent, left out of XP per kill (kills-at-cap).</summary>
-    private static int KnownXpKills(IReadOnlyList<CompactRow>? kills, string? day) =>
-        kills == null ? 0 : kills.Count(k => Num(k, 1) != null && !(Num(k, 4) is { } lvl && lvl >= CapOn(day, lvl)));
+    private static int KnownXpKills(IReadOnlyList<CompactRow>? kills, IReadOnlyList<Tracking.Expansion> list, string? day) =>
+        kills == null ? 0 : kills.Count(k => Num(k, 1) != null && !(Num(k, 4) is { } lvl && lvl >= CapOn(list, day, lvl)));
 
     /// <summary>Position <paramref name="i"/> of a compact row, when it's a number.</summary>
     private static double? Num(CompactRow row, int i)
@@ -272,10 +335,13 @@ public static class CommunityBuilder
     /// for older clients. Carries no loot (0 motes, never ranked as a farm). The DDD filter for the
     /// open world: before the nerf, a stretch on a bard trio or an unknown one is left out (damage isn't kept outside instances).
     /// </summary>
-    public static LevelingSegment? Hunt(SharedStretch s, IReadOnlyList<SharedCrawl> playerCrawls) => Hunt(s, playerCrawls, out _);
+    public static LevelingSegment? Hunt(SharedStretch s, IReadOnlyList<SharedCrawl> playerCrawls) => Hunt(s, playerCrawls, Tracking.Expansions.All, out _);
 
     /// <param name="why">Why the hunt was left out (null when it's kept), for the job's log line.</param>
-    public static LevelingSegment? Hunt(SharedStretch s, IReadOnlyList<SharedCrawl> playerCrawls, out string? why)
+    public static LevelingSegment? Hunt(SharedStretch s, IReadOnlyList<SharedCrawl> playerCrawls, out string? why) => Hunt(s, playerCrawls, Tracking.Expansions.All, out why);
+
+    /// <param name="list">The sharer's own list of caps (<see cref="SharerList"/>).</param>
+    public static LevelingSegment? Hunt(SharedStretch s, IReadOnlyList<SharedCrawl> playerCrawls, IReadOnlyList<Tracking.Expansion> list, out string? why)
     {
         why = "unreadable facts";
         if (s == null) return null;
@@ -288,7 +354,7 @@ public static class CommunityBuilder
         if (s.Bonus == true) return null;
         var d = Recompute(s);
         why = "impossible time or levels";
-        if (!double.IsFinite(d.Minutes) || !double.IsFinite(d.Levels) || d.Minutes <= 0 || d.Minutes > 600 || d.Levels < 0 || d.Levels > CapOn(s.Day, 0) - 1) return null;
+        if (!double.IsFinite(d.Minutes) || !double.IsFinite(d.Levels) || d.Minutes <= 0 || d.Minutes > 600 || d.Levels < 0 || d.Levels > CapOn(list, s.Day, 0) - 1) return null;
         if (d.Minutes >= 3 && d.Levels / (d.Minutes / 60) > 60) return null;
         // Prefer the stretch's own trio/rank; fall back to the same day's nearest shared crawl for older clients.
         var near = s.Trio == null ? playerCrawls.Where(c => c.Day == s.Day).MinBy(c => Math.Abs(c.Seq - s.Seq)) : null;
@@ -303,7 +369,7 @@ public static class CommunityBuilder
         why = null;
         return new LevelingSegment(LevelingSegment.OpenPlace(zone), LevelingSegment.ZoneName(zone), null, day.AddHours(12), firstLevel,
             d.Minutes, d.Levels, 0, 0, 0, kills.Count, 0, 0, rank, "open world", PartyShare(kills), trio)
-        { KillLevels = d.Levels, XpKills = KnownXpKills(kills, s.Day), Cap = CapOn(s.Day, firstLevel ?? 0) };
+        { KillLevels = d.Levels, XpKills = KnownXpKills(kills, list, s.Day), Cap = CapOn(list, s.Day, firstLevel ?? 0) };
     }
 
     /// <summary>The level at a stretch's first kill (kill rows are [t, xp, party, secs, level]).</summary>
@@ -348,8 +414,10 @@ public static class CommunityBuilder
         foreach (var player in crawlsBy.Keys.Union(stretchesBy.Keys).OrderBy(p => p, StringComparer.Ordinal))
         {
             var mine = crawlsBy.GetValueOrDefault(player) ?? [];
-            var visits = mine.Select(c => Note(Visit(c, out var why), why)).ToList();
-            var huntSegs = (stretchesBy.GetValueOrDefault(player) ?? []).Select(s => Note(Hunt(s, mine, out var why), why)).ToList();
+            var myStretches = stretchesBy.GetValueOrDefault(player) ?? [];
+            var list = SharerList(mine, myStretches);   // this sharer's own caps, read from what they shared
+            var visits = mine.Select(c => Note(Visit(c, list, out var why), why)).ToList();
+            var huntSegs = myStretches.Select(s => Note(Hunt(s, mine, list, out var why), why)).ToList();
             var kept = visits.OfType<LevelingSegment>().ToList();
             var keptHunts = huntSegs.OfType<LevelingSegment>().ToList();
             leftOut += visits.Count - kept.Count + huntSegs.Count - keptHunts.Count;
@@ -368,10 +436,13 @@ public static class CommunityBuilder
             solo.Add(PlayerAsk.From(LevelingSegment.Filter(segs, null, "solo"), now));
             group.Add(PlayerAsk.From(LevelingSegment.Filter(segs, null, "group"), now));
         }
-        CommunityTables Tables(List<PlayerAsk> perPlayer, CommunityStats? s = null) =>
-            new(Places(perPlayer, rules, s), Bands(perPlayer, rules), Difficulties(perPlayer, rules));
+        CommunityTables Tables(List<PlayerAsk> perPlayer, CommunityStats? s = null)
+        {
+            var (basePlaces, past) = Places(perPlayer, rules, s);
+            return new CommunityTables(basePlaces, Bands(perPlayer, rules), Difficulties(perPlayer, rules), past);
+        }
         var t = Tables(all, stats);
-        return new CommunityFile(Schema, now, all.Count, used, leftOut, rules, t.Places, t.Bands, t.Difficulties, Tables(solo), Tables(group), hunts);
+        return new CommunityFile(Schema, now, all.Count, used, leftOut, rules, t.Places, t.Bands, t.Difficulties, Tables(solo), Tables(group), hunts, t.PlacesPast49);
     }
 
     private static bool Enough(int players, int crawls, CommunityRules r) => players >= r.MinPlayers && crawls >= r.MinCrawls;
@@ -396,22 +467,27 @@ public static class CommunityBuilder
         public PlaceLevels? FragmentPlace(string place) => Fragments.Places.FirstOrDefault(p => p.Place == place);
     }
 
-    private static List<CommunityPlace> Places(List<PlayerAsk> perPlayer, CommunityRules r, CommunityStats? stats = null)
+    /// <summary>The levels every installed app's <c>Parse</c> expects in a place's arrays: fixed for good (docs/specs/ask-bands-past-cap.md).</summary>
+    public const int BaseLevels = 49;
+
+    /// <summary>Each place's cells: levels 1 to <see cref="BaseLevels"/> as the file has always had them, the levels past it in their own list.</summary>
+    private static (List<CommunityPlace> Base, List<CommunityPlace> Past) Places(List<PlayerAsk> perPlayer, CommunityRules r, CommunityStats? stats = null)
     {
-        var list = new List<CommunityPlace>();
+        var full = new List<CommunityPlace>();
         foreach (var g in perPlayer.SelectMany(d => d.Ask.Places.Select(p => (P: p, M: d.MotePlace(p.Place), F: d.FragmentPlace(p.Place))))
                      .GroupBy(x => x.P.Place).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             var parts = g.ToList();
             var ps = parts.Select(x => x.P).ToList();
-            double[] moteT5 = new double[49], fragT5 = new double[49], moteHigh = new double[49], fragHigh = new double[49];
-            var minutes = new double?[49];
-            var t5 = new double[49];
-            var crawls = new int[49];
-            var players = new int[49];
-            var last = new DateTime?[49];
-            double[] hours = new double[49], high = new double[49], frag = new double[49], deaths = new double[49], kills = new double[49], dps = new double[49];
-            for (int i = 0; i < 49; i++)
+            int n = AskData.BarCount;
+            double[] moteT5 = new double[n], fragT5 = new double[n], moteHigh = new double[n], fragHigh = new double[n];
+            var minutes = new double?[n];
+            var t5 = new double[n];
+            var crawls = new int[n];
+            var players = new int[n];
+            var last = new DateTime?[n];
+            double[] hours = new double[n], high = new double[n], frag = new double[n], deaths = new double[n], kills = new double[n], dps = new double[n];
+            for (int i = 0; i < n; i++)
             {
                 var haveParts = parts.Where(x => x.P.Minutes[i] != null).ToList();
                 var have = haveParts.Select(x => x.P).ToList();
@@ -443,9 +519,20 @@ public static class CommunityBuilder
                 dps[i] = Math.Round(Mean(have.Select(p => p.Extras!.Dps[i]), dw));
             }
             if (minutes.Any(m => m != null))
-                list.Add(new CommunityPlace(g.Key, minutes, t5, crawls, players, last, hours, high, frag, deaths, kills, dps, moteT5, fragT5, moteHigh, fragHigh));
+                full.Add(new CommunityPlace(g.Key, minutes, t5, crawls, players, last, hours, high, frag, deaths, kills, dps, moteT5, fragT5, moteHigh, fragHigh));
         }
-        return list;
+        var basePlaces = full.Select(p => Slice(p, 0, BaseLevels)).Where(p => p.Minutes.Any(m => m != null)).ToList();
+        var past = full.Select(p => Slice(p, BaseLevels, AskData.BarCount - BaseLevels)).Where(p => p.Minutes.Any(m => m != null)).ToList();
+        return (basePlaces, past);
+    }
+
+    /// <summary>One place's arrays from level <paramref name="from"/> + 1, <paramref name="count"/> levels long.</summary>
+    private static CommunityPlace Slice(CommunityPlace p, int from, int count)
+    {
+        T[]? S<T>(T[]? a) => a?.Skip(from).Take(count).ToArray();
+        return new CommunityPlace(p.Place, S(p.Minutes)!, S(p.T5PerHour)!, S(p.Crawls)!, S(p.Players)!, S(p.Last)!, S(p.Hours), S(p.HighTierPerHour),
+            S(p.FragmentsPerHour), S(p.DeathsPerHour), S(p.KillsPerMinute), S(p.Dps), S(p.MoteT5PerHour), S(p.FragmentT5PerHour),
+            S(p.MoteHighTierPerHour), S(p.FragmentHighTierPerHour));
     }
 
     private static List<CommunityBand> Bands(List<PlayerAsk> perPlayer, CommunityRules r)

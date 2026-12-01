@@ -38,7 +38,7 @@ internal static class PageMessage
 
     private static readonly AskQuery[] Asked = [LevelFromHere, Level1To20, FarmAtMyLevel, FarmOneLevelDown];
 
-    private sealed record Built(string Data, string DataWithoutAPlan, IReadOnlyDictionary<AskQuery, string> Answers);
+    private sealed record Built(string Data, string DataWithoutAPlan, string DataWithRoute, IReadOnlyDictionary<AskQuery, string> Answers);
 
     private static readonly Lazy<Task<Built>> AsLogged = new(() => Build(countsSet: false)), CountsSet = new(() => Build(countsSet: true));
 
@@ -54,6 +54,9 @@ internal static class PageMessage
     /// engine built this message from the same log with that count entered, as the app does after Roster posts it.
     /// </summary>
     public static async Task<JsonObject> WithCountsSet(bool plan = true) => Parse(await CountsSet.Value, plan);
+
+    /// <summary>The fixture's page data in the routes beta: with the route in force (none saved), as the window builds it on a beta build.</summary>
+    public static async Task<JsonObject> WithRoute() => JsonNode.Parse((await AsLogged.Value).DataWithRoute)!.AsObject();
 
     /// <summary>
     /// Ask's answer to one of the questions above, as <c>TrackerService.AskPage</c> gives it for the fixture's player
@@ -108,6 +111,24 @@ internal static class PageMessage
         var m = await FromFixture();
         var cap = m.Number("reinc.levelCap");
         return m.With("reinc.homeNow.mode", "farming").With("reinc.homeNow.level", cap).With("reinc.currentLevel", cap).With("snapshot.level", cap).With("history.0.levelStart", cap).With("history.0.levelEnd", cap);
+    }
+
+    /// <summary>
+    /// Each relevel's <c>visitIds</c> as the engine writes them (Stretches.VisitsOf: crawls from its start to five minutes past its end
+    /// when done), for a test that moves the history's rows in time or puts relevels of its own in. PageAnswersTests holds the rule itself.
+    /// </summary>
+    public static JsonObject WithRelevelVisits(this JsonObject message)
+    {
+        var rows = message["history"]!.AsArray().OfType<JsonObject>().Where(r => r["difficulty"] != null).ToList();
+        foreach (var j in message["reinc"]!["journeys"]!.AsArray().OfType<JsonObject>())
+        {
+            var start = DateTime.Parse(j["start"]!.GetValue<string>(), CultureInfo.InvariantCulture);
+            var end = DateTime.Parse(j["end"]!.GetValue<string>(), CultureInfo.InvariantCulture).AddMinutes(5);
+            var done = j["done"]!.GetValue<bool>();
+            j["visitIds"] = new JsonArray(rows.Where(r => DateTime.Parse(r["start"]!.GetValue<string>(), CultureInfo.InvariantCulture) is var s && s >= start && (!done || s <= end))
+                .Select(r => (JsonNode?)JsonValue.Create(r["id"]!.GetValue<string>())).ToArray());
+        }
+        return message;
     }
 
     /// <summary>Sets the value at a dotted path ("history.0.levelStart") that the message already has, to a value of the same kind.</summary>
@@ -175,12 +196,13 @@ internal static class PageMessage
             var options = new TrackerOptions();
             if (countsSet) options.EnteredCounts[Roster.Key(false, CountsSetFor)] = new EnteredCount(CountsSetTo, CountsSetOn);
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
-            using var svc = new TrackerService(store, TestLog.Logs(log), options);
+            using var svc = new TrackerService(store, TestLog.Logs(log), options, new FixedClock(FixedClock.Day));
             await svc.ImportHistoryAsync();
             static string Written(object message) => JsonSerializer.Serialize(message, PageJson.Options);
             return await svc.Query(s => new Built(
                 Written(PageData.Build(s, s.BuildSnapshot(), s.RebuildCampaign(Campaign.Preset("all"), new CampaignRoles([], false)), PageDataTests.Settings())),
                 Written(PageData.Build(s, s.BuildSnapshot(), null, PageDataTests.Settings())),
+                Written(PageData.Build(s, s.BuildSnapshot(), s.RebuildCampaign(Campaign.Preset("all"), new CampaignRoles([], false)), PageDataTests.Settings(), null, t => t.RouteInForce(null))),
                 Asked.ToDictionary(q => q, q => Written(s.AskPage(q)))));
         }
         finally

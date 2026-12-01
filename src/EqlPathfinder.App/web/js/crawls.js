@@ -6,33 +6,71 @@ const trioHow = {
   who: "Shown by /who during this visit.",
   spells: "Checked against the spells you cast here.",
   partial: "* Worked out from the spells you cast here; other trios would fit them too.",
-  slot: v => `Your last /who on loadout ${v.slot}; Pathfinder saw you swap to it.`,
+  slot: v => `Loadout ${v.slot}: Pathfinder saw you swap to it, and knows its trio from your last /who or reincarnation there.`,
   unmet: "Played on a loadout Pathfinder hadn't met; no /who named it.",
   carried: "Carried over from your last /who or reincarnation; nothing cast here to check it by.",
 };
-/** A visit's whole time as a player reads it: "14 min" under an hour, "1 h 07" from one. */
-function clockWords(m) {
-  const r = Math.round(m ?? 0);
-  return r < 60 ? `${r} min` : `${Math.floor(r / 60)} h ${String(r % 60).padStart(2, "0")}`;
-}
 /** Where a visit's minutes went, from the engine's whole and four parts (the page works out none of them). */
 function clockTip(v) {
-  const head = v.zonedOut == null ? `Zoned in ${hm(v.start)}, still inside: ${fmt(v.wholeMinutes)} min so far`
-    : v.state === "paused" ? `Zoned in ${hm(v.start)}, out ${hm(v.zonedOut)}, not back yet: ${fmt(v.wholeMinutes)} min so far`
-    : `Zoned in ${hm(v.start)}, out ${hm(v.zonedOut)}: ${fmt(v.wholeMinutes)} min`;
+  const zin = v.unknownZone ? "From your log's first line" : "Zoned in";
+  const head = v.zonedOut == null ? `${zin} ${hm(v.start)}, still inside: ${fmt(v.wholeMinutes)} min so far`
+    : v.state === "paused" ? `${zin} ${hm(v.start)}, out ${hm(v.zonedOut)}, not back yet: ${fmt(v.wholeMinutes)} min so far`
+    : `${zin} ${hm(v.start)}, out ${hm(v.zonedOut)}: ${fmt(v.wholeMinutes)} min`;
   return [head, `Active ${fmt(v.activeMinutes)}`, `Idle ${fmt(v.idleMinutes)}`,
     ...(v.kind === "raid" ? [] : [`After it completed (looting, walking out) ${fmt(v.afterMinutes)}`]),
     `Outside the instance (a death, an errand) ${fmt(v.outsideMinutes)}`].join("\n");
 }
-/** A visit that starts and ends at the cap: the bar fills there but no level follows, so Gained and Lv/h do not apply (empty, not 0). */
-const atCapVisit = v => v.levelStart != null && v.levelStart >= cap() && (v.levelEnd ?? v.levelStart) >= cap();
+/**
+ * What the row's Gained and Lv/h say, from the engine's one state word (VisitStats.Gain): "levels", "estimate", "unsized", "ding" (levels, then the
+ * cap's bar), "bar" (at the cap, kept), "carried" (the cap has since risen) and "lost" (a reincarnation took the bar). The page words them, works out none.
+ */
+const approx = '<span class="dim">≈</span>';
+const barPct = v => v.capBar > 0 && v.capBar < 0.5 ? "<1" : String(Math.round(v.capBar));
+const barText = v => `${v.rewardEstimated ? approx : ""}+${barPct(v)}% bar`;
+/** The cap this visit's bar belongs to: its own day's, since the page's cap may have risen since. */
+const barCap = v => v.gain === "ding" ? v.levelEnd : v.levelStart;
+const lostWords = v => `lost to the reincarnation on ${dt(v.lostAt)}: ${v.trio ?? "this trio"} reincarnated before the cap rose and started again at 1`;
+const keptFor = v => `kept for ${barCap(v) + 1} ${data.reinc?.capNotOwned ? `if you buy ${data.reinc.capNotOwned}` : "when the cap rises"}, unless ${v.trio ?? "this trio"} reincarnates first`;
+function gainTip(v) {
+  const est = v.rewardEstimated ? ", with the completion XP estimated" : "";
+  switch (v.gain) {
+    case "estimate": return `${fmt(v.killLevels, 2)} levels from kills and ≈${fmt(v.rewardLevels, 2)} from the completion XP, a fifth of the XP the kills gave. Your next ding measures it.`;
+    case "unsized": return "Plus the completion XP, measured at your next ding.";
+    case "ding": return `${fmt(v.killLevels + v.rewardLevels, 2)} levels up to the ding to ${barCap(v)}, then ${barPct(v)}% of ${barCap(v)}'s bar${est}. The bar gives no level now and is ${v.lostAt ? lostWords(v) : v.capRose ? `carried into ${barCap(v) + 1} when the cap rose` : keptFor(v)}.`;
+    case "bar": return `${barPct(v)}% of level ${barCap(v)}'s bar${est}. It gives no level now and is ${keptFor(v)}.`;
+    case "carried": return `${barPct(v)}% of level ${barCap(v)}'s bar${est}, carried into ${barCap(v) + 1} when the cap rose.`;
+    case "lost": return `Lost to the reincarnation on ${dt(v.lostAt)}: ${v.trio ?? "this trio"} reincarnated before the cap rose and started again at 1.`;
+    default: return "";
+  }
+}
+function gainCell(v) {
+  const levels = fmt(v.killLevels + v.rewardLevels, 2);
+  let html;
+  switch (v.gain) {
+    case "estimate": html = approx + levels; break;
+    case "unsized": html = `${levels} <span class="dim">+?</span>`; break;
+    case "ding": html = `${levels} ${v.lostAt ? `<span class="dim">${barText(v)}, lost</span>` : barText(v)}`; break;
+    case "bar": case "carried": html = v.capBar > 0 ? barText(v) : ""; break;
+    case "lost": html = v.capBar > 0 ? `<span class="dim">${barText(v)}, lost</span>` : ""; break;
+    default: html = levels;
+  }
+  const tip = gainTip(v);
+  return html && tip ? `<span title="${esc(tip)}">${html}</span>` : html;
+}
+function levelsPerHourCell(v) {
+  if (v.gain === "bar" || v.gain === "carried" || v.gain === "lost") return "";
+  if (v.gain === "ding") return v.levelsPerHour == null ? rateCell(null)
+    : `<span title="${esc(`Levels an active hour up to the ding to ${barCap(v)}: ${fmt(v.killLevels + v.rewardLevels, 2)} levels in ${fmt(v.dingMinutes, 0)} active minutes. After the ding it filled ${barPct(v)}% of ${barCap(v)}'s bar.`)}">${fmt(v.levelsPerHour)} <span class="dim">to ding</span></span>`;
+  const cell = rateCell(v.levelsPerHour);
+  return v.gain === "estimate" && v.levelsPerHour != null ? `<span title="${esc(gainTip(v))}">${approx}${cell}</span>` : cell;
+}
 
 /** The kinds of visit the engine judges by (VisitKinds), and what each holds. A visit with no kind is in no pace or rate. */
 const KINDS = [
   ["all", "All", () => `Every visit your search and "Hide visits too short to judge" let through.`],
-  ["leveling", "Leveling", () => `Judged by levels per hour, for crawls below ${cap()} at difficulties you don't farm.`],
-  ["farming", "Farming", () => `Judged by T5-eq per hour, for your farmed difficulties (${farmWords()}; Settings → How you play), instances you left before they completed, and everything at ${cap()}.`],
-  ["grouped", "Grouped", () => "Played in a group: judged by T5-eq per hour, against your other grouped visits."],
+  ["leveling", "Leveling", () => levelsToo() ? `Crawls below ${cap()} at difficulties you don't farm, and the open world: judged by levels per hour.` : `Judged by levels per hour, for crawls below ${cap()} at difficulties you don't farm, and the open world.`],
+  ["farming", "Farming", () => levelsToo() ? `Your farmed difficulties (${farmWords()}; Settings → How you play), instances you left before they completed, and everything at ${cap()}: judged by T5-eq per hour, and below ${cap()} by levels per hour too.` : `Judged by T5-eq per hour, for your farmed difficulties (${farmWords()}; Settings → How you play), instances you left before they completed, and everything at ${cap()}.`],
+  ["grouped", "Grouped", () => levelsToo() ? `Played in a group: judged by T5-eq per hour against your other grouped visits, and below ${cap()} by levels per hour too.` : "Played in a group: judged by T5-eq per hour, against your other grouped visits."],
   ["raid", "Raids", () => "Raid instances (- Solo, - Group): judged by their boss."],
   ["none", "Not judged", () => "In no pace or rate."],
 ];
@@ -41,14 +79,16 @@ if (!KINDS.some(k => k[0] === visitKind)) visitKind = "all";
 const visitKindOf = v => v.kind ?? "none";
 const COLS = [
   { k: "start", t: "Start", l: true, f: v => dt(v.start) },
-  { k: "wholeMinutes", t: "Time", tip: "From zoning in to zoning out. Hover a visit for where its minutes went.", f: v => `<span title="${esc(clockTip(v))}">${clockWords(v.wholeMinutes)}</span>` },
+  { k: "wholeMinutes", t: "Time", tip: "From zoning in to zoning out. Hover a visit for where its minutes went.", f: v => `<span title="${esc(clockTip(v))}">${timeWords(v.wholeMinutes)}</span>` },
   { k: "trio", t: "Trio", l: true, f: v => `<span title="${esc(typeof trioHow[v.trioSource] === "function" ? trioHow[v.trioSource](v) : trioHow[v.trioSource] ?? "")}">${esc(v.trio || "?")}${v.trioSource === "partial" ? '<span class="dim">*</span>' : ""}</span>`
       + (v.race ? ` <span class="dim">${esc(v.race)}</span>` : "") },
-  { k: "baseZone", t: "Zone", l: true, f: v => esc(zoneShort(v.baseZone, v.difficulty)) },
+  { k: "baseZone", t: "Zone", l: true, f: v => !v.openWorld ? esc(zoneShort(v.baseZone, v.difficulty))
+    : !v.unknownZone ? `${esc(zoneShort(v.baseZone))} <span class="dim">(open world)</span>`
+    : `<span class="dim" title="Before your log's first zone line: /log on came mid-hunt, so the log can't say where. It counts toward your relevel and is compared with nothing.">Unknown zone</span>` },
   { k: "levelStart", t: "Levels", f: v => v.levelStart != null ? `${v.levelStart}→${v.levelEnd ?? ""}` : "" },
-  { k: "levelsGained", t: "Gained", f: v => atCapVisit(v) ? "" : fmt(v.killLevels + v.rewardLevels, 2) + (v.rewardSizing ? ' <span class="gold">+R?</span>' : v.rewardEstimated ? ' <span class="dim">~</span>' : "") },
-  { k: "levelsPerHour", t: "Lv/h", get tip() { return `Levels an active hour (time inside, idle taken out). The rate: ${rateRule()}`; }, f: v => atCapVisit(v) ? "" : rateCell(v.levelsPerHour) },
-  { k: "pace", t: "Verdict", l: true, get tip() { return `Judged by what you played. ${farmWords()} (your farmed difficulties), grouped play, instances you did not finish and play at ${cap()}: T5-eq per active hour against your usual of the same kind there. The rest is leveling: kill speed against your usual (on pace is within one run's normal swing), and another place at the same difficulty that levels faster, by your crawls before that one. Raids: the boss.`; },
+  { k: "levelsGained", t: "Gained", get tip() { return `Levels this visit gave: kill XP and the crawl's reward XP. At ${cap()}, the share of ${cap()}'s bar filled: no level now, kept for ${cap() + 1}. ≈: the completion XP is estimated until your next ding.`; }, f: v => gainCell(v) },
+  { k: "levelsPerHour", t: "Lv/h", get tip() { return `Levels an active hour (time inside, idle taken out). The rate: ${rateRule()}`; }, f: v => levelsPerHourCell(v) },
+  { k: "pace", t: "Verdict", l: true, get tip() { return levelsToo() ? `Judged by what you played. Below ${cap()}, every visit by levels per hour, as kill speed against your usual at the same place and difficulty (on pace is within one run's normal swing), and another place at the same difficulty that levels faster, by your crawls before that one. At ${farmWords()} (your farmed difficulties), in grouped play and in instances you did not finish, by T5-eq per active hour too, against your usual of the same kind there. At ${cap()}, by T5-eq per hour alone. Raids: the boss. The open world: against your own open-world visits to that zone.` : `Judged by what you played. ${farmWords()} (your farmed difficulties), grouped play, instances you did not finish and play at ${cap()}: T5-eq per active hour against your usual of the same kind there. The rest is leveling: kill speed against your usual (on pace is within one run's normal swing), and another place at the same difficulty that levels faster, by your crawls before that one. Raids: the boss. The open world: against your own open-world visits to that zone.`; },
     f: v => `<span class="${farmWaiting ? "stale" : ""}">${paceChips(v)}</span>` },
   { k: "t5", t: "T5", f: v => fmt(v.t5) },
   { k: "t5PerHour", t: "T5/h", get tip() { return `T5-eq an active hour. The rate: ${rateRule()}`; }, f: v => rateCell(v.t5PerHour, 0, "gold") },
@@ -75,27 +115,40 @@ const COLS = [
 function noRateChip(v, pre = "") {
   return `<span class="dim" title="${esc(noRateWhy())}">${pre}too short</span>`;
 }
-function paceChips(v) {
+/** A farming or grouped visit's T5-eq/h word. */
+function farmWord(v, pre = v.kind === "grouped" ? "Grouped · " : "", named = false) {
+  const pct = fmt(Math.abs(v.farmPct ?? 0) * 100, 0);
+  const tip = `T5-eq per active hour against your usual at ${zoneShort(v.baseZone, v.difficulty)}: ${v.farmBasis ?? "visits like this one"}`;
+  if (v.farmVerdict === "more") return `<span class="good" title="${esc(tip)}">${pre}${pct}% more T5-eq/h</span>`;
+  if (v.farmVerdict === "less") return `<span class="warn" title="${esc(tip)}">${pre}${pct}% less T5-eq/h</span>`;
+  if (v.farmVerdict === "usual") return `<span class="good" title="${esc(tip)}">${pre}Usual T5-eq/h</span>`;
+  return v.t5PerHour == null ? noRateChip(v, pre)
+    : `<span class="dim" title="Under ${usualRuns()} visits like this one here, or too little of it yet">${pre}${named ? "no usual T5-eq/h yet" : "no usual yet"}</span>`;
+}
+/** A visit's leveling words (kill speed, XP per kill, the better place) from the verdict `p` (a leveling visit's own, or the one a farmed visit carries). */
+function levelWords(v, p, named = false) {
   const out = [];
-  // A raid is judged by its boss; farming and grouped play by motes/h; leveling by levels/h.
+  if (p.pace === "pace") out.push('<span class="good">On pace</span>');
+  else if (p.pace === "slow") out.push(`<span class="warn">${fmt((1 - p.killSpeed) * 100, 0)}% slow</span>`);
+  else if (p.pace === "fast") out.push(`<span class="good">${fmt((p.killSpeed - 1) * 100, 0)}% fast</span>`);
+  else if (p.pace === "none") out.push(v.levelsPerHour == null ? noRateChip(v)
+    : `<span class="dim" title="Under ${usualRuns()} runs here near that level, solo or group the same">${named ? "no usual levels/h yet" : "no usual yet"}</span>`);
+  if (p.xp === "low") out.push('<span class="warn" title="Less XP per kill than this place gives at that level">low XP per kill</span>');
+  if (p.place) out.push(`<span class="gold" title="${esc(p.better ?? "")} levels faster than this place at the same difficulty, at that level, by your crawls before this one">${p.place === "fading" ? "Fading · " : ""}${esc(p.better ?? "Another place")} levels faster</span>`);
+  return out;
+}
+function paceChips(v) {
+  // A raid is judged by its boss; farming and grouped play by motes/h (below the cap in the beta, by levels/h too); leveling by levels/h.
   if (v.kind === "raid") return v.boss ? `<span class="good">${esc(v.boss)} killed</span>` : '<span class="dim">No boss kill</span>';
   if (v.farmVerdict) {
-    const pre = v.kind === "grouped" ? "Grouped · " : "", pct = fmt(Math.abs(v.farmPct ?? 0) * 100, 0);
-    const tip = `T5-eq per active hour against your usual at ${zoneShort(v.baseZone, v.difficulty)}: ${v.farmBasis ?? "visits like this one"}`;
-    if (v.farmVerdict === "more") return `<span class="good" title="${esc(tip)}">${pre}${pct}% more T5-eq/h</span>`;
-    if (v.farmVerdict === "less") return `<span class="warn" title="${esc(tip)}">${pre}${pct}% less T5-eq/h</span>`;
-    if (v.farmVerdict === "usual") return `<span class="good" title="${esc(tip)}">${pre}Usual T5-eq/h</span>`;
-    return v.t5PerHour == null ? noRateChip(v, pre)
-      : `<span class="dim" title="Under ${usualRuns()} visits like this one here, or too little of it yet">${pre}no usual yet</span>`;
+    const lv = levelsToo() ? v.leveled : null;
+    if (!lv) return farmWord(v);
+    const farmNone = !["more", "less", "usual"].includes(v.farmVerdict), levelNone = lv.pace === "none" && !lv.place;
+    // Nothing to say for either: one word, not two.
+    if (farmNone && levelNone) return farmWord(v, "");
+    return [...levelWords(v, { pace: lv.pace, killSpeed: lv.killSpeed, xp: lv.xp, place: lv.place, better: lv.better }, true), farmWord(v, undefined, true)].join(" · ");
   }
-  if (v.pace === "pace") out.push('<span class="good">On pace</span>');
-  else if (v.pace === "slow") out.push(`<span class="warn">${fmt((1 - v.killSpeed) * 100, 0)}% slow</span>`);
-  else if (v.pace === "fast") out.push(`<span class="good">${fmt((v.killSpeed - 1) * 100, 0)}% fast</span>`);
-  else if (v.pace === "none") out.push(v.levelsPerHour == null ? noRateChip(v)
-    : `<span class="dim" title="Under ${usualRuns()} runs here near that level, solo or group the same">no usual yet</span>`);
-  if (v.xpVerdict === "low") out.push('<span class="warn" title="Less XP per kill than this place gives at that level">low XP per kill</span>');
-  if (v.placeVerdict) out.push(`<span class="gold" title="${esc(v.betterPlace ?? "")} levels faster than this place at the same difficulty, at that level, by your crawls before this one">${v.placeVerdict === "fading" ? "Fading · " : ""}${esc(v.betterPlace ?? "Another place")} levels faster</span>`);
-  return out.join(" · ");
+  return levelWords(v, { pace: v.pace, killSpeed: v.killSpeed, xp: v.xpVerdict, place: v.placeVerdict, better: v.betterPlace }).join(" · ");
 }
 /**
  * Header rows for rows in time order: one where each relevel's crawls start ("Relevel 6 · SHD/ROG/BER · +20% XP" and how
@@ -116,10 +169,13 @@ function relevelGroups(rows, counts) {
     const span = COLS.length;
     if (st.relevel == null) { heads.set(v, `<tr class="grp"><td colspan="${span}"><b>${st.kind === "cap" ? `At ${cap()}` : "Leveling outside a relevel"}</b></td></tr>`); continue; }
     const j = js[st.relevel];
-    const parts = [`<b>Relevel ${st.relevel + 1} · ${esc(j.trio)}</b>${j.rank > 0 ? ` · ${xpWords(xpOf(j.rank))}` : ""}${j.done ? "" : " · now"}`];
+    const parts = [`<b>${esc(st.title ?? j.trio)}</b>${st.rank > 0 ? ` · ${xpWords(xpOf(st.rank))}` : ""}${st.done ? "" : " · now"}`];
     // What the relevel was: read from where it was played. Its motes an hour, against your other relevels of the same kind.
-    if (j.mostly && j.activeHours > 0) {
-      // The engine gives the relevel's T5-eq/h and the typical of its kind (your other finished ones, 2 or more).
+    if (data.settings?.routes) {
+      // How it went (docs/specs/relevels-how-it-went.md): the engine's stretches, as given; no word for the whole relevel.
+      if (j.activeHours > 0) parts[0] += `${j.stretchWords ? ` · ${esc(j.stretchWords)}` : ""} · ${fmt(j.t5PerHour, 0)} T5-eq/h`;
+    } else if (j.mostly && j.activeHours > 0) {
+      // Off routes: the word Home's comparison stands on (release-1-0 removes it). The engine gives the T5-eq/h and the typical of its kind.
       parts[0] += ` · ${j.mostly === "mixed" ? "mixed" : `mostly ${esc(j.mostly)}`} · ${fmt(j.t5PerHour, 0)} T5-eq/h`
         + (j.typicalOfKind != null ? ` (your ${j.mostly === "mixed" ? "mixed" : esc(j.mostly)} relevels: ${fmt(j.typicalOfKind, 0)} T5-eq/h typical)` : "");
     }
@@ -148,13 +204,39 @@ $("#crawlTable thead").addEventListener("click", e => {
   renderCrawls();
 });
 
+/** The engine's tiles over the visits shown (null until it answers); the number of the question last posted and of the answer last applied. */
+let crawlTiles = null, crawlTilesN = 0, crawlAppliedN = 0, shownCrawlIds = [];
+function renderCrawlTiles() {
+  const t = crawlTiles, el = $("#crawlTiles");
+  el.classList.toggle("stale", !t || crawlTilesN > crawlAppliedN);   // the answer for the filter shown is still on its way
+  if (!t) {
+    el.innerHTML = ["visits shown", "active time", "levels gained", "T5-eq per active hour", "T5-eq looted in these", "of it above T5"]
+      .map(k => `<div class="stat"><div class="v num"><span class="dim">—</span></div><div class="k">${k}</div></div>`).join("");
+    return;
+  }
+  el.innerHTML = [
+    [t.visits, "visits shown"],
+    [timeWords(t.activeHours * 60), "active time"],
+    [fmt(t.levels, 1), "levels gained"],
+    [t.t5PerHour == null ? `<span class="dim">—</span>` : `<span class="gold">${fmt(t.t5PerHour, 0)}</span>`, t.t5PerHour == null ? `T5-eq per active hour. The rate: ${rateRule()}` : "T5-eq per active hour"],
+    [fmt(t.t5, 0), "T5-eq looted in these"],
+    [fmt(t.highTierT5, 0), "of it above T5"],
+  ].map(([v, k]) => `<div class="stat"><div class="v num">${v}</div><div class="k">${k}</div></div>`).join("");
+}
+
+/** Posts the visits shown for their tiles (only while Visits is open: each answer reads the whole history); the tiles fade until it arrives. */
+function askCrawlTiles() {
+  post("crawlTiles", { ids: shownCrawlIds, n: ++crawlTilesN });
+  renderCrawlTiles();
+}
+
 function renderCrawls() {
   if (!data) return;
   const q = $("#q").value.trim().toLowerCase();
   const short = v => !$("#hideShort").checked || !v.tooShort;   // the engine says which visits are too short to judge (no rate, not a raid)
   const kindOk = v => visitKind === "all" || visitKindOf(v) === visitKind;   // the engine's kind: the rule Verdict uses
   const boxes = v => short(v) && kindOk(v);
-  const matches = v => !q || `${v.baseZone} d${v.difficulty} ${v.trio} ${v.race}`.toLowerCase().includes(q);
+  const matches = v => !q || `${v.baseZone} d${v.difficulty} ${v.trio} ${v.race}${v.openWorld ? " open world" : ""}${v.unknownZone ? " unknown zone" : ""}`.toLowerCase().includes(q);
   const rows = (data.history ?? []).filter(v => boxes(v) && matches(v));
   // One button a kind, its count the visits of that kind the search and the box let through; a kind with none is left out unless chosen.
   const byKind = {}, counted = (data.history ?? []).filter(v => short(v) && matches(v));
@@ -168,19 +250,10 @@ function renderCrawls() {
   if (q) for (const v of data.history ?? []) if (boxes(v)) { const c = counts.get(v.stretch) ?? { all: 0, shown: 0 }; c.all++; if (matches(v)) c.shown++; counts.set(v.stretch, c); }
   // Visits the box hides, so an empty list can say why (the engine's tooShort).
   const hiddenShort = $("#hideShort").checked ? (data.history ?? []).filter(v => v.tooShort && kindOk(v) && matches(v)).length : 0;
-  const sum = f => rows.reduce((a, v) => a + (f(v) || 0), 0);
-  const act = sum(v => v.activeMinutes), t5 = sum(v => v.t5);
-  // The tile is the rate over the shown visits that have one (the engine's null says which): none, no rate.
-  const rated = rows.filter(v => v.t5PerHour != null), ratedAct = rated.reduce((a, v) => a + (v.activeMinutes || 0), 0);
-  const tileRate = rated.length && ratedAct > 0 ? rated.reduce((a, v) => a + (v.t5 || 0), 0) * 60 / ratedAct : null;
-  $("#crawlTiles").innerHTML = [
-    [rows.length, "visits shown"],
-    [fmt(act / 60, 1) + " h", "active time"],
-    [fmt(sum(v => v.killLevels + v.rewardLevels), 1), "levels gained"],
-    [tileRate == null || !isFinite(tileRate) ? `<span class="dim">—</span>` : `<span class="gold">${fmt(tileRate, 0)}</span>`, tileRate == null ? `T5-eq per active hour. The rate: ${rateRule()}` : "T5-eq per active hour"],
-    [fmt(t5, 0), "T5-eq looted in these"],
-    [fmt(sum(v => v.highTierT5), 0), "of it above T5"],
-  ].map(([v, k]) => `<div class="stat"><div class="v num">${v}</div><div class="k">${k}</div></div>`).join("");
+  // The tiles are the engine's sums over the visits shown: the page posts which ones, and draws the answer when it comes (CrawlTiles.Of).
+  shownCrawlIds = rows.map(v => v.id);
+  if (page === "crawls") askCrawlTiles();
+  else if (crawlTiles == null) renderCrawlTiles();
   rows.sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (x == null) - (y == null) || (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
   $("#crawlTable thead").innerHTML = `<tr>${COLS.map(c => `<th data-k="${c.k}"${c.tip ? ` title="${esc(c.tip)}"` : ""} class="sortable ${c.l ? "l " : ""}${c.k === sortKey ? "sorted" + (sortDir > 0 ? " asc" : "") : ""}">${c.t}</th>`).join("")}</tr>`;
   // In time order, each relevel's crawls sit under a line saying how it went, like for like (docs/pace.md).

@@ -31,11 +31,11 @@ public sealed record RunPace(string Verdict, double? KillSpeed, double? UsualKil
     public const int MinRuns = 3;
 
     /// <summary>
-    /// Progress note shown while a run has no usual (e.g. "No usual here yet: 2 of 3 earlier runs within 2 levels of 20").
+    /// Progress note shown while a run has no usual (e.g. "No usual here yet: 2 of 3 earlier visits within 2 levels of 20").
     /// No trailing period; callers append context.
     /// </summary>
     public static string NoUsualNote(int runs, int? level) =>
-        $"No usual here yet: {runs} of {MinRuns} earlier runs" + (level is { } l ? $" within {FarmPace.LevelWindow} levels of {l}" : "");
+        $"No usual here yet: {runs} of {MinRuns} earlier visits" + (level is { } l ? $" within {FarmPace.LevelWindow} levels of {l}" : "");
 
     /// <summary>
     /// Normal kill-speed variance band around a usual (~1 SD is ±14%); wider for 3–4 runs where the median is less certain.

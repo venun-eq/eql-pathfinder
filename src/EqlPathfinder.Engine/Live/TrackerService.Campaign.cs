@@ -10,6 +10,7 @@ public sealed partial class TrackerService
     private (string Key, List<CampaignChange> Fixes)? _fixCache;
     private (string Key, CampaignFirstLane Lane)? _laneCache;
     private (string Key, (IReadOnlyList<CampaignComboRow>? Rows, int? Floor, bool? Cost, string? Why, string? CostWhat) Combos)? _comboCache;
+    private (string Key, IReadOnlyList<CarryShare> Shares)? _carryCache;
 
     /// <summary>The race ranks now (zero for a race with none), for ordering a plan's race goals when it comes across.</summary>
     public IReadOnlyDictionary<string, int> RaceRanks() => Ranks().Races;
@@ -42,16 +43,27 @@ public sealed partial class TrackerService
         return held + "|runs:" + events.Count + ":" + plan.Since?.Ticks + ":" + string.Join(";", ls.Select(l => $"{l.Race}/{string.Join(",", l.Classes)}x{l.Times}{(l.Pinned ? "p" : "")}"));
     }
 
+    /// <summary>The levels runs are costed over today (<see cref="RankZones"/>): one zone until the cap passes the first expansion's.</summary>
+    private RankZones PlanZones() => RankZones.Of(_engine.State.Roster, _options.Expansions, CapNow, _options.BaseCap);
+
+    /// <summary>A plan as the page keeps it, normalized and costed over today's zones.</summary>
+    private CampaignPlan Costed(CampaignPlan plan)
+    {
+        plan = plan.Normalized();
+        plan.Zones = PlanZones();
+        return plan;
+    }
+
     /// <summary>Plan → Campaign: your plan played out from your ranks now, with what the ready-made goals would take.</summary>
     public CampaignView CampaignData(CampaignPlan plan, List<Journey> journeys, CampaignRoles roles)
     {
-        plan = plan.Normalized();
+        plan = Costed(plan);
         var (cr, rr) = Ranks();
         var (quality, tie, carries) = TieBreak(journeys, roles);
         var events = Campaign.Events(_engine.State.Roster);
         var relevels = Relevels.Of(_engine.State.Roster, journeys, CapNow, t => _options.CapOn(t));
         // The presets only change with your ranks and what you prefer between equal loadouts: build them again only then.
-        string key = string.Join(",", cr.Values) + "|" + string.Join(",", rr.Values) + tie + "|" + string.Join(",", plan.Locked) + "|" + string.Join(",", (plan.ClassOrder ?? []).Select(w => w.Key + (w.UnlockNow ? "!" : ""))) + "|" + string.Join(",", (plan.RaceOrder ?? []).Select(w => w.Key)) + PinKey(plan, events);
+        string key = plan.Zones!.Key + "|" + string.Join(",", cr.Values) + "|" + string.Join(",", rr.Values) + tie + "|" + string.Join(",", plan.Locked) + "|" + string.Join(",", (plan.ClassOrder ?? []).Select(w => w.Key + (w.UnlockNow ? "!" : ""))) + "|" + string.Join(",", (plan.RaceOrder ?? []).Select(w => w.Key)) + PinKey(plan, events);
         if (_presetCache?.Key != key) _presetCache = (key, Campaign.Presets(cr, rr, quality, plan, events, relevels, plan));
         var v = Campaign.Evaluate(plan, cr, rr, events, relevels, _presetCache.Value.Presets);
         // Your combos: each row's price and state, and the runs a rebuild with your Musts gives. Like the fixes, they only change with the plan, your ranks and the log.
@@ -74,6 +86,10 @@ public sealed partial class TrackerService
             if (_laneCache?.Key != fixKey) _laneCache = (fixKey, Campaign.FirstLane(plan, v, cr, rr, events, quality, relevels));
             v = v with { FirstLane = _laneCache.Value.Lane };
         }
+        // A trio that keeps two of your carries says why, in its run line's note.
+        if (_carryCache?.Key != fixKey + tie) _carryCache = (fixKey + tie, Campaign.CarryShares(plan, v, roles, SurvivalCheck.Of(journeys, _options.FarmDifficulties), cr, rr, events, relevels));
+        if (_carryCache.Value.Shares.Any(s => s.Line != null))
+            v = v with { Loadouts = [.. v.Loadouts.Select(r => _carryCache.Value.Shares.FirstOrDefault(s => s.Loadout == r.Index && s.Line != null) is { } s ? r with { Warnings = [.. r.Warnings, s.Line!] } : r)] };
         if (v.Goals.All(g => g.AtEnd >= g.Target) && v.Left <= (v.ComboFloor ?? v.Floor.Runs)) return v;
         // Missing a goal, or runs to spare: the cheapest fixes. They only change with the plan, your ranks and the log's reincarnations.
         if (_fixCache?.Key != fixKey) _fixCache = (fixKey, Campaign.Fixes(plan, cr, rr, events, quality, carries));
@@ -83,7 +99,7 @@ public sealed partial class TrackerService
     /// <summary>Your combos → the form's "What it does": a combo's price and clash against the plan as the page has it. <paramref name="index"/>: the combo being changed, left out first.</summary>
     public CampaignComboPrice ComboPrice(CampaignPlan plan, CampaignCombo combo, int? index, CampaignRoles roles)
     {
-        plan = plan.Normalized();
+        plan = Costed(plan);
         var (cr, rr) = Ranks();
         var journeys = Journeys();
         var (quality, _, _) = TieBreak(journeys, roles);
@@ -94,7 +110,7 @@ public sealed partial class TrackerService
     /// <summary>Campaign → Swap… and the picker: the cheapest changes for one loadout, and every race and class for it.</summary>
     public CampaignOptions? CampaignOptions(CampaignPlan plan, int index, CampaignRoles roles)
     {
-        plan = plan.Normalized();
+        plan = Costed(plan);
         var (cr, rr) = Ranks();
         var (quality, _, carries) = TieBreak(Journeys(), roles);
         return Campaign.Options(plan, cr, rr, Campaign.Events(_engine.State.Roster), quality, index, carries);
@@ -106,7 +122,7 @@ public sealed partial class TrackerService
     /// </summary>
     public CampaignPlan RebuildCampaign(CampaignPlan plan, CampaignRoles roles)
     {
-        plan = plan.Normalized();
+        plan = Costed(plan);
         var (cr, rr) = Ranks();
         var (done, off) = Campaign.DoneCounts(plan, Campaign.Events(_engine.State.Roster));
         var (quality, _, _) = TieBreak(Journeys(), roles);

@@ -25,6 +25,8 @@
   <section class="page" id="page-home">
     <!-- One-time notices across the top of Home (notices.js): shown until answered, then never again. -->
     <section class="card notice" id="homeNotice" role="status" hidden></section>
+    <!-- The beta's off-route notice (home.js renderOffRoute), gold: play has left your route. -->
+    <section class="card notice" id="homeOffRoute" role="status" style="border-color: var(--gold-dim)" hidden></section>
     <div class="home">
       <div class="stack">
         <section class="card hero" id="homeHero" aria-label="Where you are"><div class="empty">Reading your history…</div></section>
@@ -89,10 +91,10 @@
       <span class="count" id="crawlCount"></span>
     </div>
     <div class="tablewrap tall"><table id="crawlTable"><thead></thead><tbody></tbody></table></div>
-    <p class="note">Time runs from zoning in to zoning out; hover it to see where the minutes went. Rates use active minutes: time inside the instance until the crawl completed, minus idle (any gap with no kills, from zoning in to the end, beyond 3 minutes).
-      Levels = kill XP + crawl reward XP. The log never says how big a reward is, so it's sized when your next level dings
-      (<span class="gold">+R?</span> until then, <span class="dim">~</span> when two rewards shared a level and were split evenly).
-      At 50 the XP bar still fills, but no level follows, so those visits have no Gained or Lv/h.</p>
+    <p class="note">Time runs from zoning in to zoning out; hover it to see where the minutes went. Rates use active minutes: time inside the instance (or in the zone, in the open world) until the crawl completed, minus idle (any gap with no kills, from zoning in to the end, beyond 3 minutes).
+      Levels = kill XP + crawl reward XP. The log never says how big a reward is, so until your next level dings it's
+      <span class="dim">≈</span> a fifth of the XP the crawl's kills gave. At the cap the XP still fills the bar, but no level follows:
+      those visits show the share of the bar, kept for the next cap unless the trio reincarnates first. Without Kunark, that cap waits until you buy it, and the bar with it.</p>
   </section>
 
   <!-- ============================================================ Loot -->
@@ -298,7 +300,7 @@
         <div class="tablewrap" style="margin-top: 10px"><table>
           <thead><tr><th class="l">What changes XP per kill</th><th class="l">How the comparison keeps it fair</th></tr></thead>
           <tbody>
-            <tr><td class="l">Reincarnation</td><td class="l wrap">Not the mob's XP: each reincarnation makes every level need 10% more, so the same kill fills a smaller share of a bigger bar. The most-reincarnated of your trio and race sets it. A run that needed other XP is re-figured for yours, and says so ("9.3 h, or 10.2 h at +20% XP to level").<span id="helpNewLevels"></span></td></tr>
+            <tr><td class="l">Reincarnation</td><td class="l wrap">Not the mob's XP: each reincarnation makes every level need 10% more, so the same kill fills a smaller share of a bigger bar. The most-reincarnated class of your trio sets it. A run that needed other XP is re-figured for yours, and says so ("9.3 h, or 10.2 h at +20% XP to level").<span id="helpNewLevels"></span></td></tr>
             <tr><td class="l">Difficulty</td><td class="l wrap">Only the same difficulty counts as your usual.</td></tr>
             <tr><td class="l">Solo or group</td><td class="l wrap">Solo against solo: a group splits each kill's XP.</td></tr>
             <tr><td class="l">Mobs against your level</td><td class="l wrap">Compared at your own level, so outleveling a place shows as the place, not as you being slow.</td></tr>
@@ -385,7 +387,7 @@
 
       <div class="group">Planning</div>
       <section class="card" id="help-farm"><div class="h">How you play and the farm rate</div>
-        <p>Pathfinder judges a visit at the difficulties you farm <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>) by T5-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at the level cap are always judged by T5-eq per hour. On Ask, Rank by decides what "best" means:</p>
+        <p><span id="helpFarmRule">Pathfinder judges a visit at the difficulties you farm <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>) by T5-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at the level cap are always judged by T5-eq per hour.</span> On Ask, Rank by decides what "best" means:</p>
         <div class="tablewrap" style="margin-top: 10px">
           <table>
             <thead><tr><th class="l">Rank by</th><th class="l">"Best" means</th></tr></thead>
@@ -403,6 +405,26 @@
           <li>Taken from your own crawls at the cap since the 11-10 patch, at the difficulties you farm for motes <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>; D3 and D4 unless you change them): your best place or your typical, once three of them have a rate.</li>
           <li>Until then, or if you prefer, a rate you type yourself: pick Set it under <button class="link" data-go="settings" data-anchor="farmRateSetting">Settings → Counting → Farm rate</button>. Without either, a default of 50 T5-eq/h. Ask and Upgrades say which one they use.</li>
         </ul></section>
+      <section class="card wide" id="help-routes" aria-label="How your route is picked" hidden><div class="h">How your route is picked <span class="chip" id="routesBetaTag">beta</span></div>
+        <p>Your route is the difficulty you level at, level by level. Home compares each stretch with your usual there.</p>
+        <div class="sub">How it picks</div>
+        <p id="routesExample"></p>
+        <p class="small" id="routesFarm"></p>
+        <ul>
+          <li><b>Most motes</b>: whatever earns the most T5-eq, however long it takes.</li>
+          <li><b>Balanced</b>: a harder difficulty stays while each extra hour earns more than twice your farm rate, then the quicker one.</li>
+          <li><b>Fastest</b>: the fewest hours, at every level.</li>
+          <li><b>Like you play</b>: the difficulty you chose at each level in your own relevels.</li>
+          <li><b>See the world</b>: Balanced's route, with the places you've been to least first, at a cost it tells you in hours.</li>
+        </ul>
+        <p class="small">Places you know little are also tried now and then, on any choice, so nobody keeps playing the same place without knowing whether another is better. A stop that is a try says so, with what it costs.</p>
+        <details><summary>The math</summary>
+          <ul>
+            <li>At each level your route takes the option with the most T5-eq after charging each hour at k × your farm rate. In other words, D4 stays at a level while extra T5-eq ÷ extra hours ≥ k × your farm rate.</li>
+            <li>k is 0 for Most motes (hours cost nothing), 2 for Balanced, and Fastest never keeps D4: it takes the fewest hours.</li>
+            <li>The numbers are your visits to each place and, where yours are thin, players who share. Your visits and theirs are weighed by count, theirs as at most 3 visits: at your 3rd visit it's half yours, and more yours with each after.</li>
+            <li>Players who share are used where at least 2 of them have been. Travel between places comes from your logs.</li>
+          </ul></details></section>
       <section class="card"><div class="h">Your loadouts and /who</div>
         <p>Pathfinder follows your loadout swaps within seconds, from the files the game saves for each loadout.</p>
         <ul>
@@ -418,12 +440,12 @@
           <li><b>Pace:</b> each relevel's solo crawls, in levels per hour, against your other relevels in the same zone, difficulty and 5-level band, with the reincarnation penalty taken out. A little overlap is pulled toward your usual.</li>
           <li><b>Where the hours went:</b> the stretches that took longest past your usual hours for those levels.</li>
         </ol>
-        <p class="small">Pathfinder doesn't forecast hours for a trio. How fast one levels depends on what each class does with the other two, so a trio you haven't played can't be measured from the ones you have. Ask's hours by place come from crawls, yours and the community's.</p></section>
+        <p class="small" id="helpRelevelsNote">Pathfinder doesn't forecast hours for a trio. How fast one levels depends on what each class does with the other two, so a trio you haven't played can't be measured from the ones you have. Ask's hours by place come from crawls, yours and the community's.</p></section>
       <section class="card wide" id="help-campaign"><div class="h">The campaign</div>
         <div class="cols">
           <ul>
             <li>Plan → Campaign plans every reincarnation you mean to do. Click a class's or race's pips for the rank you want (up to 3); click your goal's pip again to lower it. A loadout is a race and three classes, run 1 to 3 times.</li>
-            <li>It plans the cheapest way from your ranks now: the fewest runs, then the least XP to level (a relevel needs the XP of its highest rank, so even ranks are the cheapest), then your classes first, since Completionist counts only classes. Between plans that cost the same, each trio holds up where you level and gets a carry from Plan → Class roles, best first.</li>
+            <li>It plans the cheapest way from your ranks now: the fewest runs, then the least XP to level (a relevel needs the XP of its most-reincarnated class, so even ranks are the cheapest), then your classes first, since Completionist counts only classes. Between plans that cost the same, each trio holds up where you level and gets a carry from Plan → Class roles, best first.</li>
             <li>It says whether your plan is the cheapest, with the arithmetic: a run earns one race rank and three class ranks, so "24 class ranks to earn" is at least 8 runs. When a plan misses a goal or has runs to spare, it offers fixes, cheapest first.</li>
             <li>Your Must combos and anything set to Unlock now come first, at the price they show. Everything else only where it's free.</li>
             <li>Every class and race passive tops out at 3, and Completionist goes up when every class reaches 1, 2 and 3. Every class 3/3 takes 16 runs from scratch; everything 3/3 takes 48, because each race needs three runs of its own. Those extra runs raise classes past 3, which adds XP to level and no passive.</li>
@@ -474,6 +496,7 @@
 </main>
 <div class="tip" id="tip" hidden></div>
 <dialog class="report" id="report" aria-labelledby="reportTitle"></dialog>
+<dialog class="report" id="whatsNew" aria-labelledby="whatsNewTitle"></dialog>
 
 <script src="js/core.js"></script>
 <script src="js/upgrade.js"></script>
@@ -489,6 +512,7 @@
 <script src="js/loot.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/ask.js"></script>
+<script src="js/askroute.js"></script>
 <script src="js/share.js"></script>
 <script src="js/help.js"></script>
 <script src="js/report.js"></script>

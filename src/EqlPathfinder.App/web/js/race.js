@@ -39,17 +39,18 @@ const xpTip = x => x > 1.0001
 /** The levels the newest expansion added that nobody has numbers for yet (reinc.newLevels: expansion, day, from, to, rank), or null. */
 const newLv = () => data?.reinc?.newLevels ?? null;
 /** "12-08" from the expansion's day. */
-const newDay = n => n.day.slice(5);
+const newDay = n => n.day?.slice(5);
 /** Why Ask has no route there, in the page's words; `shared` is whether other players' numbers are in the answer. */
 const routeTop = legs => Math.max(newLv().from, ...(legs ?? []).map(l => l.to ?? 0));
 const noRouteHead = top => `No route past ${top ?? newLv().from} yet`;
-const noRouteSub = (shared, top) => { const n = newLv(), there = top > n.from ? `past ${top}` : "there"; return `${n.expansion} opened levels ${n.from + 1} to ${n.to} on ${newDay(n)}, and ${shared ? `neither your logs nor the players who share have crawls ${there} yet.` : `your logs have no crawls ${there} yet. Once other players share, their places show here.`}`; };
+// Without the shared numbers: they haven't arrived (Home, or Ask before the first download), or Ask's gap says what they leave out.
+const noRouteSub = (shared, top, gap) => { const n = newLv(), there = top > n.from ? `past ${top}` : "there"; return `${n.expansion} opened levels ${n.from + 1} to ${n.to} on ${newDay(n)}. A route ${there} needs a few crawls at a place${shared ? `, yours or from players who share.` : ` in your logs. ${gap ? `Players who share don't cover ${gap} yet.` : "Other players' numbers haven't arrived yet."}`}`; };
 /** The XP chip for a level at or past the old cap: usual XP, or the penalty the trio has there. `rank` is the trio's count to the old cap. */
 function xpPastChip(trioKey, rank) {
   const n = newLv();
   if (n.rank > 0) return `<span class="chip xp" title="${esc(xpTip(xpOf(n.rank)))}">${xpWords(xpOf(n.rank))}</span>`;
   if (!(rank > 0)) return "";
-  const tip = `Levels ${n.from + 1} to ${n.to} came with ${n.expansion}: none of ${(trioKey ?? "").split("/").join(", ")} or your race has reincarnated since reaching them, so each needs its usual XP. Levels 1 to ${n.from} need ${xpPct(xpOf(rank))}.`;
+  const tip = `Levels ${n.from + 1} to ${n.to} came with ${n.expansion}: none of ${(trioKey ?? "").split("/").join(", ")} has reincarnated since reaching them, so each needs its usual XP. Levels 1 to ${n.from} need ${xpPct(xpOf(rank))}.`;
   return `<span class="chip xp" title="${esc(tip)}">No extra XP to level past ${n.from}</span>`;
 }
 /** What a title adds below the old cap: the new levels need their usual XP. */
@@ -66,8 +67,8 @@ function paceVs(p, short) {
 // ---------------------------------------------------------------- pace, like for like (docs/pace.md)
 /** The crawls a relevel played, newest first, from History: each carries its kill speed against your usual and a verdict. */
 function journeyVisits(j) {
-  const a = new Date(j.start), b = j.done ? new Date(new Date(j.end).getTime() + 5 * 60e3) : null;
-  return (data.history ?? []).filter(v => v.difficulty != null && new Date(v.start) >= a && (!b || new Date(v.start) <= b));
+  const ids = new Set(j.visitIds ?? []);   // the engine's: the crawls of this relevel (Stretches.VisitsOf)
+  return (data.history ?? []).filter(v => ids.has(v.id));
 }
 // Kill speed over a relevel or a stop, its word and tone come from the engine (journey.killPace, row.stopPace): the page draws them.
 /**
@@ -98,7 +99,7 @@ function relevelStops(j, to) {
   }
   if (carry) out.push(carry);
   const from = j.route?.find(l => l.levelFrom != null)?.levelFrom ?? j.levelFrom;
-  const span = Math.max(0, (to ?? j.levelNow) - from), total = out.reduce((s, x) => s + x.lv, 0);
+  const span = Math.max(0, (to ?? j.level) - from), total = out.reduce((s, x) => s + x.lv, 0);
   let at = from, m = 0;
   out.forEach(x => { x.lv = total > 0 ? x.lv * span / total : 0; x.a = at; at += x.lv; x.b = at; x.m0 = m; m += x.min; });
   return out;
@@ -107,27 +108,28 @@ function relevelStops(j, to) {
 /** One stop as a bar segment: placed by level (1 to the cap) or by active minutes (out of maxMin). */
 function stopSeg(x, o) {
   const top = o.cap ?? cap();
-  const left = o.mode === "time" ? x.m0 / o.maxMin * 100 : (x.a - 1) / (top - 1) * 100;
-  const width = o.mode === "time" ? x.min / o.maxMin * 100 : (x.b - x.a) / (top - 1) * 100;
+  const base = o.base ?? 1;   // the level the bar starts at (the old cap, on Kunark day one)
+  const left = o.mode === "time" ? x.m0 / o.maxMin * 100 : (x.a - base) / (top - base) * 100;
+  const width = o.mode === "time" ? x.min / o.maxMin * 100 : (x.b - x.a) / (top - base) * 100;
   const c = x.open ? OPEN_HUE : placeHue(x.name);
-  const bg = !x.open && x.d && x.d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c;
-  const label = x.open ? "open world" : shortPlace(x.name) + (x.d && x.d !== 4 ? " D" + x.d : "");
+  const bg = !x.open && x.d != null && x.d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c;
+  const label = x.open ? "open world" : shortPlace(x.name) + (x.d != null && x.d !== 4 ? " D" + x.d : "");
   const units = x.open ? (x.n === 1 ? "1 stretch" : `${x.n} stretches`) : plural(x.n, "visit");
-  const title = `${x.open ? "Open world" : x.name + (x.d ? " D" + x.d : "")} · levels ${Math.floor(x.a)}–${Math.round(x.b)} · ${fmt(x.min, 0)} min · ${units} · ${fmt(x.t5, 0)} T5-eq`;
+  const title = `${x.open ? "Open world" : x.name + (x.d != null ? " D" + x.d : "")} · levels ${Math.floor(x.a)}–${Math.round(x.b)} · ${fmt(x.min, 0)} min · ${units} · ${fmt(x.t5, 0)} T5-eq`;
   return `<div class="rseg${x.open ? " open" : ""}" style="left: calc(${left.toFixed(2)}% + 1px); width: calc(${width.toFixed(2)}% - 2px); background: ${bg}" title="${esc(title)}">${width >= 4 ? esc(label) : ""}</div>`;
 }
 /** Ask's route legs ("Befallen D1", "… · open world") as dashed or solid segments by level; o.minutes: the legs' minutes re-figured by the engine. */
 function askSegs(legs, o = {}) {
-  const top = cap();
+  const top = cap(), base = o.base ?? 1;
   return legs.map((l, i) => {
     const open = / · open world$/.test(l.place), m = /^(.*?)(?: D(\d+))?(?: · open world)?$/.exec(l.place);
     const name = m[1], d = m[2] ? +m[2] : null, c = open ? OPEN_HUE : placeHue(name);
-    const left = (l.from - 1) / (top - 1) * 100, width = (l.to - l.from) / (top - 1) * 100;
-    const label = open ? "open world" : shortPlace(name) + (d && d !== 4 ? " D" + d : "");
+    const left = (l.from - base) / (top - base) * 100, width = (l.to - l.from) / (top - base) * 100;
+    const label = open ? "open world" : shortPlace(name) + (d != null && d !== 4 ? " D" + d : "") + (l.token ? " ◆" : "") + (l.try ? " · try" : "");   // ◆: the token's place, as Ask's strip marks it
     const mins = l.minutes != null ? ` · about ${fmt(o.minutes ? o.minutes[i] : l.minutes, 0)} min at your pace` : "";
-    const bg = o.dashed ? "transparent" : (d && d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c);
-    return `<div class="rseg${o.dashed ? " next" : ""}" style="left: calc(${left.toFixed(2)}% + 1px); width: calc(${width.toFixed(2)}% - 2px); background: ${bg};${o.dashed ? ` border-color: ${c}; color: ${c}` : ""}"
-      title="${esc(`${o.dashed ? "Ask's route: " : ""}${l.place}, levels ${l.from}–${l.to}${mins}`)}">${width >= 4 ? esc(label) : ""}</div>`;
+    const bg = o.dashed ? "transparent" : (d != null && d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c);
+    return `<div class="rseg${o.dashed ? " next" : ""}${l.try ? " try" : ""}" style="left: calc(${left.toFixed(2)}% + 1px); width: calc(${width.toFixed(2)}% - 2px); background: ${bg};${o.dashed ? ` border-color: ${c}; color: ${c}` : ""}"
+      title="${esc(`${o.dashed ? "Ask's route: " : ""}${l.place}${l.token ? " ◆" : ""}, levels ${l.from}–${l.to}${mins}`)}">${width >= 4 ? esc(label) : l.token ? "◆" : ""}</div>`;
   }).join("");
 }
 /** Ask's route.gaps (level L: nobody has numbers from L to L + 1) as runs: [1, 2, … 8] → [[1, 9]]. */
@@ -178,6 +180,7 @@ function drawGhost(host, cfg) {
   for (let h = 0; h <= xMax; h += step) s += `<text x="${X(h)}" y="${H - 8}" fill="#8d959e" font-size="11" text-anchor="middle">${h}${h === 0 || h === xMax ? " h" : ""}</text>`;
   if (band.lo.length) s += `<path d="${path(band.lo)} ${band.hi.slice().reverse().map(p => "L" + X(p.hours).toFixed(1) + " " + Y(p.level).toFixed(1)).join(" ")} Z" fill="#3b4552" fill-opacity=".75"/>`;
   if (band.med.length) s += `<path d="${path(band.med)}" fill="none" stroke="#a9b1ba" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  if (!best && cfg.usual?.length > 1) s += `<path d="${path(cfg.usual)}" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linejoin="round"/>`;
   if (best) s += `<path d="${path(best.curve)}" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linejoin="round"/>`;
   if (cfg.proj?.length > 1) s += `<path d="${path(cfg.proj)}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="5 5" opacity=".85"/>`;
   if (cfg.you?.length > 1) {
@@ -187,11 +190,11 @@ function drawGhost(host, cfg) {
     s += `<text x="${X(p.hours) + 10}" y="${Y(p.level) + 18}" fill="#ece7da" font-size="12" font-weight="600">${Math.floor(p.level)} at ${fmt(p.hours)} h</text>`;
     // How far ahead of (or behind) your best you are at this level, drawn as the gap itself (docs/pace.md).
     const now = race.now, bestAt = now?.curveBestAt;
-    if (bestAt != null && Math.abs(now.gap) >= 1 / 60) {
-      const ahead = now.gap > 0, color = ahead ? "var(--good)" : "var(--warn)", gap = Math.abs(now.gap);
+    if (bestAt != null && now.gapWay && now.gapWay !== "even") {
+      const ahead = now.gapWay === "ahead", color = ahead ? "var(--good)" : "var(--warn)";
       const x1 = X(Math.min(p.hours, bestAt)), x2 = X(Math.max(p.hours, bestAt)), y = Y(p.level);
       // The words go in the legend (gapWords): on the line they'd sit on your projection.
-      s += `<line x1="${x1 + 6}" x2="${x2}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3"><title>${gap >= 1 ? fmt(gap) + " h" : fmt(gap * 60, 0) + " min"} ${ahead ? "ahead of" : "behind"} your best at ${Math.floor(p.level)}</title></line>`;
+      s += `<line x1="${x1 + 6}" x2="${x2}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3"><title>${timeWords(now.gap * 60)} ${ahead ? "ahead of" : "behind"} your best at ${Math.floor(p.level)}</title></line>`;
     }
   }
   // Finish labels above the top line: the earlier on its left, the later on its right.
@@ -232,9 +235,9 @@ function drawGhost(host, cfg) {
 /** The race legend's line for the gap drawn on the chart: "2.1 h ahead of your best at 46", or "". */
 function gapLegend(race, who = "your best") {
   const now = race?.now;
-  if (now?.gap == null || Math.abs(now.gap) < 1 / 60) return "";
-  const gap = Math.abs(now.gap), ahead = now.gap > 0, color = ahead ? "var(--good)" : "var(--warn)";
-  return `<span style="color: ${color}"><i style="border-top: 2px dashed ${color}; height: 0; background: none"></i>${gap >= 1 ? fmt(gap) + " h" : fmt(gap * 60, 0) + " min"} ${ahead ? "ahead of" : "behind"} ${who} at ${Math.floor(now.curveLevel)}</span>`;
+  if (now?.gap == null || now.gapWay === "even") return "";
+  const ahead = now.gapWay === "ahead", color = ahead ? "var(--good)" : "var(--warn)";
+  return `<span style="color: ${color}"><i style="border-top: 2px dashed ${color}; height: 0; background: none"></i>${timeWords(now.gap * 60)} ${ahead ? "ahead of" : "behind"} ${who} at ${Math.floor(now.curveLevel)}</span>`;
 }
 
 /** Level against hours, linear between points (null before the first point or past the last). */
@@ -270,7 +273,7 @@ function renderRelevels() {
       </div>
       <div class="legend" style="margin-top: 10px">
         ${act ? `<span><i style="background: var(--gold)"></i>${esc(act.trio)} now · dashed = projected</span>` : ""}
-        ${best ? `<span><i style="background: var(--blue)"></i>Your best: ${esc(best.j.trio)} ${esc(best.j.race ?? "")}</span>` : ""}
+        ${best ? `<span><i style="background: var(--blue)"></i>Your best: ${esc(best.j.trio)} ${esc(best.j.race ?? "")}${data.settings?.routes && best.j.stretchWords ? ` · ${esc(best.j.stretchWords)}` : ""}</span>` : ""}
         ${fin.length > 1 ? `<span><i style="background: #3b4552; height: 10px"></i>Middle half of your relevels</span><span><i style="border-top: 2px dashed #a9b1ba; height: 0; background: none"></i>Typical</span>` : ""}
         ${act ? gapLegend(race) : ""}
       </div>
@@ -332,12 +335,12 @@ function relevelPaces(r) {
 function relevelRows(race, cmp, act) {
   const rows = cmp.map(c => ({ j: c.j, hours: c.hours, f: c.f, splitMinutes: c.splitMinutes }));
   if (relSort === "new") rows.sort((a, b) => new Date(b.j.end) - new Date(a.j.end));
-  if (act) rows.unshift({ j: act, hours: act.activeHours, f: 1, splitMinutes: race.now?.splitMinutes ?? [], level: race.now?.level ?? act.levelNow, now: true });
+  if (act) rows.unshift({ j: act, hours: act.activeHours, f: 1, splitMinutes: race.now?.splitMinutes ?? [], level: race.now?.level ?? act.level, now: true });
   return rows;
 }
 function relevelName(r, best) {
   return `<div style="font-weight: 600${r.now ? "; color: var(--gold)" : r.j === best?.j ? "; color: var(--gold)" : ""}">${r.j === best?.j ? "★ " : ""}${esc(r.j.trio)}</div>
-    <div class="dim" style="font-size: 11.5px; margin-top: 2px">${esc(r.j.race ?? "?")} · ${r.now ? `now, level ${r.j.levelNow}` : dt(r.j.start).split(",")[0]}</div>`;
+    <div class="dim" style="font-size: 11.5px; margin-top: 2px">${r.j.number != null ? `relevel ${r.j.number} · ` : ""}${esc(r.j.race ?? "?")} · ${r.now ? `now, level ${r.j.level}` : dt(r.j.start).split(",")[0]}</div>`;
 }
 
 function relevelRoutes(race, cmp, act) {
@@ -354,7 +357,7 @@ function relevelRoutes(race, cmp, act) {
       <div>${relevelName(r, cmp[0])}</div>
       <div style="text-align: right"${own}><div class="num" style="font-weight: 600">${fmt(r.hours)} h${r.now && r.j.etaHours != null ? ` <span class="dim">+≈${fmt(r.j.etaHours)}</span>` : ""}</div><div class="dim num" style="font-size: 11.5px; margin-top: 2px">${r.f !== 1 ? `${fmt(r.j.activeHours)} h played` : `${fmt(r.j.wallHours, 0)} h wall`}</div></div>
       <div class="num" style="text-align: right" title="${kp?.speed == null ? `No run in it had ${usualRuns()} earlier runs near its level to compare with` : `Kill speed against your usual at each place and level: ${kp.word.toLowerCase()}`}">${kp?.speed == null ? '<span class="dim">·</span>' : `<span class="${kp.tone}">${fmt(kp.speed * 100, 0)}%</span>`}</div>
-      <div class="rstrip">${stops.map(x => stopSeg(x, { mode: relAxis, maxMin })).join("")}</div>
+      <div style="min-width: 0"><div class="rstrip">${stops.map(x => stopSeg(x, { mode: relAxis, maxMin })).join("")}</div>${data.settings?.routes && r.j.stretchWords ? `<div class="rwords" title="${esc(r.j.stretchWords)}">${esc(r.j.stretchWords)}</div>` : ""}</div>
       <span class="num" style="text-align: right">${fmt(r.j.t5, 0)}</span>
       <span class="num" style="text-align: right">${r.j.deaths || ""}</span>
     </div>`;
@@ -376,7 +379,7 @@ function relevelSplits(race, cmp, act) {
   const rows = relevelRows(race, cmp, act);
   if (!rows.length) return `<div class="empty">Your relevels show here once a reincarnated trio reaches the cap.</div>`;
   const marks = race.splitLevels, mins = rows.map(r => r.splitMinutes), bestCol = race.bestOfEach;
-  const where = (j, lo, hi) => [...new Set(relevelStops(j).filter(x => x.b > lo + 0.2 && x.a < hi - 0.2).map(x => x.open ? "open world" : shortPlace(x.name) + (x.d ? " D" + x.d : "")))].join(", ");
+  const where = (j, lo, hi) => [...new Set(relevelStops(j).filter(x => x.b > lo + 0.2 && x.a < hi - 0.2).map(x => x.open ? "open world" : shortPlace(x.name) + (x.d != null ? " D" + x.d : "")))].join(", ");
   const head = marks.map((L, k) => `<span class="num" style="text-align: right">${k ? marks[k - 1] : 1} → ${L}</span>`).join("");
   const body = rows.map((r, i) => `<div class="splitrow">
       <div>${relevelName(r, cmp[0])}</div>

@@ -70,7 +70,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(frag);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Change character / re-import history…", null, (_, _) => _app.ChangeCharacter());
-        _check = new Forms.ToolStripMenuItem("Check for updates", null, (_, _) => _app.CheckForUpdates());
+        _check = new Forms.ToolStripMenuItem("Check for updates", null, (_, _) => _app.CheckForUpdates(openSettings: true));
         menu.Items.Add(_check);
         menu.Items.Add("Open data folder", null, (_, _) => _app.OpenDataFolder());
         menu.Items.Add(new Forms.ToolStripSeparator());

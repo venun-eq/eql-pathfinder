@@ -275,7 +275,10 @@ Engine tests are in `CurrentLoadoutTests`; the swaps and class changes go in as 
   on: no change, and no class change (the zoning lines).
 - **A /who naming another trio on a slot with no class change seen:** the /who wins and the slot takes it.
 - **A class reincarnation naming a class not in the slot's known trio:** its classes changed unseen: Classes changed
-  until a /who. Without slot files a reincarnation forgets the trio, as today.
+  until a /who. Without slot files a reincarnation forgets the trio, as today. **Changed 11-30 (the user):** when all
+  three classes reincarnate together, the loadout you are in is exactly those three, so the slot takes them with no /who
+  (feedback #36; docs/specs/burst-names-loadout.md). The race's line isn't needed: it says nothing about classes, and a
+  race's 4th and later reincarnation logs none. One or two class lines still ask for a /who.
 - **Re-sends:** a re-read that moves old visits to another loadout changes their share units, which are sent again;
   only visits played after this ships can move, so it's bounded.
 - **Something leaving the PC:** the slot number, the file names (they hold the character's name) and their times

@@ -98,6 +98,16 @@ public class SampleGatesTests
     }
 
     [Fact]
+    public void LeftOutIsOneTotalOfEveryReasonAndDamageHasNoNoRateReason()
+    {
+        var segs = new List<LevelingSegment> { Seg(10, true), Seg(10, false), Seg(10, false) };
+        AskAnswer Ask(string q) => AskPage.Build(new AskQuery(q, 5, 15, null, null, "all", null),
+            new AskInputs(segs, 3, 2, new TrackerOptions(), 10, null, 2, null, T0, 4));
+        Assert.Equal(3 + 2 + 2 + 4, Ask("level").LeftOut);
+        Assert.Equal(3 + 2 + 4, Ask("dmg").LeftOut);
+    }
+
+    [Fact]
     public void TheFarmAnswerLeftOutCountsOnlyItsLevelAndTheLevelingAnswerCountsRatedVisits()
     {
         var segs = new List<LevelingSegment> { Seg(50, true), Seg(50, false), Seg(50, false), Seg(30, false), Seg(30, true) };

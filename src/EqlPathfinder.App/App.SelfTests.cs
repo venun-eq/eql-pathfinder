@@ -25,7 +25,26 @@ public partial class App
             case "loadout": _ = SelfTestLoadoutAsync(); break;
             case "usage": _ = SelfTestUsageAsync(); break;
             case "mock": _ = SelfTestMockAsync(); break;
+
         }
+    }
+
+    /// <summary>
+    /// Developer self-test (EQLPATHFINDER_SELFTEST=tourmark with EQLPATHFINDER_DATA): finishing the tour marks how-you-level seen only when
+    /// that step showed. Writes selftest-tourmark.txt (PASS or FAIL lines) and exits.
+    /// </summary>
+    private void SelfTestTourMark()
+    {
+        var shown = new AppSettings(); WelcomeWindow.MarkTourFinished(shown, true);
+        var hidden = new AppSettings(); WelcomeWindow.MarkTourFinished(hidden, false);
+        var lines = new List<string>
+        {
+            (shown.NoticesSeen.Contains("how-you-level") ? "PASS" : "FAIL") + ": step shown -> how-you-level marked seen",
+            (!hidden.NoticesSeen.Contains("how-you-level") ? "PASS" : "FAIL") + ": step not shown -> no how-you-level entry",
+            (shown.NoticesSeen.Contains("usage-counts") && hidden.NoticesSeen.Contains("usage-counts") ? "PASS" : "FAIL") + ": usage-counts told either way",
+        };
+        File.WriteAllLines(Path.Combine(AppSettings.DataDir, "selftest-tourmark.txt"), lines);
+        Shutdown();
     }
 
     /// <summary>
@@ -329,6 +348,10 @@ public partial class App
             gameRunning = GameRunning,
             error,
             roster,
+            readFailed = _service?.ReadFailed,
+            hasHistory = _service?.HasHistory,
+            lastBalloon = LastBalloon,
+            setupPage = SelfTestNote,
         };
         File.WriteAllText(Path.Combine(AppSettings.DataDir, "selftest.json"), JsonSerializer.Serialize(report, PageJson.Options));
         Quit();
