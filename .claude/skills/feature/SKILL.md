@@ -11,17 +11,23 @@ below is here.
 
 ## Picking up the next task
 
-"Pick up the next task" starts from docs/queue.md and takes the row its rule at the top of that page names. The row's
+"Pick up the next task" starts from docs/queue.md and takes the row its rule at the top of that page names. Read the
+page from its top to the `## Next` heading (find that line with a search, then read up to it): the rule only looks at
+In progress and Now, and the whole page is about 90k characters, which filled a lead's window in 16 steps on 12-02. The row's
 tier and budget are its estimate: a trivial, small or standard row starts, and a risky one still tells the user first,
 as step 2 says. Where it ships comes with the row too: its gate goes in the spec and the build, and its release
 in the release note's `bump`.
 
 ## 1. Size it
 
+Before you size it, name the model it changes: the fact, its one owner in the engine, and how the fact changes
+(docs/queue.md, "How a row is written"). A request put as what a page shows becomes a change to that owner, with
+the page as its **Done when (seen)**. The spec opens with the same model.
+
 | Tier | When | Who does what | Budget |
 |---|---|---|---|
 | **Trivial** | Docs, skills, tests, release notes, the rules as prose (CLAUDE.md, the agents, this skill) | You alone, in a worktree: just the change. For the rules, show the user the diff before `finish`: their go-ahead is the review | |
-| **Small** | One cause, up to three files, about 50 lines, nothing on the risky list | You write the spec (Why, Done when, each of docs/quality.md's "Cases that have bitten" that applies, Reviews), the failing test and the fix. Then one `architect` review, called with `model: sonnet` | 60k |
+| **Small** | One cause, up to three files, about 50 lines, nothing on the risky list | You write the spec (Why, Done when, Readers, each of docs/quality.md's "Cases that have bitten" that applies, Reviews), the failing test and the fix. Then one `architect` review, called with `model: sonnet` | 60k |
 | **Standard** | Anything bigger that isn't risky | One `engineer` writes the spec, the failing tests and the code. Then one `architect` review | 300k |
 | **Risky** | What's stored, what's sent, the server, the infrastructure, how updates arrive, the release scripts, the privacy page, and anything that has to run the real app | `qa` (spec and failing tests), then `architect` `Mode: decide`, then `engineer`, then the `architect` review | 600k |
 
@@ -39,6 +45,10 @@ in the release note's `bump`.
 - **Planner logic and a new page are two branches.** When a change adds engine rules and a new page, tab or card,
   the engine and its tests go first, then the page in a branch of its own. campaign-class-roles (11-19) did both in
   one risky branch: eight parts, two engineers cut off at their step limit, 1.5M against a 700k estimate.
+- **One branch at a time on an engine file.** Two branches that change the same file in the engine (`RouteShape.cs`,
+  say) run one after the other. On 12-02 route-total-says-how-far and token-run-whole-crawl both changed
+  `RouteShape.Solve` side by side, and their merge cost a third review round. `git diff --stat main...feature/<other>`
+  shows what an open branch touches.
 - **A budget** is the sum of what each agent reports when it hands back (its size at the end). Add them up as you go.
   Sizes count a restarted agent again and weigh a cheap model like any other, so when a branch passes its budget,
   give its price too: the `session-cost` skill, `--session <id>` (11-19: 1.5M in sizes was $12).
@@ -68,6 +78,10 @@ when the work turns out to need another branch. Say what's done, what it cost, a
 1. **Start:** `.\tools\feature.ps1 start <name>`, in lowercase words with dashes. One change per worktree.
 2. **Build it, by its tier** (the table). An agent's brief is below. `qa`, the `designer`'s design, the
    `architect`'s decisions and the `engineer` all write in the worktree, so they run one after another.
+   - **The spec names the readers,** whoever writes it. For each number or fact the change shows or changes, a
+     "Readers" line gives the one engine member that owns it and every place that shows or uses it (pages, the
+     overlay, the meter, other engine code), and each reader gets a test that it reads the owner's value
+     (docs/quality.md, "Cases that have bitten").
    - **A build too big for one engineer** is split from the start. That's when the estimate leaves the engineer more
      than about 200k, or the work spans the engine and several pages. Brief one engineer per part, one after
      another: first the engine with its store and tests, then the pages, the shots and the self-test. Each commits
@@ -88,7 +102,9 @@ when the work turns out to need another branch. Say what's done, what it cost, a
 5. **Record and finish:** under `## Reviews` in the spec, one line per role, saying what it found and what was
    done. Remove the branch's row from docs/queue.md. Commit, then `.\tools\feature.ps1 finish <name>`. After a finish
    that removed a queue row, republish the board (the `queue-board` skill). A red
-   check goes to whoever built it, or a fresh engineer.
+   check goes to whoever built it, or a fresh engineer. To shorten finish's output, take its end with
+   `| Select-Object -Last N`, which waits for the whole run. `-First N` or `Select-String … | Select-Object -First N`
+   stop finish when they have enough lines, before it moves main (twice on 12-04): see "main is now" before you go on.
 6. **Tell the user once per branch,** in a few lines: what players get, what the review caught, what it cost
    against its budget, and what's left for them, such as a server deploy. The hand-backs go into that one message. Finish only
    what's ready for players: main ships within the hour.

@@ -1,0 +1,334 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Design sketch for docs/specs/relevel-history.md and relevel-words.md (the picks: branch and merge, lanes split, the path): stitch-sketch.html plus the views split and ask-any.
+     Drawn with the app's own app.css, made-up numbers (the same stories as options-sketch.html).
+     Render: msedge --headless --screenshot=<png> --window-size=1400,H file:///.../stitch-sketch.html#<view>
+     Views: stitch-a (braid), stitch-b (trio rows, class lens), stitch-c (class rows joined in a graph), path-plan, path-flow, split, ask-any.
+     Blue numbered circles are annotations (hand-offs), not part of the app. -->
+<link rel="stylesheet" href="../../../src/EqlPathfinder.App/web/app.css">
+<style>
+  body { margin: 0; padding: 18px 24px; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px; }
+  .view { display: none; } .view.on { display: block; }
+  .relrow { grid-template-columns: 230px 104px 62px minmax(0, 1fr) 56px 48px; }
+  .relrow.open { background: var(--inset); border-bottom: 0; }
+  .evt { display: flex; align-items: center; gap: 8px; padding: 5px 0 5px 2px; border-bottom: 1px solid var(--line2); color: var(--muted); font-size: 11.5px; }
+  .evt b { color: var(--soft); font-weight: 600; } .evt .dia { color: var(--faint); font-size: 10px; }
+  .span { font-weight: 400; color: var(--soft); }
+  .tag { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--chipline); border-radius: 6px; padding: 1px 7px; margin-bottom: 10px; }
+  .ann { margin-top: 12px; padding: 9px 14px; border-left: 2px solid #8fb3e0; background: var(--inset); color: var(--soft); font-size: 12px; line-height: 1.55; }
+  .ann b { color: var(--text); }
+  .hand { display: inline-block; width: 17px; height: 17px; line-height: 17px; border-radius: 50%; background: #8fb3e0; color: #0d1116; font-size: 11px; font-weight: 700; text-align: center; margin: 0 3px; vertical-align: 1px; }
+  .handbox { outline: 2px solid #8fb3e0; outline-offset: 3px; border-radius: 4px; }
+  .braid { position: relative; }
+  .lane { position: absolute; height: 16px; line-height: 16px; border-radius: 3px; font-size: 10.5px; font-weight: 650; color: #0d1116; overflow: hidden; white-space: nowrap; padding-left: 5px; box-sizing: border-box; }
+  .lane.plan { background: transparent !important; border: 1.5px dashed var(--chipline); color: var(--faint); font-weight: 500; line-height: 13px; }
+  .lab { position: absolute; font-size: 10.5px; line-height: 14px; padding: 0 5px; border-radius: 3px; background: #0d1116cc; color: var(--text); font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .wait { position: absolute; width: 0; border-left: 2px dotted var(--text); }
+  .amt { line-height: 1.35; } .amt div { white-space: nowrap; } .amt b { font-weight: 600; } .amt .who { color: var(--faint); font-size: 11px; margin-right: 4px; }
+  .panel { background: var(--inset); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; padding: 12px 16px 14px; margin-bottom: 4px; display: grid; grid-template-columns: minmax(0, 1fr) 560px; gap: 22px; }
+  .panel .words { font-size: 12.5px; line-height: 1.55; color: var(--soft); } .panel .words b { color: var(--text); }
+  .verdict { font-size: 15px; font-weight: 650; }
+  table.st { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 6px; }
+  table.st th { color: var(--faint); font-weight: 500; font-size: 11.5px; text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  table.st td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line2); white-space: nowrap; }
+  table.st .l { text-align: left; } table.st tr.sel td { background: var(--gold-bg); }
+  .h2 { font-size: 15px; font-weight: 650; } .lbl { color: var(--muted); font-size: 12.5px; }
+  .bigtrio { font-size: 24px; font-weight: 650; margin-top: 2px; } .biglv { font-size: 24px; font-weight: 650; } .biglv small { font-size: 14px; color: var(--faint); font-weight: 500; }
+  .lens { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 2px; align-items: center; font-size: 12px; color: var(--faint); }
+  .lens .chip.on { border-color: var(--gold-dim); color: var(--gold); }
+  .sum { display: grid; grid-template-columns: 230px 104px 62px minmax(0, 1fr) 56px 48px; gap: 14px; align-items: center; padding: 9px 0 7px; border-bottom: 1px solid var(--line); background: var(--panel2); margin: 6px -8px 0; padding-left: 8px; padding-right: 8px; border-radius: 6px 6px 0 0; }
+  .sub2 { padding-left: 16px; }
+  .gutter { position: relative; } .gsvg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .crow { padding-left: 34px !important; }
+  .legrow { display: grid; grid-template-columns: 70px 120px 1fr 64px; gap: 6px 12px; font-size: 12.5px; margin-top: 8px; align-items: center; }
+  .legrow .h { color: var(--faint); font-size: 11.5px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .tline { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line2); font-size: 12.5px; }
+  .reincs { display: grid; grid-template-columns: 26px 1fr auto; gap: 7px 10px; font-size: 12.5px; margin-top: 10px; align-items: center; }
+</style></head>
+<body>
+<script>
+const HUE = { "New Sebilis": "#8ea8e8", "Befallen": "#6fa3ee", "Unrest": "#8fd18f", "Mistmoore": "#c7a2ef", "Kedge": "#5ec9bf", "Hate": "#e7a46a" };
+const TOP = 50;
+const pct = (l) => ((l - 1) / (TOP - 1) * 100);
+const fill = (place, d) => { const c = HUE[place]; return d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c; };
+function seg(a, b, place, d) {
+  const left = pct(a), width = pct(b) - pct(a), lab = place + (d !== 4 ? " D" + d : "");
+  return `<div class="rseg" style="left: calc(${left.toFixed(2)}% + 1px); width: calc(${width.toFixed(2)}% - 2px); background: ${fill(place, d)}">${width >= 9 ? lab : ""}</div>`;
+}
+function ticks() { const ls = [1, 10, 20, 30, 40, TOP];
+  return `<div class="rticks">${ls.map((l, i) => `<span class="num" style="${i === 0 ? "left: 0" : i === ls.length - 1 ? "right: 0" : `left: ${pct(l).toFixed(2)}%; transform: translateX(-50%)`}">${i === 0 ? "level " : ""}${l}</span>`).join("")}</div>`; }
+// A braid: lanes (one per class, or the race with the classes that came the same way) that run apart, then one tall
+// block from the level where they leveled together. lanes: [{ segs: [[a, b, place, d]], labs: [[level, text]], wait }],
+// merged: { segs, lab } drawn from its first level across every lane's height. plan: dashed segments still to level.
+function braid(o) {
+  const n = o.lanes.length, LH = 16, G = 3, H = n * LH + (n - 1) * G;
+  let h = "";
+  o.lanes.forEach((ln, i) => {
+    const top = i * (LH + G);
+    for (const [a, b, place, d] of ln.segs) h += `<div class="lane" style="top: ${top}px; left: calc(${pct(a).toFixed(2)}% + 1px); width: calc(${(pct(b) - pct(a)).toFixed(2)}% - 2px); background: ${fill(place, d)}"></div>`;
+    for (const [a, b, t] of ln.plan ?? []) h += `<div class="lane plan" style="top: ${top}px; left: calc(${pct(a).toFixed(2)}% + 1px); width: calc(${(pct(b) - pct(a)).toFixed(2)}% - 2px)">${t}</div>`;
+    for (const [l, t] of ln.labs) h += `<div class="lab" style="top: ${top + 1}px; left: calc(${pct(l).toFixed(2)}% + 4px)">${t}</div>`;
+    if (ln.wait) h += `<div class="wait" style="top: ${top - 3}px; height: ${LH + 6}px; left: calc(${pct(ln.wait).toFixed(2)}% - 1px)"></div>`;
+  });
+  if (o.merged) {
+    for (const [a, b, place, d] of o.merged.segs) {
+      const w = pct(b) - pct(a);
+      h += `<div class="rseg" style="top: 0; height: ${H}px; line-height: ${H}px; left: calc(${pct(a).toFixed(2)}% + 1px); width: calc(${w.toFixed(2)}% - 2px); background: ${fill(place, d)}">${w >= 9 ? place + (d !== 4 ? " D" + d : "") : ""}</div>`;
+    }
+    for (const [a, b, t] of o.merged.plan ?? []) h += `<div class="lane plan" style="top: 0; height: ${H}px; line-height: ${H - 3}px; left: calc(${pct(a).toFixed(2)}% + 1px); width: calc(${(pct(b) - pct(a)).toFixed(2)}% - 2px)">${t}</div>`;
+    h += `<div class="lab" style="top: ${H + 2}px; left: calc(${pct(o.merged.segs.length ? o.merged.segs[0][0] : o.merged.plan[0][0]).toFixed(2)}% + 1px)">${o.merged.lab}</div>`;
+  }
+  return `<div class="braid" style="height: ${H + (o.merged ? 18 : 0)}px">${h}</div>`;
+}
+function row(o) {
+  const gold = o.now || o.best ? "; color: var(--gold)" : "";
+  const amt = o.amt.map(([who, h, eta]) => `<div>${who ? `<span class="who">${who}</span>` : ""}<b class="num">${h}</b>${eta ? ` <span class="dim num">+≈${eta}</span>` : ""}</div>`).join("");
+  return `<div class="relrow${o.open ? " open" : ""}${o.cls ? " " + o.cls : ""}"${o.node ? ` data-node="${o.node}"` : ""}>
+    <div><div style="font-weight: 600${gold}">${o.best ? "★ " : ""}${o.name} <span class="span">· ${o.span}</span></div>
+      <div class="dim" style="font-size: 11.5px; margin-top: 2px">${o.line}</div></div>
+    <div class="amt" style="text-align: right">${amt}</div>
+    <div class="num" style="text-align: right">${o.ks ? `<span class="${o.ks[1]}">${o.ks[0]}</span>` : '<span class="dim">·</span>'}</div>
+    <div style="min-width: 0">${o.braid ? braid(o.braid) : `<div class="rstrip">${o.segs.map(s => seg(...s)).join("")}</div>`}
+      ${o.words ? `<div class="rwords">${o.words}</div>` : ""}${o.help ? `<div class="rwords">${o.help}</div>` : ""}</div>
+    <span class="num" style="text-align: right">${o.t5}</span><span class="num" style="text-align: right">${o.deaths ?? ""}</span></div>`;
+}
+const evt = (who, day) => `<div class="evt"><span class="dia">◆</span><b>Reincarnated</b> ${who} to 1 · ${day}</div>`;
+function card(head, sub, rows, extra = "") {
+  return `<section class="card" style="padding: 14px 20px 12px">
+    <div class="between" style="gap: 10px"><div><div class="h">Every relevel</div><div class="sub" style="margin-top: 2px">${sub}</div></div>
+      <div style="display: flex; gap: 8px"><div class="seggroup"><button class="on">Routes</button><button>Splits</button></div>
+      <div class="seggroup"><button class="on">By level</button><button>By hours</button></div>
+      <div class="seggroup"><button>Fastest</button><button class="on">Newest</button></div></div></div>${extra}
+    <div class="relrow head"><span>${head}</span><span style="text-align: right">Active</span><span style="text-align: right">Kill speed</span>${ticks()}<span style="text-align: right">T5-eq</span><span style="text-align: right">Deaths</span></div>
+    ${rows}</section>`;
+}
+function race(from, top, ymax, s) {
+  const W = 540, H = 200, L = 34, R = 10, T = 10, B = 26;
+  const x = l => L + (l - from) / (top - from) * (W - L - R), y = h => T + (1 - h / ymax) * (H - T - B);
+  const path = pts => pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+  let g = "";
+  for (let h = 0; h <= ymax; h += 2) g += `<line x1="${L}" x2="${W - R}" y1="${y(h)}" y2="${y(h)}" stroke="#252e38"/><text x="${L - 6}" y="${y(h) + 4}" fill="#8d959e" font-size="10.5" text-anchor="end">${h} h</text>`;
+  for (let l = from; l <= top; l += 10) g += `<text x="${x(l)}" y="${H - 8}" fill="#8d959e" font-size="10.5" text-anchor="middle">${l}</text>`;
+  g += `<path d="${path(s.mid)}" fill="none" stroke="#8d959e" stroke-width="2"/><path d="${path(s.best)}" fill="none" stroke="#8d959e" stroke-width="1.6" stroke-dasharray="1.5 3.5"/><path d="${path(s.you)}" fill="none" stroke="#ece7da" stroke-width="2.4"/>`;
+  return `<svg width="${W}" height="${H}" style="display: block">${g}</svg>`;
+}
+
+// ---- the stories (made-up numbers, as options-sketch.html) ----
+// 1. Your example: Nov 19 Human, BRD, SHM, ROG reincarnate. WAR/DRU/BRD takes HUM, BRD 1->25 (8.6 h). CLR/ENC/SHM takes SHM 1->10 (0.7 h).
+//    SHD/SHM/BRD: SHM 10->25 (3.1 h) while HUM and BRD wait at 25, then all three 25->38 (5.2 h), now. BRD 13.8 h, SHM 9.0 h.
+// 2. MNK/SHM/MAG, Wood Elf, 1->50 together, 7.6 h.
+// 3. Case 34: WAR/CLR/ROG HUM, WAR 1->10; ENC/DRU/MNK DRU 1->10; SHD/WIZ/BRD BRD 1->10 (0.4 h each); WAR/DRU/BRD 10->50 (6.1 h). 6.5 h each.
+const NS = [[1, 10, "New Sebilis", 4]];
+const Z1 = [[1, 11, "New Sebilis", 4], [11, 21, "Befallen", 1], [21, 25, "Unrest", 0]];
+const Z1b = [[25, 28, "Unrest", 4], [28, 38, "Mistmoore", 4]];
+const ZM = [[1, 11, "New Sebilis", 4], [11, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 46, "Kedge", 2], [46, 50, "Hate", 4]];
+const Z34 = [[10, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 46, "Kedge", 4], [46, 50, "Hate", 4]];
+const SHMb = [[10, 20, "Befallen", 4], [20, 25, "Unrest", 4]];
+
+const braidEx = { lanes: [
+    { segs: Z1, labs: [[1, "HUM, BRD · WAR/DRU/BRD"]], wait: 25 },
+    { segs: [...NS, ...SHMb], labs: [[1, "SHM · CLR/ENC/SHM"], [10, "SHD/SHM/BRD"]] } ],
+  merged: { segs: Z1b, lab: "together from 25 on SHD/SHM/BRD" } };
+const braid34 = { lanes: [
+    { segs: NS, labs: [[1, "HUM, WAR"]] },
+    { segs: NS, labs: [[1, "DRU"]] },
+    { segs: NS, labs: [[1, "BRD"]] } ],
+  merged: { segs: Z34, lab: "together from 10 on WAR/DRU/BRD" } };
+const braidMag = { lanes: [{ segs: ZM, labs: [] }], merged: null };
+
+const A = {
+  ex: { now: 1, name: "HUM, BRD, SHM", span: "1→38", line: "Human · Nov 19 · now, level 38 · 3 trios", amt: [["BRD", "13.8 h", "7.4"], ["SHM", "9.0 h", "7.4"]], ks: ["104%", "good"], t5: "441",
+    braid: braidEx, words: "HUM, BRD 1→25 on WAR/DRU/BRD, 8.6 h · SHM 1→10 on CLR/ENC/SHM, 0.7 h, 10→25 on SHD/SHM/BRD, 3.1 h · together 25→38, 5.2 h",
+    help: "▏ HUM and BRD helped at 25 while SHM leveled 10→25 (not in their hours)" },
+  mag: { best: 1, name: "ELF, MNK, SHM, MAG", span: "1→50", line: "Wood Elf · Nov 12 · 1 trio", amt: [["", "7.6 h"]], ks: ["120%", "good"], t5: "331", deaths: "1",
+    braid: braidMag, words: "MNK/SHM/MAG 1→50 together · D4 1–38 · D2 38–46 · D4 46–50" },
+  k34: { open: 1, name: "HUM, WAR, DRU, BRD", span: "1→50", line: "Human · Nov 5 · 4 trios", amt: [["each", "6.5 h"]], ks: ["99%", ""], t5: "410", deaths: "1",
+    braid: braid34, words: "Apart 1→10: WAR on WAR/CLR/ROG, DRU on ENC/DRU/MNK, BRD on SHD/WIZ/BRD, 0.4 h each · together 10→50 on WAR/DRU/BRD, 6.1 h",
+    help: "HUM helped at 10 while DRU and BRD leveled 1→10" },
+};
+const panel34 = `<div class="panel"><div class="words"><b>HUM, WAR, DRU, BRD · 1→50</b>: 6.5 h each, on 4 trios.
+  <table class="st"><thead><tr><th class="l">Trio</th><th class="l">Leveled</th><th>Levels</th><th>Active</th><th>Levels/h</th><th class="l">Against your usual</th><th>XP to level</th></tr></thead><tbody>
+  <tr><td class="l">WAR/CLR/ROG</td><td class="l">HUM, WAR</td><td class="num">1→10</td><td class="num">0.4 h</td><td class="num">22</td><td class="l">even</td><td class="num">+30%</td></tr>
+  <tr><td class="l">ENC/DRU/MNK</td><td class="l">DRU</td><td class="num">1→10</td><td class="num">0.4 h</td><td class="num">22</td><td class="l">even</td><td class="num">+30%</td></tr>
+  <tr><td class="l">SHD/WIZ/BRD</td><td class="l">BRD</td><td class="num">1→10</td><td class="num">0.4 h</td><td class="num">22</td><td class="l good">2 min ahead</td><td class="num">+30%</td></tr>
+  <tr class="sel"><td class="l">WAR/DRU/BRD</td><td class="l">all four</td><td class="num">10→50</td><td class="num">6.1 h</td><td class="num">6.6</td><td class="l good">12 min ahead</td><td class="num">+30%</td></tr></tbody></table>
+  <div class="dim" style="margin-top: 6px">Each trio is raced on its own, from the level it started. Click one to race it.</div></div>
+  <div><div class="h2">WAR/DRU/BRD's race from 10 to 50, at your +30% XP to level</div>
+    <div class="verdict good" style="margin-top: 4px">12 min ahead of your usual</div>
+    <div style="font-size: 12.5px; color: var(--soft); margin: 4px 0 6px">6.1 h from 10 to 50. Your usual at these levels and difficulties: 6.3 h. Your best played this way: 5.9 h (MNK/SHM/MAG, its 10→50).</div>
+    ${race(10, 50, 8, { you: [[10, 0], [20, 1.3], [30, 2.9], [40, 4.5], [50, 6.1]], mid: [[10, 0], [20, 1.4], [30, 3.1], [40, 4.8], [50, 6.3]], best: [[10, 0], [20, 1.2], [30, 2.7], [40, 4.3], [50, 5.9]] })}
+    <div class="legend" style="margin-top: 4px"><span><i style="background: var(--text)"></i>You</span><span><i style="background: var(--faint)"></i>Your usual at the same difficulties</span><span><i style="background: repeating-linear-gradient(90deg, var(--faint) 0 2px, transparent 2px 5px)"></i>Your best played this way</span></div></div></div>`;
+
+// ---- B: trio rows, a class lens ----
+const tr = (o) => row({ ...o, amt: [["", o.h, o.eta]] });
+const Bt = {
+  now: { now: 1, name: "SHD/SHM/BRD", span: "10→38", line: "SHM 10→38 · HUM, BRD 25→38 · now, level 38", h: "8.3 h", eta: "7.4", ks: ["104%", "good"], t5: "241", segs: [...SHMb, ...Z1b], words: "HUM and BRD helped at 25 while SHM leveled 10→25" },
+  shm: { name: "CLR/ENC/SHM", span: "1→10", line: "SHM 1→10 · Nov 22", h: "0.7 h", t5: "40", segs: NS },
+  brd: { name: "WAR/DRU/BRD", span: "1→25", line: "HUM, BRD 1→25 · Nov 19", h: "8.6 h", ks: ["97%", ""], t5: "160", segs: Z1 },
+  mag: { best: 1, name: "MNK/SHM/MAG", span: "1→50", line: "ELF, MNK, SHM, MAG 1→50 · Nov 12", h: "7.6 h", ks: ["120%", "good"], t5: "331", deaths: "1", segs: ZM },
+  k10: { name: "WAR/DRU/BRD", span: "10→50", line: "HUM, WAR, DRU, BRD 10→50 · Nov 6", h: "6.1 h", ks: ["99%", ""], t5: "260", deaths: "1", segs: Z34 },
+  b10: { name: "SHD/WIZ/BRD", span: "1→10", line: "BRD 1→10 · Nov 6", h: "0.4 h", t5: "48", segs: NS },
+  d10: { name: "ENC/DRU/MNK", span: "1→10", line: "DRU 1→10 · Nov 5", h: "0.4 h", t5: "50", segs: NS },
+  w10: { name: "WAR/CLR/ROG", span: "1→10", line: "HUM, WAR 1→10 · Nov 5", h: "0.4 h", t5: "52", segs: NS },
+};
+const lens = (on) => `<div class="lens">Show ${["Every trio", "HUM", "ELF", "BRD", "SHM", "WAR", "DRU", "MNK", "MAG"].map(c => `<span class="chip${c === on ? " on" : ""}">${c}</span>`).join("")}</div>`;
+const sumRow = (name, span, line, h, eta, segs, words) => `<div class="sum"><div><div style="font-weight: 650">${name} <span class="span">· ${span}</span></div><div class="dim" style="font-size: 11.5px; margin-top: 2px">${line}</div></div>
+  <div class="amt" style="text-align: right"><div><b class="num">${h}</b>${eta ? ` <span class="dim num">+≈${eta}</span>` : ""}</div></div><span></span>
+  <div style="min-width: 0"><div class="rstrip">${segs.map(s => seg(...s)).join("")}</div><div class="rwords">${words}</div></div><span></span><span></span></div>`;
+
+// ---- C: class rows, joined where they leveled together ----
+const Cr = {
+  j: { now: 1, node: "j1", cls: "crow", name: "HUM, BRD, SHM", span: "together 25→38", line: "on SHD/SHM/BRD · now, level 38", amt: [["BRD", "13.8 h", "7.4"], ["SHM", "9.0 h", "7.4"]], ks: ["104%", "good"], t5: "121", segs: Z1b, words: "from 1: BRD 13.8 h · SHM 9.0 h" },
+  s2: { node: "s2", cls: "crow", name: "SHM", span: "10→25", line: "on SHD/SHM/BRD · Nov 23", amt: [["", "3.1 h"]], ks: ["101%", ""], t5: "120", segs: SHMb, words: "HUM and BRD helped at 25" },
+  s1: { node: "s1", cls: "crow", name: "SHM", span: "1→10", line: "on CLR/ENC/SHM · Nov 22", amt: [["", "0.7 h"]], t5: "40", segs: NS },
+  b1: { node: "b1", cls: "crow", name: "HUM, BRD", span: "1→25", line: "on WAR/DRU/BRD · Nov 19", amt: [["", "8.6 h"]], ks: ["97%", ""], t5: "160", segs: Z1 },
+  m: { best: 1, node: "m", cls: "crow", name: "ELF, MNK, SHM, MAG", span: "1→50", line: "on MNK/SHM/MAG · Nov 12", amt: [["", "7.6 h"]], ks: ["120%", "good"], t5: "331", deaths: "1", segs: ZM },
+  j34: { node: "j34", cls: "crow", name: "HUM, WAR, DRU, BRD", span: "together 10→50", line: "on WAR/DRU/BRD · Nov 6", amt: [["", "6.1 h"]], ks: ["99%", ""], t5: "260", deaths: "1", segs: Z34, words: "from 1: 6.5 h each" },
+  c3: { node: "c3", cls: "crow", name: "BRD", span: "1→10", line: "on SHD/WIZ/BRD · Nov 6", amt: [["", "0.4 h"]], t5: "48", segs: NS },
+  c2: { node: "c2", cls: "crow", name: "DRU", span: "1→10", line: "on ENC/DRU/MNK · Nov 5", amt: [["", "0.4 h"]], t5: "50", segs: NS },
+  c1: { node: "c1", cls: "crow", name: "HUM, WAR", span: "1→10", line: "on WAR/CLR/ROG · Nov 5", amt: [["", "0.4 h"]], t5: "52", segs: NS },
+};
+// graph edges: [from node, to node, x]
+const EDGES = [["s1", "s2", 9], ["s2", "j1", 9], ["b1", "j1", 21], ["c1", "j34", 7], ["c2", "j34", 15], ["c3", "j34", 23], ["m", "m", 15]];
+
+// ---- the path ----
+const reincCard = (hl) => `<section class="card" style="padding: 14px 18px">
+  <div class="lbl">Reincarnations</div><div style="font-size: 22px; font-weight: 650; margin-top: 2px">13 <span class="dim" style="font-size: 14px; font-weight: 500">of 48 reincarnations made</span></div>
+  <div class="dim" style="font-size: 12px; margin-top: 2px">Which race and classes, in what order, and the AAs each earns.</div>
+  <div class="reincs">
+    <span class="dim">12</span><span>Wood Elf · MNK, SHM, MAG <span class="dim">· Nov 12</span></span><span class="dim">at 50</span>
+    <span class="gold">13</span><span><b>Human · BRD, SHM, ROG</b> <span class="dim">· Nov 19</span><br><span class="dim" style="font-size: 12px">HUM 38 · BRD 38 · SHM 38 · ROG 1</span><br>
+      <span class="${hl ? "handbox" : ""}"><button class="link">Leveling back to 50 →</button></span>${hl ? '<span class="hand">1</span>' : ""}</span><span class="dim">leveling</span>
+    <span class="dim">14</span><span>Human · PAL, CLR, WAR <span class="dim">· next, when 13 is at 50</span></span><span class="dim">+30% XP to level</span>
+    <span class="dim">15</span><span>Erudite · ENC, NEC, MAG</span><span class="dim">+30% XP to level</span></div></section>`;
+const planBraid = { lanes: [
+    { segs: Z1, labs: [[1, "HUM, BRD · WAR/DRU/BRD"]], wait: 25 },
+    { segs: [...NS, ...SHMb], labs: [[1, "SHM · CLR/ENC/SHM"], [10, "SHD/SHM/BRD"]] } ],
+  merged: { segs: Z1b, plan: [[38, 50, "+≈7.4 h"]], lab: "together from 25 on SHD/SHM/BRD · now" } };
+const rogBraid = { lanes: [{ segs: [], plan: [[1, 50, "ROG on PAL/CLR/ROG · planned"]], labs: [] }], merged: null };
+const levelCard = (hl) => `<section class="card" style="padding: 14px 18px">
+  <div class="lbl">Leveling</div><div style="font-size: 15px; font-weight: 650; margin-top: 2px">Back to 50 after reincarnation 13 · Human, BRD, SHM, ROG</div>
+  <div class="dim" style="font-size: 12px; margin-top: 2px">Played, then planned (dashed). The same picture History keeps.</div>
+  <div style="margin-top: 12px">${ticks()}</div>
+  <div style="margin-top: 6px">${braid(planBraid)}</div><div style="margin-top: 10px">${braid(rogBraid)}</div>
+  <div style="margin-top: 14px" class="lbl">Trios to level with, from your class roles</div>
+  <div class="tline"><span><b class="gold">SHD/SHM/BRD</b> <span class="span">· HUM, BRD, SHM 38→50 · now</span></span><span><span class="dim num">+≈7.4 h</span> &nbsp;<span class="${hl ? "handbox" : ""}"><button class="link">Its route →</button></span>${hl ? '<span class="hand">2</span>' : ""}</span></div>
+  <div class="tline"><span><b>PAL/CLR/ROG</b> <span class="span">· ROG 1→50 · next</span></span><span><button class="link">Its route →</button></span></div>
+  <div class="dim" style="font-size: 12px; margin-top: 8px">Log in a trio and Home follows it. Change a trio: <button class="link">Swap…</button></div></section>`;
+const homeCard = `<section class="card" style="padding: 14px 18px">
+  <div class="between"><div><div class="lbl">Leveling now · on SHD/SHM/BRD</div><div class="bigtrio">HUM, BRD, SHM</div></div><div class="biglv">38 <small>/ 50</small></div></div>
+  <div style="margin-top: 10px">${braid({ ...planBraid })}</div>
+  <div style="font-size: 12.5px; color: var(--soft); margin-top: 4px">BRD 1→38 · 13.8 h · SHM 1→38 · 9.0 h · <span class="handbox"><button class="link">In History →</button></span><span class="hand">4</span></div>
+  <div style="margin-top: 10px"><span class="verdict good">24 min ahead of your usual</span> <span class="dim" style="font-size: 12px">· this trio from 10, +≈7.4 h to 50</span></div>
+  <div class="dim" style="font-size: 11.5px; margin-top: 4px">Your route: Mistmoore D4 → Kedge D4 → Hate D4 · <span class="handbox"><button class="link">Change →</button></span><span class="hand">3</span></div></section>`;
+const askCard = `<section class="card" style="padding: 14px 18px">
+  <div class="lbl">Ask · Your route</div><div style="font-size: 15px; font-weight: 650; margin-top: 2px">From 38 to 50 on SHD/SHM/BRD <span class="dim" style="font-weight: 400; font-size: 12.5px">· HUM, BRD, SHM · +45% XP to level</span></div>
+  <div class="legrow"><span class="h">Levels</span><span class="h">Zone</span><span class="h">Difficulty</span><span class="h" style="text-align: right">Active</span>
+    <span class="num">38–42</span><span>Mistmoore</span><span>D4</span><span class="num" style="text-align: right">2.3 h</span>
+    <span class="num">42–46</span><span>Kedge</span><span>D4</span><span class="num" style="text-align: right">2.6 h</span>
+    <span class="num">46–50</span><span>Hate</span><span>D4</span><span class="num" style="text-align: right">2.5 h</span>
+    <span></span><span></span><b>To 50</b><b class="num" style="text-align: right">≈7.4 h</b></div>
+  <div class="dim" style="font-size: 12px; margin-top: 8px">Most motes · <span class="gold">Balanced</span> · Fastest (your choice in How you play)</div>
+  <div class="dim" style="font-size: 12px; margin-top: 4px">Back to <button class="link">Home →</button> · <button class="link">Leveling plan →</button></div></section>`;
+const histCard = `<section class="card" style="padding: 14px 18px">
+  <div class="h">Every relevel</div>
+  <div style="margin-top: 8px">${ticks()}</div>
+  <div style="margin-top: 6px; font-weight: 600; color: var(--gold)">HUM, BRD, SHM <span class="span">· 1→38</span> <span class="dim" style="font-weight: 400; font-size: 11.5px">· now, level 38 · BRD 13.8 h, SHM 9.0 h</span></div>
+  <div style="margin-top: 6px">${braid(braidEx)}</div>
+  <div class="dim" style="font-size: 12px; margin-top: 6px"><span class="handbox"><button class="link">In your plan →</button></span><span class="hand">5</span> · click a trio on the picture to race it</div></section>`;
+
+document.body.innerHTML = `
+<div class="view" id="stitch-a"><div class="tag">A · Branch and merge · History → Relevels, Newest, case 34 opened</div>
+  ${card("Classes", "A row per group of classes that leveled together · each class's own hours · +≈ is hours still to go",
+    row(A.ex) + evt("Human, BRD, SHM, ROG", "Nov 19") + row(A.mag) + evt("Wood Elf, MNK, SHM, MAG", "Nov 12") + row(A.k34) + panel34 + evt("Human, WAR, DRU, BRD", "Nov 5"))}
+  <div class="ann"><b>Branch and merge.</b> One row for classes that ended up leveling together: each class's own start on a lane of its own, then one block from the level they leveled side by side in one trio. Case 34 is one row: three lanes 1→10, one WAR/DRU/BRD 10→50 drawn once. Your example is one row: BRD's lane on WAR/DRU/BRD to 25 (the ▏ is where it waited), SHM's lane, then together from 25. Hours stay each class's own ("6.5 h each", "BRD 13.8 h, SHM 9.0 h"); there is no number for the group. Opened: each trio's own numbers and its race.</div>
+</div>
+
+<div class="view" id="stitch-b"><div class="tag">B · Trio rows, a class lens · History → Relevels, Newest: every trio (top) and the BRD lens (below)</div>
+  ${card("Trio", "A row per trio's unbroken leveling, the classes it leveled under its name", tr(Bt.now) + tr(Bt.shm) + tr(Bt.brd) + evt("Human, BRD, SHM, ROG", "Nov 19") + tr(Bt.mag) + evt("Wood Elf, MNK, SHM, MAG", "Nov 12") + tr(Bt.k10) + tr(Bt.b10) + tr(Bt.d10) + tr(Bt.w10) + evt("Human, WAR, DRU, BRD", "Nov 5"), lens("Every trio"))}
+  <div style="height: 14px"></div>
+  ${card("Trio", "BRD's levels since each reincarnation, and the trios that leveled it",
+    sumRow("BRD", "1→38", "since Nov 19 · 2 trios · now, level 38", "13.8 h", "7.4", [...Z1, ...Z1b], "WAR/DRU/BRD 1→25, 8.6 h · SHD/SHM/BRD 25→38, 5.2 h") +
+    `<div class="sub2">${tr({ ...Bt.now, line: "BRD 25→38 · helped at 25 while SHM leveled 10→25", h: "5.2 h", segs: Z1b, words: "" })}${tr({ ...Bt.brd, line: "BRD 1→25 · Nov 19" })}</div>` +
+    sumRow("BRD", "1→50", "Nov 6 · 2 trios", "6.5 h", "", [...NS, ...Z34], "SHD/WIZ/BRD 1→10, 0.4 h · WAR/DRU/BRD 10→50, 6.1 h") +
+    `<div class="sub2">${tr({ ...Bt.k10, line: "BRD 10→50 · Nov 6" })}${tr({ ...Bt.b10 })}</div>`, lens("BRD"))}
+  <div class="ann"><b>Trio rows, a class lens.</b> Every row is one trio's leveling, drawn once, with the classes it leveled under its name. Case 34 is four rows; WAR/DRU/BRD 10→50 is drawn once. Pick a class above the list and it becomes that class's story: its total since each reincarnation, then only the trios that leveled it, each with that class's levels and hours. "How fast is WAR/DRU/BRD" is a row; "how fast was my BRD" is one click.</div>
+</div>
+
+<div class="view" id="stitch-c"><div class="tag">C · Class rows, joined where they leveled together · History → Relevels, Newest</div>
+  <div style="position: relative" id="cwrap">${card("Classes", "A row for each class's levels on one trio · lines join classes where they went on together · hours are that row's",
+    row(Cr.j) + row(Cr.s2) + row(Cr.s1) + row(Cr.b1) + evt("Human, BRD, SHM, ROG", "Nov 19") + row(Cr.m) + evt("Wood Elf, MNK, SHM, MAG", "Nov 12") + row(Cr.j34) + row(Cr.c3) + row(Cr.c2) + row(Cr.c1) + evt("Human, WAR, DRU, BRD", "Nov 5"))}</div>
+  <div class="ann"><b>Class rows, joined.</b> Each class's start is a row of its own, named by the class and the trio it was on; where classes went on together, the lines at the left meet and one row carries them all, drawn once. Case 34 is four rows: three 1→10s joining WAR/DRU/BRD 10→50. Your example is four: SHM's two rows and BRD's one join the row on now. The joined row says each class's hours from 1 ("6.5 h each"); its own hours are the shared part only.</div>
+</div>
+
+<div class="view" id="path-plan"><div class="tag">The path · Plan: Reincarnations | Leveling, where they meet (the branch-and-merge picture, pick A)</div>
+  <div class="grid2" style="grid-template-columns: 480px 1fr">${reincCard(true)}${levelCard(true)}</div>
+  <div class="ann"><span class="hand">1</span> A reincarnation's row on the left says where its classes are and opens <b>Leveling back to 50</b> on the right: the same branch-and-merge picture as History, played solid, planned dashed, and the trios to level with under it. <span class="hand">2</span> <b>Its route</b> opens Ask's route for that trio from where it is. Playing a trio needs no click here: log it in and Home follows it.</div>
+</div>
+
+<div class="view" id="path-flow"><div class="tag">The path end to end · blue numbers are where you click, the arrow is where it lands</div>
+  <div class="grid2">
+    <div><div class="lbl" style="margin-bottom: 6px">Plan → Leveling <span class="dim">(log in the trio: Home follows)</span></div>${levelCard(true)}</div>
+    <div><div class="lbl" style="margin-bottom: 6px">Home: the trio on now <span class="dim">(<span class="hand">3</span>→ Ask · <span class="hand">4</span>→ History)</span></div>${homeCard}</div>
+    <div><div class="lbl" style="margin-bottom: 6px">Ask: the route for that trio <span class="dim">(<span class="hand">2</span> and <span class="hand">3</span> land here)</span></div>${askCard}</div>
+    <div><div class="lbl" style="margin-bottom: 6px">History: the same picture, kept <span class="dim">(<span class="hand">4</span> lands here · <span class="hand">5</span>→ Plan)</span></div>${histCard}</div>
+  </div>
+  <div class="ann"><span class="hand">1</span> Plan, a reincarnation → <b>Leveling back to 50</b>. <span class="hand">2</span> A trio's <b>Its route</b> → Ask, that trio, from its level to 50. Log the trio in → Home. <span class="hand">3</span> Home's <b>Your route · Change</b> → Ask, the same route. <span class="hand">4</span> Home's <b>In History</b> → History, this row opened. <span class="hand">5</span> History's <b>In your plan</b> → Plan's Leveling. One picture of the classes leveling back is on Plan (planned), Home (now) and History (kept); every number on it comes from one place, so the +≈7.4 h is the same on all four.</div>
+</div>
+
+<div class="view" id="split"><div class="tag">History → Relevels, Newest · classes that part again: the lanes split on the same row</div>
+  ${card("Classes", "A row per group of classes that leveled together · each class's own hours · +≈ is hours still to go",
+    row({ now: 1, name: "HUM, CLR, ENC, MNK", span: "1→31", line: "Human · Nov 26 · now, level 31 · 2 trios",
+      amt: [["ENC, MNK", "7.9 h", "6.2"], ["CLR", "4.1 h", ""]], ks: ["101%", ""], t5: "268",
+      braid: { lanes: [
+        { segs: [[22, 31, "Mistmoore", 4]], labs: [[22.4, "HUM, ENC, MNK · PAL/ENC/MNK"]] },
+        { segs: [], labs: [[22.4, "CLR · parked at 22"]] } ],
+        merged: { segs: [[1, 11, "New Sebilis", 4], [11, 22, "Befallen", 4]], lab: "together 1→22 on CLR/ENC/MNK" } },
+      words: "together 1→22 on CLR/ENC/MNK, 4.1 h · then HUM, ENC, MNK 22→31 on PAL/ENC/MNK, 3.8 h · CLR parked at 22" })
+    + evt("Human, CLR, ENC, MNK", "Nov 26") + row(A.ex) + evt("Human, BRD, SHM, ROG", "Nov 19"))}
+  <div class="ann"><b>Lanes split on the same row.</b> CLR, ENC and MNK leveled 1→22 together on CLR/ENC/MNK; then PAL/ENC/MNK took ENC and MNK on and CLR stopped at 22. The row keeps all four: one block to 22, then a lane for each way they went. CLR's lane ends where it stopped, <b>parked at 22</b> (Home's Parked list has it too). Hours stay each class's own; only classes on the trio on now get +≈.</div>
+</div>
+
+<div class="view" id="ask-any"><div class="tag">Ask → Your route · today (left): the trio on now only · after (right): any trio from your plan, or the one on now</div>
+  <div class="grid2">
+    <section class="card" style="padding: 14px 18px"><div class="lbl">Today</div>
+      <div class="askq" style="margin-top: 8px"><span>Your route from <span class="stepper"><button>−</button><span class="v num">38</span><button>+</button></span> to <span class="stepper"><button>−</button><span class="v num">50</span><button>+</button></span></span>
+        <span class="ak" style="font-size: 12.5px">SHD/SHM/BRD at +45% XP to level</span></div>
+      <div class="dim" style="font-size: 12.5px; margin-top: 12px; line-height: 1.55">Only the trio logged in now. To see PAL/CLR/ROG's route, the player logs PAL/CLR/ROG in first, and its ROG is at level 1 with nothing to compare.</div></section>
+    <section class="card" style="padding: 14px 18px"><div class="lbl">After</div>
+      <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 12.5px"><span class="dim">For</span>
+        <span class="chip">SHD/SHM/BRD <span class="dim">· on now</span></span><span class="chip on" style="border-color: var(--gold-dim); color: var(--gold)">PAL/CLR/ROG</span><span class="chip">WAR/DRU/BRD</span></div>
+      <div class="askq" style="margin-top: 10px"><span>Your route from <span class="stepper"><button>−</button><span class="v num">1</span><button>+</button></span> to <span class="stepper"><button>−</button><span class="v num">50</span><button>+</button></span></span>
+        <span class="ak" style="font-size: 12.5px">PAL/CLR/ROG at +30% XP to level</span></div>
+      <div class="dim" style="font-size: 12px; margin-top: 6px">Not logged in now: ROG levels 1→50 (PAL and CLR are at 50). Log it in and Home follows this route.</div>
+      <table class="st" style="margin-top: 8px"><thead><tr><th class="l">Levels</th><th class="l">Zone</th><th class="l">Difficulty</th><th>Active</th></tr></thead><tbody>
+        <tr><td class="l num">1–11</td><td class="l">New Sebilis</td><td class="l">D4</td><td class="num">1.0 h</td></tr>
+        <tr><td class="l num">11–28</td><td class="l">Befallen</td><td class="l">D4</td><td class="num">2.1 h</td></tr>
+        <tr><td class="l num">28–46</td><td class="l">Mistmoore</td><td class="l">D4</td><td class="num">2.6 h</td></tr>
+        <tr><td class="l num">46–50</td><td class="l">Hate</td><td class="l">D4</td><td class="num">1.1 h</td></tr>
+        <tr><td></td><td></td><td class="l"><b>To 50</b></td><td class="num"><b>≈6.8 h</b></td></tr></tbody></table>
+      <div class="dim" style="font-size: 12px; margin-top: 8px">Most motes · <span class="gold">Balanced</span> · Fastest (your choice in How you play) · Back to <span class="gold">Leveling plan →</span></div></section>
+  </div>
+  <div class="ann">The trios are the ones already on screen elsewhere: the trio on now and Plan's <b>Trios to level with</b>. Plan's <b>Its route →</b> lands here with that trio picked. A trio not on now starts from its lowest class's level today, at its own XP to level; the way (Most motes, Balanced, Fastest) is How you play's, so the route is the same one Home shows once the trio is logged in.</div>
+</div>
+`;
+
+// C's graph: lines at the left joining a class's rows to the row where it went on together
+function drawGraph() {
+  const wrap = document.getElementById("cwrap"); if (!wrap.offsetParent) return;
+  const W = wrap.getBoundingClientRect(), mid = {};
+  wrap.querySelectorAll("[data-node]").forEach(r => { const b = r.getBoundingClientRect(); mid[r.dataset.node] = { y: b.top - W.top + 22, x0: b.left - W.left }; });
+  let g = "";
+  for (const [a, b, dx] of EDGES) {
+    const A = mid[a], B = mid[b], x = A.x0 + dx;
+    if (a !== b) g += `<path d="M${x},${A.y} L${x},${B.y + 10} Q${x},${B.y} ${A.x0 + 15},${B.y}" fill="none" stroke="#8d959e" stroke-width="1.6"/>`;
+    g += `<circle cx="${x}" cy="${A.y}" r="3.2" fill="#8d959e"/>`;
+  }
+  for (const n of ["j1", "j34"]) g += `<circle cx="${mid[n].x0 + 15}" cy="${mid[n].y}" r="5" fill="#ece7da"/>`;
+  wrap.insertAdjacentHTML("beforeend", `<svg class="gsvg" width="${W.width}" height="${W.height}">${g}</svg>`);
+}
+document.getElementById((location.hash || "#stitch-a").slice(1)).classList.add("on");
+drawGraph();
+</script>
+</body></html>

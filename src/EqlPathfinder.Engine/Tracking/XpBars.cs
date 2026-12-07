@@ -48,11 +48,25 @@ public static class XpBars
     public readonly record struct Completion(double Percent, double CapPercent, bool Has);
 
     /// <summary>A fifth of the kills' XP, in the landing level's bar: each level's percent is converted to raw XP by its bar, the fifth back into the bar it lands in.</summary>
-    public static double Fifth(IReadOnlyDictionary<int, double> killPercentByLevel, int level)
+    public static double Fifth(IReadOnlyDictionary<int, double> killPercentByLevel, int level) => FifthRaw(killPercentByLevel, Bar) * 100 / Bar(level);
+
+    /// <summary>A fifth of the kills' XP as raw XP: each level's percent at <paramref name="bar"/> (a level's raw XP, penalty included when the caller's bar has it).</summary>
+    public static double FifthRaw(IReadOnlyDictionary<int, double> killPercentByLevel, Func<int, double> bar)
     {
         double raw = 0;
-        foreach (var (l, p) in killPercentByLevel) raw += p * Bar(l);
-        return 0.2 * raw / Bar(level);
+        foreach (var (l, p) in killPercentByLevel) raw += p / 100 * bar(l);
+        return 0.2 * raw;
+    }
+
+    /// <summary>
+    /// A level's raw XP with the trio's penalty in it (<see cref="XpBars.Bar"/> times <see cref="Analysis.Planner.XpMultiplier"/> of its count at that bar, as it stood
+    /// at <paramref name="time"/>); null when there is no roster or trio, which <see cref="Reward"/> reads as no penalty.
+    /// </summary>
+    public static Func<int, double>? PenalisedBar(Roster? roster, string? trio, DateTime time, TrackerOptions o)
+    {
+        if (roster == null || string.IsNullOrEmpty(trio)) return null;
+        var classes = trio.Split('/');
+        return l => Bar(l) * Analysis.Planner.XpMultiplier(roster.TrioRankAt(classes, l, o.BaseCap, time));
     }
 
     /// <summary>
@@ -63,17 +77,23 @@ public static class XpBars
     /// is where the level's bar stood when the line was read, null when not known.
     /// </summary>
     public static Completion Reward(IReadOnlyDictionary<int, double> killPercentByLevel, int level, int cap, double? barStart,
-        double measured, bool sizing, bool dingedCap, bool split, bool unknown)
+        double measured, bool sizing, bool dingedCap, bool split, bool unknown, Func<int, double>? bar = null)
     {
         double e = Fifth(killPercentByLevel, level);
         if (e <= 0) return new(measured, 0, false);
         double room = barStart is { } b ? Math.Max(0, 100 - b) : double.PositiveInfinity;
-        if (level >= cap) return new(0, e, true);                                   // no ding can size it
+        // At the cap the kills' fifth is priced in the cap's own bar, the kills at their own penalty (bar: null is no penalty, as Fifth).
+        double Cap(double measuredAtLevel)
+        {
+            Func<int, double> b = bar ?? Bar;
+            return Math.Max(0, FifthRaw(killPercentByLevel, b) - measuredAtLevel / 100 * b(level)) * 100 / b(level + 1);
+        }
+        if (level >= cap) return new(0, FifthRaw(killPercentByLevel, bar ?? Bar) * 100 / (bar ?? Bar)(level), true);   // no ding can size it
         if (sizing)
             return measured > 0
                 ? new(measured + Math.Max(0, e - measured) / Growth(level + 1), 0, true)   // it dinged: the rest is in the next bar
                 : new(Math.Min(e, room), 0, true);                                  // no ding within its second: held below the remainder
-        if (dingedCap) return new(measured, Math.Max(0, e - measured) / Growth(level + 1), true);
+        if (dingedCap) return new(measured, Cap(measured), true);
         if (split || (unknown && measured <= 0)) return new(Math.Min(e, room), 0, true);
         return new(measured, 0, false);                                              // sized by a ding: the measured one stands
     }

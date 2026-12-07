@@ -79,13 +79,17 @@ public sealed record RunPace(string Verdict, double? KillSpeed, double? UsualKil
     /// <summary>The XP per kill bar's colour: "low" is red, "normal" and "high" green; grey with no XP verdict or no usual to judge by.</summary>
     public Tone XpTone => Verdict is "early" or "none" ? Tone.None : Xp switch { "low" => Tone.Warn, "normal" or "high" => Tone.Good, _ => Tone.None };
 
-    /// <summary>The same runs' usual T5-eq an hour: the overlay's T5-eq/h tick, so every tick on its card has one source.</summary>
+    /// <summary>The same runs' usual Major-eq an hour: the overlay's Major-eq/h tick, so every tick on its card has one source.</summary>
     public double? UsualT5PerHour { get; init; }
+
+    /// <summary>The earlier runs a usual is made of before the level window: this place and difficulty, solo or group the same, each with a rate. The one list kill speed's usual and Fight DPS's (<see cref="FightUsual"/>) both start from.</summary>
+    internal static List<LevelingSegment> SameEarlier(LevelingSegment run, IEnumerable<LevelingSegment> history) =>
+        history.Where(h => h.Type != "open world" && h.Place == run.Place && h.Grouped == run.Grouped && h.LevelStart != null
+            && Rates.Has(h.Completed, h.Kills) && h.PlayedMinutes > 0 && (run.VisitId == null || h.VisitId != run.VisitId) && h.Start < run.Start).ToList();
 
     private static RunPace Judge(LevelingSegment run, IEnumerable<LevelingSegment> history)
     {
-        var same = history.Where(h => h.Type != "open world" && h.Place == run.Place && h.Grouped == run.Grouped && h.LevelStart != null
-            && Rates.Has(h.Completed, h.Kills) && h.PlayedMinutes > 0 && (run.VisitId == null || h.VisitId != run.VisitId) && h.Start < run.Start).ToList();
+        var same = SameEarlier(run, history);
 
         // Kill XP over kills with known XP: no-XP mobs count as 0; XP lines without a percent are excluded.
         double? xpk = run.XpKills >= Rates.MinKills ? Rates.XpPerKill(run.KillLevels, run.XpKills) : null;
@@ -196,18 +200,18 @@ public sealed record PlaceCheck(string Kind, string Place, double LevelsPerHour,
 }
 
 /// <summary>
-/// A farming or grouped visit against your usual T5-eq an hour: the same kind at the same place and difficulty (crawls you
+/// A farming or grouped visit against your usual Major-eq an hour: the same kind at the same place and difficulty (crawls you
 /// finished or instances you didn't, solo or grouped). Its band is the normal swing of your own visits there, not kill speed's
 /// ±15% by assumption (docs/pace.md).
 /// </summary>
 /// <param name="Verdict">"more", "usual", "less", "none" (fewer than <see cref="RunPace.MinRuns"/> visits to compare with) or "early".</param>
-/// <param name="Pct">This visit's T5-eq an hour over (+) or under (−) the usual, as a fraction.</param>
+/// <param name="Pct">This visit's Major-eq an hour over (+) or under (−) the usual, as a fraction.</param>
 public sealed record FarmPace(string Verdict, double? Pct, double? Usual, int Runs, double Band, double? T5PerHour, string Basis)
 {
     /// <summary>The band before there is enough of your own play to measure one, and the least and most it may be.</summary>
     public const double DefaultBand = 0.25, MinBand = 0.15, MaxBand = 0.6;
 
-    /// <summary>The T5-eq/h bar's colour: the verdict's own (less is red, more and usual green); grey when none judges it.</summary>
+    /// <summary>The Major-eq/h bar's colour: the verdict's own (less is red, more and usual green); grey when none judges it.</summary>
     public Tone Tone => Verdict switch { "less" => Tone.Warn, "more" or "usual" => Tone.Good, _ => Tone.None };
 
     /// <summary>The same visits' usual kills a minute (the overlay's Kills/min tick); null at the cap, where no kills are counted.</summary>
@@ -290,7 +294,7 @@ public sealed record FarmPace(string Verdict, double? Pct, double? Usual, int Ru
     }
 
     /// <summary>
-    /// A whole stop (consecutive visits at one place judged by motes): its T5-eq over its active hours, against the usual of its
+    /// A whole stop (consecutive visits at one place judged by motes): its Major-eq over its active hours, against the usual of its
     /// visits weighted by their minutes, with their band. "none" when no visit had a usual, "early" when the stop as a whole has no rate yet (<see cref="Rates"/>).
     /// </summary>
     public static FarmPace ForStop(IReadOnlyList<Tracking.VisitStats> visits) =>
@@ -298,7 +302,7 @@ public sealed record FarmPace(string Verdict, double? Pct, double? Usual, int Ru
             Rates.Early(visits.Any(v => v.Completed), visits.Sum(v => v.Kills))) with
         { Levels = visits.Select(v => v.FarmLevels).FirstOrDefault(l => l != null) };
 
-    /// <summary>The same from each visit's active minutes, T5-eq, usual, band, runs behind the usual and basis.</summary>
+    /// <summary>The same from each visit's active minutes, Major-eq, usual, band, runs behind the usual and basis.</summary>
     public static FarmPace ForStop(IReadOnlyList<(double ActiveMinutes, double T5, double? Usual, double? Band, int Runs, string? Basis)> visits, bool early = false)
     {
         double minutes = visits.Sum(v => v.ActiveMinutes), t5 = visits.Sum(v => v.T5);

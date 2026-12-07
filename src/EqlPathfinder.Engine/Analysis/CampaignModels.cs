@@ -227,8 +227,16 @@ public sealed record CampaignRun(int N, int Loadout, string Race, IReadOnlyList<
     int RankAfter, double Xp, IReadOnlyList<CampaignGain> Gains, IReadOnlyList<string> Past,
     int? Level = null, double? EtaHours = null, int? Crawls = null, int Round = 0, DateTime? At = null, int? EtaTo = null)
 {
+    /// <summary>Still to play: next or planned. The one rule for it; the page reads it as <c>toPlay</c>.</summary>
+    public bool ToPlay => State is "next" or "planned";
     /// <summary>A leveling run, before the next cap's day: whether Campaign plays its trio again (<see cref="CapFills"/>); null otherwise.</summary>
     public CapFill? CapFill { get; init; }
+    /// <summary>A leveling run's race and classes with the level each is at now (<see cref="RelevelWords.MembersOf"/>); null for the others.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MemberLevel>? Members { get; init; }
+    /// <summary>Whether this row's XP to level is only about right: its penalty follows a class whose rank the log can't pin (<see cref="RelevelWords.Annotate"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool XpUnsure { get; init; }
 }
 
 /// <summary>A goal: the rank you want, the rank now, and the rank once the plan is played.</summary>

@@ -9,7 +9,9 @@ explain how things work. Add a line here when you add a page.
 | [calculations.md](calculations.md) | Every number a player sees: what it is, how it is worked out, stored or shown, its function, and the test that holds it to a hand-checked value (or a plain "none") |
 | [code-map.md](code-map.md) | Where things are, by name: how data moves, every folder and script, the page's messages, recipes for common changes |
 | [community-job.md](community-job.md) | The NAS job that builds the shared numbers: schedule, token, publishing rules, fake-player brakes |
+| [kunark-launch-runbook.md](kunark-launch-runbook.md) | Kunark launch week: what a player reads at 51–55, what is watched, what is done by hand |
 | [debt.md](debt.md) | What hides bugs or slows work down, the costliest first (the architect's ledger) |
+| [reviews/foundation-12-03.md](reviews/foundation-12-03.md) | The whole-app health check of 12-03: the measurements, a SOLID scorecard by area, and every finding with its skeptic's verdict |
 | [design.md](design.md) | Who plays, the design rules and the cases that taught them, the states every screen has (the designer's page) |
 | [engineering.md](engineering.md) | How the code is modeled, written and reviewed; the decisions taken before code (the engineer's and architect's page) |
 | [fight-meter.md](fight-meter.md) | The fight meter: what a fight is, pets and charm, usual |
@@ -23,6 +25,7 @@ explain how things work. Add a line here when you add a page.
 | [page-tests.md](page-tests.md) | What page tests share when runs overlap, and the cap on Edges at once |
 | [developing-while-playing.md](developing-while-playing.md) | Keeping builds, tests and Edge off the game: the pin, the launcher, what backs off when the game runs, how to undo |
 | [queue.md](queue.md) | The order of work: what to pick up next, how each row is ranked, and where new reports and ideas land |
+| [queue-history.md](queue-history.md) | Notes that sat under Now on the queue, kept for their history |
 | [quality.md](quality.md) | Where each kind of thing is tested, tests first, the recipes, and the cases that have bitten (the page of whoever writes the tests) |
 | [roadmap.md](roadmap.md) | What's coming, in step with the app's What's coming (D1 `roadmap`) |
 | [roles.md](roles.md) | The four tiers a change is sized into, the roles each one uses, what holds them in place, and what it costs |

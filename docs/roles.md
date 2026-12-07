@@ -141,6 +141,52 @@ throws while loading.
 at 250k to 300k and $6 to $12, where it was 800k to 1.1M and $27 to $37.
 `node tools/analysis/session-cost.mjs --session <id>` (the `session-cost` skill) measures a session against them.
 
+## Two weeks on: 12-03
+
+Measured on 12-03 over 11-19 to 12-02 (`session-cost --since 2026-11-19`: 151 sessions, 1,024 agents, 3,368M of
+context processed, about $1,670 at API prices). The 11-18 changes held: only 8% of the context went to steps past
+200k, where it was 83%, and an agent now starts at 17k to 22k, where it was 42k. Where the rest went:
+
+- **Agents stopped at their step limit with nothing written:** 57 of 1,024 (33 engineers at 60 steps, 11 at 40,
+  5 at 30), mostly at 100k to 200k. That was 7.8M in sizes and 294M processed, 9% of everything, and a fresh agent
+  paid again to find where each one stopped.
+- **Review rounds:** route-total-says-how-far and token-run-whole-crawl (12-02) came to 1,135k and 1,147k in sizes,
+  against 370k and 350k. Engineers were more than half of each, in six runs apiece. What came after the first
+  review was about 520k and 290k: a fact with two owners, a test that proved nothing, and two branches that both
+  changed `RouteShape.Solve`, whose merge cost a third round.
+- **Screenshots:** 2,161 pictures read, about 2 megapixels each (1911 x 1137), so about 2.9k tokens apiece, kept in
+  the agent's context for every later step. The two route fixes read 63, about 180k.
+- **Files read whole:** `docs/design.md` 86 times (and 58 more printed in a shell), `docs/engineering.md` 68,
+  `docs/queue.md` 20 (90k characters, about 40k tokens), `docs/code-map.md` 12. Its route engine was one line of
+  12,231 characters, so a search for one name returned all of it.
+- **Paid again after a wait:** 5.2M of 124.5M new tokens, 4%. Left as it is.
+
+### Window and agent starts
+
+A fresh window here starts at 52.9k (`/context`, 12-03): built-in tools 20k, skills 9.5k (Cloudflare's 25 listed
+twice), MCP tools loaded up front 8.6k, memory files 5.9k (the memory index and CLAUDE.md), system prompt 4.3k, the
+first message 2.7k, server instructions and agents 1.8k. Compaction keeps a 33k buffer, so about 217k is usable.
+The project's settings can turn a plugin off (`enabledPlugins`) and all claude.ai connectors at once, never one;
+one connector at a time is the user's, in `/mcp`. Agents start at 17k to 22k, the lead at 53k to 61k.
+
+### What changed on 12-03
+
+| What it cost | What changed |
+|---|---|
+| 57 agents stopped at their limit with no report | Each role hands back a few steps before its limit, or when a note says its context is past 150k, with what's done and what's left in the spec |
+| A second and third review round on each route fix | The engineer reviews its own diff first (one owner per fact, each new test fails when broken by hand); two branches never change one engine file side by side |
+| Two-megapixel screenshots read whole | `tools\shots-to-read.ps1` makes a reading copy 1000 wide, about 0.8k tokens where a shot was 2.9k; the full size stays for fine text |
+| `docs/code-map.md`'s 12k-character line | The Analysis folder one line per type |
+| The context hook first spoke at 205k, after a long turn | It also speaks mid-turn, once per crossing of 150k, 200k, 400k and 700k, in windows and in agents (which read their own transcript). It runs on shell and Agent calls only, beside main-changes.ps1, since a PowerShell start costs 0.3 to 1.5 s |
+| `docs/queue.md` read whole at each pick-up | Picking up reads down to `## Next` |
+| A long paste and a rewritten release watch for each new lead | The `lead` skill, and `tools\ship-watch.ps1` |
+| `session-cost --session` took 15 to 19 s, and over five minutes on a busy night | It opens only the files it needs (0.2 s), and counts agents stopped mid-work, screenshots and whole reads |
+| A long memory index | Cut to a line each, 8.2k to 4.9k characters. Cloudflare's second listing stays: both come from one plugin, `cloudflare@cloudflare`, and turning it off would drop its server too |
+
+**How we'll know:** after the next two features, compare the sizes per feature (a route fix was 1.1M), agents
+stopped mid-work (57 in two weeks), screenshot megapixels per feature with screens (132 on the route fixes), review
+rounds per feature, and the lead's steps before compaction (16 on 12-02).
+
 ## The week of 11-17
 
 Measured on 11-24, after the week's allowance ran out on its fifth day (`session-cost --since 2026-11-16`: 62

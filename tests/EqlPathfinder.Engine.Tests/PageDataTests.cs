@@ -66,7 +66,7 @@ public class PageDataTests
               "version": "9.9.9", "pendingUpdate": null, "updatesEnabled": true, "updateCheck": null, "whatsNew": null,
               "logsDir": "C:\\Games\\Logs", "character": "Testchar_testserver", "gameRunning": true,
               "beta": false, "onBetaBuild": false, "routes": false, "routesForEveryone": false, "shareEnabled": true,
-              "usage": false, "noticesSeen": ["usage-counts"], "kunarkChoice": "unsure", "campaignAnswered": 3
+              "usage": false, "noticesSeen": ["usage-counts"], "kunarkChoice": "unsure", "campaignAnswered": 3, "levelingAnswered": 0
             }
             """)!;
         s["fragmentRecommendedValue"] = Potential.RecommendedFragmentValue;
@@ -119,10 +119,10 @@ public class PageDataTests
             Assert.False(route.GetProperty("neverChose").GetBoolean());
             Assert.Equal(1, route.GetProperty("pins").GetArrayLength());
             Assert.Equal(8, route.GetProperty("token").GetProperty("missing").GetArrayLength());   // no token line in the fixture: 0 of 5
-            Assert.Equal(["mostMotes", "balanced", "fastest"], route.GetProperty("choices").EnumerateArray().Select(c => c.GetProperty("choice").GetString()));
+            Assert.Equal(["fastest", "balanced", "mostMotes"], route.GetProperty("choices").EnumerateArray().Select(c => c.GetProperty("choice").GetString()));
             Assert.True(route.TryGetProperty("rows", out _));
             Assert.Equal(100, route.GetProperty("balanced").GetProperty("threshold").GetDouble());   // the page draws these words and numbers, it works none out
-            Assert.Equal("twice the 50 T5-eq/h a trio farming motes usually earns", route.GetProperty("balanced").GetProperty("words").GetString());
+            Assert.Equal("twice the 50 Major-eq/h a trio farming motes usually earns", route.GetProperty("balanced").GetProperty("words").GetString());
             Assert.All(route.GetProperty("rows").EnumerateArray(), r => Assert.False(string.IsNullOrEmpty(r.GetProperty("name").GetString())));
             Assert.All(route.GetProperty("legs").EnumerateArray(), l => Assert.Contains(l.GetProperty("source").GetString(), new[] { "your visits", "players who share", "your visits and players who share" }));
             Assert.Equal(8, route.GetProperty("token").GetProperty("noNumbers").GetArrayLength());   // no place of the eight has numbers in this log: named, not just left off
@@ -136,6 +136,40 @@ public class PageDataTests
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+
+    /// <summary>
+    /// route-from-runs: the names part 3 builds on are in the route's JSON, on each leg, each strip box (Ask's and Home's) and each token chip; a chip's count and hours are its leg's, and the words are the records own StopWords.
+    /// </summary>
+    [Fact]
+    public Task TheRoutesLegsStripsAndChipsCarryTheCountFields() => RouteOneAnswerTests.WithTheReportsRelevel(async svc =>
+    {
+        var saved = new RoutePrefs { Choice = RoutePrefs.Balanced };
+        var data = await svc.Query(s => RoutePreviewAndUseTests.Node(RoutePreviewAndUseTests.BetaPageData(s, saved)));
+        var route = data["route"]!;
+        var legs = route["legs"]!.AsArray();
+        Assert.NotEmpty(legs);
+        foreach (var leg in legs)
+            foreach (var name in new[] { "count", "fromAt", "reachesAt", "hunt", "guess", "byOthers", "sourceLine", "countInfo", "hunts" })
+                Assert.True(leg!.AsObject().ContainsKey(name), name);
+        // part 3: the words are the record's own, so a leg has a (i) exactly when its count has runs (a per-level count has none to explain)
+        Assert.All(legs, l => Assert.Equal(l!["count"]?["low"] != null, l["countInfo"] != null));
+        Assert.All(legs, l => { if (l!["count"] != null) Assert.NotNull(l["sourceLine"]); });
+        foreach (var box in route["strip"]!.AsArray().Concat(data["reinc"]!["bandHome"]!["toGo"]!["strip"]!.AsArray()))
+            foreach (var name in new[] { "count", "hunt", "guess", "runsLow", "runsHigh", "sourceLine" })
+                Assert.True(box!.AsObject().ContainsKey(name), name);
+        var chips = route["token"]!["chips"]!.AsArray();
+        Assert.All(chips, c => { Assert.True(c!.AsObject().ContainsKey("count")); Assert.True(c.AsObject().ContainsKey("hours")); Assert.True(c.AsObject().ContainsKey("sourceLine")); });
+        int matched = 0;
+        foreach (var chip in chips.Where(c => c!["hours"] != null))
+        {
+            var leg = legs.FirstOrDefault(l => (bool)l!["token"]! && RouteShape.SamePlace((string)chip!["place"]!, RouteShape.BaseName((string)l["place"]!)));
+            Assert.True(leg != null, chip!.ToJsonString() + " | " + string.Join(",", legs.Select(l => l!["place"] + ":" + l["token"])));
+            Assert.Equal(leg!["hours"]!.ToJsonString(), chip!["hours"]!.ToJsonString());
+            Assert.Equal(leg["count"]?.ToJsonString(), chip["count"]?.ToJsonString());
+            matched++;
+        }
+        Assert.True(matched > 0, "the case's token round has a chip with a leg");
+    });
 
     /// <summary>Nothing yet: the log was turned on today and the overlay hasn't drawn. Every field is still there, as before.</summary>
     [Fact]
@@ -218,6 +252,7 @@ public class PageDataTests
     /// </summary>
     private static async Task<(string Before, string After)> Messages(string? fixture, Func<TrackerService, (LiveSnapshot?, CampaignPlan)> inputs)
     {
+        using var routesOff = RouteSwitch.Try(false);   // "before" is main's message with routes off: this compares the rest of the message
         var dir = Path.Combine(Path.GetTempPath(), "pf-pagedata-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var log = Path.Combine(dir, TestLog.LiveName);

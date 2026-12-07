@@ -19,7 +19,7 @@ public sealed class RelevelNumbers
     /// <summary>Numbers from the plan as <paramref name="view"/> has it played out: the runs before the plan (<see cref="CampaignView.Played"/>) and the done and leveling runs of the plan itself, each by the time of its reincarnation.</summary>
     public static RelevelNumbers Of(CampaignView view, IReadOnlyList<Relevel> relevels)
     {
-        int next = view.Runs.FirstOrDefault(r => r.State is "next" or "planned") is { } n ? view.Before + n.N : view.Before + view.Runs.Count + 1;
+        int next = view.Runs.FirstOrDefault(r => r.ToPlay) is { } n ? view.Before + n.N : view.Before + view.Runs.Count + 1;
         var numbers = new RelevelNumbers(view.Unseen, next);
         foreach (var p in view.Played ?? []) numbers._byEvent.TryAdd(p.At, p.N);
         foreach (var r in view.Runs.Where(r => r.At != null)) numbers._byEvent.TryAdd(r.At!.Value, view.Before + r.N);

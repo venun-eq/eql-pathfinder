@@ -38,7 +38,8 @@ public sealed record WhoSelf(DateTime Time, int Level, IReadOnlyList<string> Cla
 /// Stub (current-loadout, qa): the game wrote the tracked character's loadout file for <paramref name="Slot"/> (LO1 to
 /// LO9) at <paramref name="Time"/>: the slot on from then. Not an eqlog line: docs/log-formats.md, "Which loadout is on".
 /// </summary>
-public sealed record LoadoutSwapped(DateTime Time, int Slot) : LogEvent(Time);
+/// <summary>Timed: how the watch knew the time, "dbg" or "file"; null on a row an older build wrote, whose time may be one swap early (swap-pair-misread).</summary>
+public sealed record LoadoutSwapped(DateTime Time, int Slot, string? Timed = null) : LogEvent(Time);
 
 /// <summary>Stub (current-loadout, qa): dbg.txt showed a class changed inside the slot on, at <paramref name="Time"/>.</summary>
 public sealed record LoadoutClassesChanged(DateTime Time) : LogEvent(Time);

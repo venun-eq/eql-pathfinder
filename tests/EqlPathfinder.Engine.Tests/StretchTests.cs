@@ -15,7 +15,7 @@ public class StretchTests
     /// <summary>A crawl <paramref name="hour"/> hours after T0 that gained one level from <paramref name="level"/>.</summary>
     internal static VisitStats Row(string id, double hour, double? ks = null, double active = 30, int level = 10, double? lph = 10, string zone = "Befallen", int diff = 4) =>
         new(id, T0.AddHours(hour), zone + " " + diff, zone, diff, "WAR/CLR/ROG", null, level, level + 1, "finished", active, 0, active, null, 1, 0, false, false, lph,
-            0, 0, 0, 0, 0, null, null, 0, 0, "", 60, 2, 5, 0, 0, null, 0, [], true, true, T0.AddHours(hour).AddMinutes(active))
+            0, 0, 0, 0, 0, null, null, 0, 0, "", 60, 2, 5, 0, 0, null, null, null, [], true, true, T0.AddHours(hour).AddMinutes(active))
         { KillSpeed = ks };
 
     private static Journey Relevel(double fromHour, double toHour, bool done = true) => new("WAR/CLR/ROG", "CLR/ROG/WAR", null, T0.AddHours(fromHour), T0.AddHours(fromHour), T0.AddHours(toHour),

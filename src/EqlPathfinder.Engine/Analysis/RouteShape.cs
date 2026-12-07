@@ -34,7 +34,7 @@ public sealed record RoutePrefs
     /// <summary>Pins at most (each is a stop the solver must place among the token's places in about 50 levels).</summary>
     public const int MaxPins = 8;
 
-    public string Choice { get; init; } = LikeYouPlay;
+    public string Choice { get; init; } = Fastest;
     public int? SwitchLevel { get; init; }
     public List<RoutePin> Pins { get; init; } = [];
     public bool FitToken { get; init; } = true;
@@ -65,9 +65,9 @@ public sealed record RoutePrefs
         return FastestFor is { } f && (f == key || f == oldKey) ? new RouteFromHere(key, Fastest) : null;
     }
 
-    /// <summary>The saved choice's word as the route reads it: a known word (a row with its level), else Like you play. <see cref="RouteStrategies.Resolve"/> says what that reads as.</summary>
+    /// <summary>The saved choice's word as the route reads it: a known word (a row with its level), else Fastest. <see cref="RouteStrategies.Resolve"/> says what that reads as.</summary>
     public static string SavedWord(RoutePrefs? saved) =>
-        saved?.Choice is { } c && KnownChoice(c) && !(c == Row && saved.SwitchLevel == null) ? c : LikeYouPlay;
+        saved?.Choice is { } c && KnownChoice(c) && !(c == Row && saved.SwitchLevel == null) ? c : Fastest;
 
     public static bool KnownChoice(string? word) => RouteStrategies.Known(word);
 
@@ -128,7 +128,12 @@ public sealed record RouteAsk(RouteChoice Choice, double FarmRate, int From, int
     public int HighDifficulty { get; init; } = 4;
     /// <summary>The trio levels on past the cap (Campaign's plan): a run after the ding then saves the levels its XP is banked toward. Else its XP counts for nothing.</summary>
     public bool BanksPastCap { get; init; }
+    /// <summary>A place left out of levels <c>From</c> up to <c>To</c> (the next best way round a stop, <see cref="RouteAnswers"/>); every other level is held with <see cref="Held"/>.</summary>
+    public RouteWithout? Without { get; init; }
 }
+
+/// <summary>A zone (any difficulty) a solve may not use at levels <see cref="From"/> up to <see cref="To"/>.</summary>
+public sealed record RouteWithout(string Place, int From, int To);
 
 /// <summary>Where a pin landed: its difficulty and levels, and the hours it adds (0: already on the route). Null levels: no numbers yet.</summary>
 public sealed record PinPlace(RoutePin Pin, int? Difficulty, int? From, int? To, double? ExtraHours)
@@ -149,20 +154,54 @@ public sealed record ShapedRoute(RoutePlan Plan, int Moves, double TravelHours, 
     public IReadOnlyList<TokenFit> TokenFits { get; init; } = [];
     public double Hours => Plan.Hours + Plan.Runs.Sum(r => r.Hours) + TravelHours;
     public double T5 => Plan.T5 + Plan.Runs.Sum(r => r.T5);
+
+    /// <summary>The level the hours reach: the first gap (a level with no numbers), else <paramref name="to"/>, where the route ends.</summary>
+    public int ReachesTo(int to) => Plan.Gaps.Count > 0 ? Plan.Gaps.Min() : to;
+
+    /// <summary>The hours to <see cref="ReachesTo"/>: a level past a gap (it has numbers, the solve goes on) is never added in, nor the move to a place that starts past it.</summary>
+    public double HoursReaching(int to)
+    {
+        int reach = ReachesTo(to);
+        if (Plan.Gaps.Count == 0) return Hours;
+        return Plan.Steps.Where(s => s.Level < reach).Sum(s => s.Hours) + Plan.Runs.Where(r => r.Level < reach).Sum(r => r.Hours) + TravelHoursReaching(to);
+    }
+
+    /// <summary>The Major-eq to <see cref="ReachesTo"/>, counted as <see cref="HoursReaching"/> counts the hours.</summary>
+    public double T5Reaching(int to)
+    {
+        int reach = ReachesTo(to);
+        return Plan.Gaps.Count == 0 ? T5 : Plan.Steps.Where(s => s.Level < reach).Sum(s => s.T5) + Plan.Runs.Where(r => r.Level < reach).Sum(r => r.T5);
+    }
+
+    /// <summary>The moves between places that start below <see cref="ReachesTo"/>: the places played in order (a run at a level before its step), each change of place one move.</summary>
+    public int MovesReaching(int to)
+    {
+        int reach = ReachesTo(to);
+        if (Plan.Gaps.Count == 0 || Moves == 0) return Moves;
+        var played = Plan.Runs.Where(r => r.Level < reach).Select(r => (r.Level, Order: 0, Place: RouteShape.PlaceKey(r.Place)))
+            .Concat(Plan.Steps.Where(s => s.Level < reach).Select(s => (s.Level, Order: 1, Place: RouteShape.PlaceKey(s.Cell.Place))))
+            .OrderBy(x => x.Level).ThenBy(x => x.Order).Select(x => x.Place).ToList();
+        int below = 0;
+        for (int i = 1; i < played.Count; i++) if (played[i] != played[i - 1]) below++;
+        return Math.Min(below, Moves);
+    }
+
+    /// <summary>The hours of <see cref="MovesReaching"/>.</summary>
+    public double TravelHoursReaching(int to) => Moves == 0 ? 0 : MovesReaching(to) * TravelHours / Moves;
 }
 
 internal static class RouteShape
 {
     /// <summary>
-    /// The choice in force for a saved route and the number of finished relevels: what was saved; Like you play (the default, and what a word this version
-    /// doesn't know reads as) needs a finished relevel, else Balanced; a row needs its level.
+    /// The choice in force for a saved route and the number of finished relevels: what was saved; Fastest is the default and what a word this version
+    /// doesn't know reads as; Like you play needs a finished relevel, else Fastest; a row needs its level.
     /// </summary>
     public static string InForce(RoutePrefs? prefs, int finishedRelevels)
     {
-        string word = prefs?.Choice ?? RoutePrefs.LikeYouPlay;
+        string word = prefs?.Choice ?? RoutePrefs.Fastest;
         if (word is RoutePrefs.MostMotes or RoutePrefs.Balanced or RoutePrefs.Fastest or RoutePrefs.SeeTheWorld) return word;
         if (word == RoutePrefs.Row && prefs?.SwitchLevel != null) return word;
-        return finishedRelevels > 0 ? RoutePrefs.LikeYouPlay : RoutePrefs.Balanced;
+        return word == RoutePrefs.LikeYouPlay && finishedRelevels > 0 ? RoutePrefs.LikeYouPlay : RoutePrefs.Fastest;
     }
 
     /// <summary>The engine's choice for a saved word: a row is Fastest around its switch level, and any word it doesn't know is Balanced.</summary>
@@ -264,13 +303,15 @@ internal static class RouteShape
     /// (more than three ranges: "D4 at 30 of 49 levels · ..."). The others are named by what the route really plays there, never a guess.
     /// With no D4 it names those: "D3 all the way", "D0–D2 all the way". A level with no numbers is skipped.
     /// </summary>
-    public static string RouteWords(IReadOnlyList<RouteStep> steps, int from, int to)
+    public static string RouteWords(IReadOnlyList<RouteStep> steps, int from, int to, int? end = null)
     {
+        // "all the way" only when the hours reach the route's end (<paramref name="end"/>, default <paramref name="to"/>); short of it they stop at "to".
+        string rest = end is { } e && to < e ? $"to {to}" : "all the way";
         var all = steps.OrderBy(s => s.Level).Select(s => (s.Level, D: s.Cell.Difficulty)).ToList();
         if (all.Count == 0) return "no levels on the way";
         var low = all.Where(x => x.D < 4).ToList();
-        if (low.Count == all.Count) return $"{Diffs(low.Select(x => x.D))} all the way";
-        if (low.Count == 0) return "D4 all the way";
+        if (low.Count == all.Count) return $"{Diffs(low.Select(x => x.D))} {rest}";
+        if (low.Count == 0) return $"D4 {rest}";
         string others = Diffs(low.Select(x => x.D));
         int prefix = all.TakeWhile(x => x.D >= 4).Count();
         if (prefix > 0 && low.Count == all.Count - prefix) return $"D4 to {all[prefix - 1].Level + 1}, then {others}";
@@ -316,36 +357,33 @@ internal static class RouteShape
         switchLevel <= from ? $"Fastest {from}–{to}" : SwitchWords(switchLevel, from, to);
 
     /// <summary>
-    /// Balanced's price of an hour in words for the page: the T5-eq an extra hour of D4 has to earn, and where the farm rate it is a multiple of comes from.
-    /// The rate stays the app's default, 50 T5-eq/h, until your own is known (the user decided 11-25).
+    /// Balanced's price of an hour in words for the page: the Major-eq an extra hour of D4 has to earn, and where the farm rate it is a multiple of comes from.
+    /// The rate stays the app's default, 50 Major-eq/h, until your own is known (the user decided 11-25).
     /// </summary>
     public static (double Threshold, string Words) BalancedPrice(double farmRate) =>
         (RouteModel.BalancedTimesFarmRate * farmRate,
-         $"{(RouteModel.BalancedTimesFarmRate == 2 ? "twice" : RouteModel.BalancedTimesFarmRate + " times")} the {Math.Round(farmRate)} T5-eq/h a trio farming motes usually earns");
+         $"{(RouteModel.BalancedTimesFarmRate == 2 ? "twice" : RouteModel.BalancedTimesFarmRate + " times")} the {Math.Round(farmRate)} Major-eq/h a trio farming motes usually earns");
 
     /// <summary>Where a run is played, lower case for a chip or a pin row: "one run at 46", "one run at 50, after the ding".</summary>
     public static string RunAtWords(int level, bool ding) => ding ? $"one run at {level}, after the ding" : $"one run at {level}";
 
     /// <summary>A run's leg line: "One run at 46 · 70% of a level"; after the ding "One run at 50, after the ding", with its XP filling the cap's bar when the trio levels on.</summary>
     public static string RunLegWords(RouteCrawl run, bool banked, int cap) =>
-        run.Ding ? $"One run at {run.Level}, after the ding" + (banked ? $" · its XP fills {cap}'s bar" : "") : $"One run at {run.Level} · {ShareWords(run.Levels)}";
+        run.Ding ? $"One run at {run.Level}, after the ding" + (banked ? $" · its XP fills {cap}'s bar" : "")
+        : run.Reaches > run.Level ? $"One run at {run.Level} · reaches {run.Reaches}" + (run.Past && banked ? $" · the rest is banked in {cap}'s bar" : "")
+        : $"One run at {run.Level} · {ShareWords(run.Levels)}";
 
-    /// <summary>A run's XP as the game's bar shows it, to the nearest 10%: "70% of a level", over a whole level "1.3 levels".</summary>
-    public static string ShareWords(double levels)
-    {
-        if (levels >= 0.95)
-        {
-            double whole = Math.Round(levels, 1);
-            return whole == 1 ? "1 level" : whole.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " levels";
-        }
-        return Math.Max(10, (int)Math.Round(levels * 10, MidpointRounding.AwayFromZero) * 10) + "% of a level";
-    }
+    /// <summary>A run's XP under a level as the game's bar shows it, to the nearest 10% and at most 90%: a run that doesn't ding never reads as a whole level.</summary>
+    public static string ShareWords(double levels) =>
+        Math.Min(90, Math.Max(10, (int)Math.Round(levels * 10, MidpointRounding.AwayFromZero) * 10)) + "% of a level";
 
     /// <summary>A cell's place without its " D4".</summary>
     public static string BaseName(string place) => BaseOf(place);
 
     private static string BaseOf(string place) =>
         place.Length > 3 && place[^3] == ' ' && place[^2] == 'D' && char.IsDigit(place[^1]) ? place[..^3] : place;
+
+    internal static string PlaceKey(string place) => Key(place);
 
     private static string Key(string place) => LevelingSegment.ZoneName(BaseOf(place)).ToLowerInvariant();
 
@@ -357,7 +395,7 @@ internal static class RouteShape
     /// </summary>
     private sealed record Node(RouteStep Step, string Place, string Key, Node? Prev, double Hours, double T5, int Moves, IReadOnlyList<RouteCrawl> Crawls, double LevelHours,
         IReadOnlyList<RouteCrawl> Ding, double Credit = 0);
-    private sealed record Run(Node? End, List<int> Gaps);
+    private sealed record Run(Node? End, List<int> Gaps, IReadOnlyDictionary<RouteCrawl, (int Start, int Reaches, bool Past)> Reach);
 
     private static double Eff(Node n) => n.Hours - n.Credit;
     private static double Score(Node n, double? v) => v is { } value ? n.T5 - value * Eff(n) : -Eff(n);
@@ -373,7 +411,7 @@ internal static class RouteShape
 
     private static bool BetterRun(Run a, Run b, double? v) => a.End != null && (b.End == null || Better(a.End, b.End, v));
 
-    private static double? ValueOfHour(RouteAsk ask) => ask.Choice switch
+    internal static double? ValueOfHour(RouteAsk ask) => ask.Choice switch
     {
         RouteChoice.Fastest => null,
         RouteChoice.MostMotes => 0,
@@ -382,7 +420,7 @@ internal static class RouteShape
 
     private static readonly IReadOnlyList<RouteCrawl> NoCrawls = [];
 
-    /// <summary>Plays <paramref name="crawls"/> from the place the route is at (<paramref name="at"/>): their hours and T5-eq, and a move into each place that isn't it.</summary>
+    /// <summary>Plays <paramref name="crawls"/> from the place the route is at (<paramref name="at"/>): their hours and Major-eq, and a move into each place that isn't it.</summary>
     private static (double Hours, double T5, int Moves, string? At) Play(IEnumerable<RouteCrawl> crawls, string? at, double travel)
     {
         double h = 0, t5 = 0;
@@ -404,18 +442,23 @@ internal static class RouteShape
     /// its own key (no cost), a state of its place (the switching cost), or the best other state (a move). A level that holds runs tries every state, because
     /// a run's move depends on where the route was.
     /// </summary>
-    private static Run Solve(RouteAsk ask, Func<int, IReadOnlyList<RouteStep>> options, IReadOnlyDictionary<int, RouteStep> forced, IReadOnlyDictionary<int, List<RouteCrawl>> crawls)
+    private static Run Solve(RouteAsk ask, Func<int, IReadOnlyList<RouteStep>> options, IReadOnlyDictionary<int, RouteStep> forced, IReadOnlyDictionary<int, List<RouteCrawl>> crawls, Func<int, double> penalty)
     {
         double? v = ValueOfHour(ask);
+        var (covered, reach) = Cover(ask, options, forced, crawls, penalty);
         double cost = ask.MinutesPerMove / 60;
         var states = new Dictionary<string, Node>();
         var gaps = new List<int>();
         for (int L = ask.From; L < ask.To; L++)
         {
             IReadOnlyList<RouteStep> opts = forced.TryGetValue(L, out var f) ? [f] : options(L);
-            if (opts.Count == 0) { gaps.Add(L); continue; }
+            if (opts.Count == 0)
+            {
+                if (!reach.Values.Any(r => r.Start <= L && L < r.Reaches)) gaps.Add(L);   // a run that crosses a level plays it: it is no gap
+                continue;
+            }
             IReadOnlyList<RouteCrawl> here = crawls.TryGetValue(L, out var cs) ? cs : NoCrawls;
-            double save = Math.Min(1, here.Sum(c => c.Levels));      // a run's XP saves at most the level it is played at
+            double save = covered.GetValueOrDefault(L);      // what the runs' XP gives of this level's bar, carried on from the levels before it
             Node? top1 = null, top2 = null;
             foreach (var s in states.Values)
             {
@@ -426,7 +469,9 @@ internal static class RouteShape
             foreach (var o in opts)
             {
                 string place = Key(o.Cell.Place), key = place + " D" + o.Cell.Difficulty;
-                var step = save > 0 ? o with { Hours = o.Hours * (1 - save), T5 = o.T5 * (1 - save), Share = 1 - save } : o;
+                // a run's XP saves levels, taken off the part of the level still to play (the start level's rest, else the whole of it)
+                double share = Math.Max(0, o.Share - save), kept = o.Share > 1e-9 ? share / o.Share : 0;
+                var step = save > 0 ? o with { Hours = o.Hours * kept, T5 = o.T5 * kept, Share = share } : o;
                 Node? best = null;
                 void Try(Node? prev)
                 {
@@ -464,7 +509,40 @@ internal static class RouteShape
             }
             if (end == null || Better(n, end, v)) end = n;
         }
-        return new Run(end, gaps);
+        return new Run(end, gaps, reach);
+    }
+
+    /// <summary>
+    /// What a run's XP gives of each level's bar, and the level each run reaches. The XP of a whole clear is in rank-0 bars (levels times that level's penalty): it takes
+    /// what is left of the level it is played at, then each level after it at that level's own penalty (the bigger bar of this relevel, never the levels the old crawl
+    /// gained). Runs follow one another; none is worth anything after the ding. Independent of the places picked, so the solve reads it once.
+    /// </summary>
+    private static (Dictionary<int, double> Save, Dictionary<RouteCrawl, (int Start, int Reaches, bool Past)> Reach) Cover(RouteAsk ask, Func<int, IReadOnlyList<RouteStep>> options,
+        IReadOnlyDictionary<int, RouteStep> forced, IReadOnlyDictionary<int, List<RouteCrawl>> crawls, Func<int, double> penalty)
+    {
+        var save = new Dictionary<int, double>();
+        var reach = new Dictionary<RouteCrawl, (int, int, bool)>();
+        double ShareOf(int level) => level != ask.From ? 1 : (forced.TryGetValue(level, out var f) ? f : options(level).FirstOrDefault())?.Share ?? 1;
+        int at = ask.From;
+        double left = ShareOf(at);   // of the bar at `at`
+        foreach (var c in crawls.Values.SelectMany(x => x).Where(c => !c.Ding && c.Level < ask.To).OrderBy(c => c.Level))
+        {
+            if (c.Level > at) { at = c.Level; left = ShareOf(at); }
+            int start = at;   // a run inside the one before it starts where that one stops
+            double xp = c.Levels * penalty(c.Level);
+            while (xp > 1e-9 && at < ask.To)
+            {
+                double take = Math.Min(xp, left * penalty(at));
+                save[at] = save.GetValueOrDefault(at) + take / penalty(at);
+                xp -= take;
+                left -= take / penalty(at);
+                if (left > 1e-9) break;
+                at++;
+                left = 1;
+            }
+            reach[c] = (Math.Min(start, ask.To), Math.Min(at, ask.To), at >= ask.To && xp > 1e-9);
+        }
+        return (save, reach);
     }
 
     private static (RoutePlan Plan, int Moves) PlanOf(Run run)
@@ -474,6 +552,7 @@ internal static class RouteShape
         for (var n = run.End; n != null; n = n.Prev) { steps.Add(n.Step); crawls.InsertRange(0, n.Crawls); }
         steps.Reverse();
         crawls.AddRange(run.End?.Ding ?? NoCrawls);
+        crawls = crawls.Select(c => run.Reach.TryGetValue(c, out var r) ? c with { Level = r.Start, Reaches = r.Reaches, Past = r.Past } : c).ToList();
         return (new RoutePlan(steps, run.Gaps) { Runs = crawls }, run.End?.Moves ?? 0);
     }
 
@@ -493,7 +572,10 @@ internal static class RouteShape
     public static ShapedRoute Shape(this RouteModel model, RouteAsk ask)
     {
         var all = new Dictionary<int, IReadOnlyList<RouteStep>>();
-        IReadOnlyList<RouteStep> All(int L) => all.TryGetValue(L, out var s) ? s : all[L] = model.StepsAt(L);
+        IReadOnlyList<RouteStep> All(int L) => all.TryGetValue(L, out var s) ? s : all[L] = Without(model.StepsAt(L), L);
+        // The next best way round a stop: its zone, at any difficulty, is not offered at the stop's levels.
+        IReadOnlyList<RouteStep> Without(IReadOnlyList<RouteStep> steps, int L) =>
+            ask.Without is { } w && L >= w.From && L < w.To ? steps.Where(x => !SamePlace(BaseOf(x.Cell.Place), w.Place)).ToList() : steps;
         // The step as the level offers it, before any run's saving: what a pin or token place keeps as its forced step (the solve takes the saving off once).
         RouteStep Full(RouteStep s) => All(s.Level).FirstOrDefault(x => x.Cell == s.Cell) ?? s;
         IReadOnlyList<RouteStep> Options(int L)
@@ -504,6 +586,8 @@ internal static class RouteShape
                 d = steps.Where(s => s.Cell.Difficulty <= ask.HighDifficulty).Select(s => (int?)s.Cell.Difficulty).Max() ?? d;
             if (d is not { } want || !steps.Any(s => s.Cell.Difficulty == want)) return steps;
             var cell = model.Best(L, want);
+            if (cell != null && !steps.Any(s => s.Cell == cell))   // the best cell is the one left out: the next best way keeps the difficulty, any other zone
+                return ask.Without != null ? steps.Where(s => s.Cell.Difficulty == want).ToList() : steps;
             return cell == null ? steps : steps.Where(s => s.Cell == cell).ToList();
         }
 
@@ -527,28 +611,36 @@ internal static class RouteShape
                 if (!c.TryGetValue(crawl.Level, out var list)) c[crawl.Level] = list = [];
                 list.Add(crawl);
             }
-            return Solve(ask, Options, f, c);
+            return Solve(ask, Options, f, c, model.PenaltyAt);
         }
         var cur = Solved();
 
         // Where a place goes: where the route already has it, else the level or run that costs least, at levels no earlier pin holds.
-        Placed? Place(Func<RouteCell, bool> match)
+        // A token place (docs/specs/token-run-full-clear.md) is only ever a whole clear: what its levels on the route fall short of a clear, else nothing.
+        double PlayedAt(Func<RouteCell, bool> match) => PlanOf(cur).Plan.Steps.Where(s => match(s.Cell)).Sum(s => s.Hours);
+        Placed? Place(Func<RouteCell, bool> match, bool token = false, Func<Run, bool>? keeps = null)
         {
-            var on = PlanOf(cur).Plan.Steps.FirstOrDefault(s => match(s.Cell) && !forced.ContainsKey(s.Level));
+            var on = token ? null : PlanOf(cur).Plan.Steps.FirstOrDefault(s => match(s.Cell) && !forced.ContainsKey(s.Level));
             if (on != null) return new Placed(cur, on, null);
+            double played = token ? PlayedAt(match) : 0;
             var had = crawls.Values.SelectMany(x => x).FirstOrDefault(c => match(new RouteCell(c.Level, c.Difficulty, c.Place, 0, 0, 0, 0, 0)));
             if (had != null) return new Placed(cur, null, had);
             Placed? best = null;
             void Try(Run trial, RouteStep? step, RouteCrawl? crawl)
             {
+                if (keeps != null && !keeps(trial)) return;
                 if (best == null || BetterRun(trial, best.Run, v)) best = new Placed(trial, step, crawl);
             }
             for (int L = ask.From; L <= ask.To; L++)
             {
-                if (L < ask.To && !forced.ContainsKey(L))
+                if (!token && L < ask.To && !forced.ContainsKey(L))
                     foreach (var s in All(L).Where(s => match(s.Cell))) Try(Solved(step: s), s, null);
+                if (token)
+                    foreach (var cell in model.ClearOnlyAt(Math.Min(L, ask.To - 1)).Where(match))
+                        if (!(ask.Without is { } w && L >= w.From && L < w.To && SamePlace(BaseOf(cell.Place), w.Place)) && model.ClearOf(cell, L, Math.Min(1, (cell.ClearHours!.Value - played) / cell.ClearHours.Value)) is { } c)
+                        { c = c with { Ding = L == ask.To }; Try(Solved(crawl: c), null, c); }
                 foreach (var s in All(Math.Min(L, ask.To - 1)).Where(s => match(s.Cell)))
-                    if (model.CrawlOf(s.Cell, L) is { } c) { c = c with { Ding = L == ask.To }; Try(Solved(crawl: c), null, c); }
+                    if ((token ? model.ClearOf(s.Cell, L, s.Cell.ClearHours is > 0 and var clear ? Math.Min(1, (clear - played) / clear) : 0) : model.CrawlOf(s.Cell, L)) is { } c) { c = c with { Ding = L == ask.To }; Try(Solved(crawl: c), null, c); }
             }
             return best;
         }
@@ -570,8 +662,9 @@ internal static class RouteShape
             cur = found.Run;
             var at = found.Step!;
             forced[at.Level] = Full(at);
-            var leg = PlanOf(cur).Plan.Legs.First(l => l.From <= at.Level && at.Level < l.To);
-            pins.Add(new PinPlace(pin, at.Cell.Difficulty, leg.From, leg.To, extra));
+            // A level an earlier run plays whole is no leg: the pin then holds that one level.
+            var leg = PlanOf(cur).Plan.Legs.FirstOrDefault(l => l.From <= at.Level && at.Level < l.To);
+            pins.Add(new PinPlace(pin, at.Cell.Difficulty, leg?.From ?? at.Level, leg?.To ?? at.Level + 1, extra));
         }
 
         var token = new List<string>();
@@ -581,35 +674,82 @@ internal static class RouteShape
         {
             double before = HoursOf(cur, ask.MinutesPerMove);
             int need = ask.TokenStillNeeded;
-            var left = ask.TokenPlaces.ToList();
-            foreach (var place in left.ToList())
+            // The state a fill starts from and ends in, so a set can be tried and put back (the solve reads these three).
+            var cur0 = cur;
+            var forced0 = new Dictionary<int, RouteStep>(forced);
+            var crawls0 = crawls.ToDictionary(x => x.Key, x => x.Value.ToList());
+            void Restore(Run r, Dictionary<int, RouteStep> f, Dictionary<int, List<RouteCrawl>> c)
             {
-                if (need <= 0) break;
-                if (PlanOf(cur).Plan.Steps.FirstOrDefault(s => SamePlace(BaseOf(s.Cell.Place), place) && !forced.ContainsKey(s.Level)) is { } on)
-                { forced[on.Level] = Full(on); token.Add(place); fits.Add(new TokenFit(place, 0, null)); left.Remove(place); need--; }
-                else if (crawls.Values.SelectMany(x => x).FirstOrDefault(c => SamePlace(BaseOf(c.Place), place)) is { } had)
-                { token.Add(place); fits.Add(new TokenFit(place, 0, had)); left.Remove(place); need--; }
+                cur = r;
+                forced.Clear(); foreach (var kv in f) forced[kv.Key] = kv.Value;
+                crawls.Clear(); foreach (var kv in c) crawls[kv.Key] = kv.Value.ToList();
             }
-            while (need > 0 && left.Count > 0)
+            // Fills up to <count> of <left>: the places the route already plays whole, then the one that adds least, again and again.
+            (List<string> Token, List<TokenFit> Fits) FillWith(List<string> left, int count)
             {
-                (string Place, Placed Found)? pick = null;
-                foreach (var place in left)
-                    if (Place(c => SamePlace(BaseOf(c.Place), place)) is { } r && (pick == null || BetterRun(r.Run, pick.Value.Found.Run, v)))
-                        pick = (place, r);
-                if (pick == null) break;
-                var (name, found) = pick.Value;
-                double extra = HoursOf(found.Run, ask.MinutesPerMove) - HoursOf(cur, ask.MinutesPerMove);
-                cur = found.Run;
-                if (found.Crawl is { } c) Keep(c);
-                else forced[found.Step!.Level] = Full(found.Step!);
-                token.Add(name); fits.Add(new TokenFit(name, Math.Abs(extra) < 1e-9 ? 0 : extra, found.Crawl)); left.Remove(name); need--;
+                var tok = new List<string>();
+                var fit = new List<TokenFit>();
+                // A place the route already levels a whole clear in stays a whole clear: a later run's XP, now carried over several levels, may not play it away.
+                var counted = new List<(string Place, double Clear)>();
+                bool Keeps(Run trial) => counted.All(k => PlanOf(trial).Plan.Steps.Where(s => SamePlace(BaseOf(s.Cell.Place), k.Place)).Sum(s => s.Hours) >= k.Clear - 1e-9);
+                // A token place counts its levels on the route toward one clear: lock every one of them, so a later re-solve can't move them off and leave less than a clear.
+                void LockAt(string place)
+                {
+                    foreach (var s in PlanOf(cur).Plan.Steps.Where(s => SamePlace(BaseOf(s.Cell.Place), place) && !forced.ContainsKey(s.Level)).ToList())
+                        forced[s.Level] = Full(s);
+                }
+                foreach (var place in left.ToList())
+                {
+                    if (count <= 0) break;
+                    if (PlanOf(cur).Plan.Steps.FirstOrDefault(s => SamePlace(BaseOf(s.Cell.Place), place) && !forced.ContainsKey(s.Level)) is { } on
+                        && on.Cell.ClearHours is > 0 and var clear && PlayedAt(c => SamePlace(BaseOf(c.Place), place)) >= clear - 1e-9)
+                    { LockAt(place); counted.Add((place, clear)); tok.Add(place); fit.Add(new TokenFit(place, 0, null)); left.Remove(place); count--; }
+                    else if (crawls.Values.SelectMany(x => x).FirstOrDefault(c => SamePlace(BaseOf(c.Place), place)) is { } had)
+                    { tok.Add(place); fit.Add(new TokenFit(place, 0, had)); left.Remove(place); count--; }
+                }
+                while (count > 0 && left.Count > 0)
+                {
+                    (string Place, Placed Found)? pick = null;
+                    foreach (var place in left)
+                    {
+                        var allowed = model.TokenDifficulties(place);
+                        if (Place(c => SamePlace(BaseOf(c.Place), place) && allowed.Contains(c.Difficulty), token: true, keeps: Keeps) is { } r && (pick == null || BetterRun(r.Run, pick.Value.Found.Run, v)))
+                            pick = (place, r);
+                    }
+                    if (pick == null) break;
+                    var (name, found) = pick.Value;
+                    double extra = HoursOf(found.Run, ask.MinutesPerMove) - HoursOf(cur, ask.MinutesPerMove);
+                    cur = found.Run;
+                    if (found.Crawl is { } c) Keep(c);
+                    else forced[found.Step!.Level] = Full(found.Step!);
+                    // the levels the clear counted as played there stay put while later token places re-solve
+                    LockAt(name);
+                    tok.Add(name); fit.Add(new TokenFit(name, Math.Abs(extra) < 1e-9 ? 0 : extra, found.Crawl)); left.Remove(name); count--;
+                }
+                return (tok, fit);
             }
+            var (greedy, greedyFits) = FillWith(ask.TokenPlaces.ToList(), need);
+            var best = (Run: cur, Forced: new Dictionary<int, RouteStep>(forced), Crawls: crawls.ToDictionary(x => x.Key, x => x.Value.ToList()), Token: greedy, Fits: greedyFits);
+            // Cheapest-first can lose as a set: a first run that carries the route to the end leaves the next one nothing to shorten. Try each placed place swapped for each one left out
+            // (at most need x the places left out, one round) and keep the set that ends best on the way's own measure.
+            if (greedy.Count == need)
+                foreach (var g in greedyFits.Where(f => f.ExtraHours != 0 || f.Run != null).Select(f => f.Place).ToList())
+                    foreach (var u in ask.TokenPlaces.Where(p => !greedy.Contains(p)).ToList())
+                    {
+                        Restore(cur0, forced0, crawls0);
+                        var set = greedy.Where(x => x != g).Append(u).ToList();
+                        var (t2, f2) = FillWith(set, set.Count);
+                        if (t2.Count == need && BetterRun(cur, best.Run, v))
+                            best = (cur, new Dictionary<int, RouteStep>(forced), crawls.ToDictionary(x => x.Key, x => x.Value.ToList()), t2, f2);
+                    }
+            Restore(best.Run, best.Forced, best.Crawls);
+            token.AddRange(best.Token); fits.AddRange(best.Fits);
             double total = HoursOf(cur, ask.MinutesPerMove) - before;
             tokenExtra = Math.Abs(total) < 1e-9 ? 0 : total;
         }
 
         var (plan, moves) = PlanOf(cur);
-        return new ShapedRoute(plan, moves, moves * ask.MinutesPerMove / 60, pins, token, tokenExtra) { TokenFits = fits };
+        return new ShapedRoute(plan, moves, moves * ask.MinutesPerMove / 60, pins, token, tokenExtra) { TokenFits = fits.Select(f => f.Run is { } r ? f with { Run = plan.Runs.FirstOrDefault(x => x with { Level = r.Level, Reaches = 0, Past = false } == r) ?? r } : f).ToList() };
     }
 }
 
@@ -673,7 +813,7 @@ public static class ReincToken
     public static IReadOnlyList<string> NoNumbers(IEnumerable<string> missing, IEnumerable<RouteCell> cells, int from, int to, int stillNeeded)
     {
         var list = missing.ToList();
-        var none = list.Where(p => !cells.Any(c => c.Level >= from && c.Level < to && RouteShape.SamePlace(RouteShape.BaseName(c.Place), p))).ToList();
+        var none = list.Where(p => !cells.Any(c => c.ClearHours > 0 && c.Level >= from && c.Level < to && RouteShape.SamePlace(RouteShape.BaseName(c.Place), p))).ToList();
         return stillNeeded > 0 && list.Count - none.Count < stillNeeded ? none : [];
     }
 

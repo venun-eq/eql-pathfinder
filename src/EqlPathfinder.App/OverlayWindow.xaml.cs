@@ -84,8 +84,8 @@ public partial class OverlayWindow : Window
     private readonly List<HighTierDrop> _drops = new();
 
     /// <summary>
-    /// Calls out a drop above T5. Drops that arrive while the banner is up (a Reward Chest often gives several at once)
-    /// join it, best first, instead of replacing it. The words and the T5-eq are the engine's (<see cref="EqlPathfinder.Engine.Analysis.DropBanner"/>).
+    /// Calls out a drop above Major. Drops that arrive while the banner is up (a Reward Chest often gives several at once)
+    /// join it, best first, instead of replacing it. The words and the Major-eq are the engine's (<see cref="EqlPathfinder.Engine.Analysis.DropBanner"/>).
     /// </summary>
     public void ShowDrop(HighTierDrop d, double fragValue)
     {
@@ -125,6 +125,11 @@ public partial class OverlayWindow : Window
         else if (c != null && c.State != "finished") DrawCrawl(s, c, farming, compact);
         else if (s.Next is { Last: not null } next) DrawDone(s, next, farming, compact);
         else if (c != null) DrawCrawl(s, c, farming, compact);
+        else if (OverlayRows.Waiting(s.Ahead) is { } w)
+        {
+            DrawMessage(w.Place, w.Right, (w.Why is { Length: > 0 } why ? char.ToUpperInvariant(why[0]) + why[1..] + ". " : "") + "Measuring starts at your first kill.", s, farming, compact);   // the route's first place, from the one answer Home and Ask read
+            if (!compact && w.Then != null) Rows.Children.Add(new TextBlock { Text = w.Then, FontSize = 11.5, Foreground = Muted, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
+        }
         else DrawMessage("Waiting for your first kill", LogStatus(s),
             "Measuring starts at your first kill.", s, farming, compact);
 
@@ -150,7 +155,7 @@ public partial class OverlayWindow : Window
         // On an unmet loadout no verdict judges the crawl: another loadout's usual would mislead.
         var unmet = s.NotKnown;
         var p = s.Pace;   // the engine leaves it null on a loadout not known
-        // What was played decides the rows, decided once for both cards (OverlayRows): farming and grouped by T5-eq/h, leveling by levels/h (docs/pace.md).
+        // What was played decides the rows, decided once for both cards (OverlayRows): farming and grouped by Major-eq/h, leveling by levels/h (docs/pace.md).
         var fm = p?.Farm;
         var plan = OverlayRows.Plan(farming, p?.Kind, fm);
         bool byMotes = plan.ByMotes;
@@ -174,13 +179,13 @@ public partial class OverlayWindow : Window
         var lj = (levelsToo || !byMotes && !raid) && !tryHere && !unmet ? OverlayRows.Levels(c.LevelsPerHour, levelsToo ? p?.Levels?.Pace : run, s.OnRoute) : null;
         var lv = lj != null ? new Metric("Levels/h", c.LevelsPerHour, lj.Tick, "0.0", null, lj.Tone, lj.Word) { WordBrush = WordOf(lj.Tone) }
             : new Metric("Levels/h", c.LevelsPerHour, Tick(run?.ExpectedLevelsPerHour), "0.0", null);
-        var t5 = new Metric("T5-eq/h", fm != null && !raid ? fm.T5PerHour : c.T5PerHour, Tick(fm?.Usual ?? run?.UsualT5PerHour), "0", Gold, t5Tone);
+        var t5 = new Metric("Major-eq/h", fm != null && !raid ? fm.T5PerHour : c.T5PerHour, Tick(fm?.Usual ?? run?.UsualT5PerHour), "0", Gold, t5Tone);
         var kills = new Metric("Kills/min", c.KillsPerMinute, Tick(fm?.UsualKillsPerMinute), "0.0", null);
         var rows = plan.Crawl.Select(r => r switch { OverlayRow.Levels => lv, OverlayRow.T5 => t5, _ => kills }).ToArray();   // layout: the engine's order, drawn
 
         // Each row says its own word (docs/specs/overlay-crawl-card.md); the header keeps the clock, and the state of a paused crawl.
         if (fm != null && !raid && !unmet && !tryHere) t5 = t5 with { Word = FarmWord(fm).Item1, WordBrush = FarmWord(fm).Item2 };
-        rows = rows.Select(m => m.Label == "T5-eq/h" ? t5 : m).ToArray();   // layout: the T5-eq/h row carries its word
+        rows = rows.Select(m => m.Label == "Major-eq/h" ? t5 : m).ToArray();   // layout: the Major-eq/h row carries its word
         Right(tryHere ? ("a try", Text) : ("", Text), (Dur(c.Minutes), Muted), c.State == "paused" ? ("outside · can resume", Warn) : ("", Dim));   // a try has no usual: the foot says so
 
         // Rows with nothing on either side (no rate yet, no usual) are left out, all but the lead; below the cap both judged rows stay.
@@ -197,10 +202,10 @@ public partial class OverlayWindow : Window
             if (drops.Count > 0)
             {
                 FootLeft.Inlines.Add(new Run($"★ {drops.Sum(d => d.Count)} ") { Foreground = Gold });
-                FootLeft.Inlines.Add(new Run("above T5: " + string.Join(", ", drops.Take(3).Select(d => (d.Kind == LootKind.Fragment ? "Fragment of " : "") + d.Tier)))
+                FootLeft.Inlines.Add(new Run("above Major: " + string.Join(", ", drops.Take(3).Select(d => (d.Kind == LootKind.Fragment ? "Fragment of " : "") + d.Tier)))
                 { Foreground = Muted, FontWeight = FontWeights.Normal });
             }
-            else FootLeft.Inlines.Add(new Run("nothing above T5 yet") { Foreground = Dim, FontWeight = FontWeights.Normal });
+            else FootLeft.Inlines.Add(new Run("nothing above Major yet") { Foreground = Dim, FontWeight = FontWeights.Normal });
             FootRight.Text = c.ChestT5 > 0 ? $"chest {c.ChestT5:0.#}" : "";
         }
         else LevelFooter(s, compact, run?.XpMultiplier ?? p?.Levels?.Pace.XpMultiplier);
@@ -219,7 +224,7 @@ public partial class OverlayWindow : Window
             Note.Foreground = Dim;
         }
     }
-    /// <summary>T5-eq/h's verdict in a word, with its colour.</summary>
+    /// <summary>Major-eq/h's verdict in a word, with its colour.</summary>
     private static (string, Brush) FarmWord(FarmPace fm) => fm.Verdict switch
     {
         "more" => ($"{fm.Pct!.Value * 100:0}% more", GoodText),
@@ -248,7 +253,7 @@ public partial class OverlayWindow : Window
         string BarPct() => last.CapBar is > 0 and < 0.5 ? "<1" : last.CapBar.ToString("0", CI);
         string barNo = (last.RewardEstimated ? "≈ " : "") + "+" + BarPct() + "%";
         int capLevel = (dings ? last.LevelEnd : last.LevelStart) ?? 0;
-        Right(byMotes ? ($"{last.T5:0.#} T5-eq", Gold)
+        Right(byMotes ? ($"{last.T5:0.#} Major-eq", Gold)
             : last.OpenWorld ? ($"{last.ActiveMinutes:0} min", Text)   // the head's room goes to "Left <place> (open world)": the levels ride on a line below
             : ($"{(estimate ? "≈ " : "")}+{last.LevelsGained:0.00} levels" + (dings && !last.OpenWorld ? $" {barNo} bar" : "") + (lp != null ? $" · {last.ActiveMinutes:0} min" : ""), Text));
         string at = last.LevelStart is { } l0 ? $" at {l0}" : "";
@@ -273,7 +278,7 @@ public partial class OverlayWindow : Window
                     Rows.Children.Add(Line(estimate ? $"≈{whole.ToString("0.0", CI)} levels/h with the completion XP, estimated until your next ding" : $"{whole.ToString("0.0", CI)} levels/h with the crawl's completion XP", Dim, 10.5));
             }
             else if (!(byMotes && plan.Done.Contains(OverlayRow.Levels)))
-                Row(byMotes ? "T5-eq/h" : "Levels/h", rate, lp != null ? null : next.LastFarm?.Usual, byMotes ? "0" : "0.0", byMotes ? Gold : null, byMotes && lp == null ? next.LastFarm?.Tone ?? Tone.None : Tone.None, s.NotKnown, estimate && !byMotes ? "≈" : "");
+                Row(byMotes ? "Major-eq/h" : "Levels/h", rate, lp != null ? null : next.LastFarm?.Usual, byMotes ? "0" : "0.0", byMotes ? Gold : null, byMotes && lp == null ? next.LastFarm?.Tone ?? Tone.None : Tone.None, s.NotKnown, estimate && !byMotes ? "≈" : "");
             // A visit that dings the cap: its rate up to the ding, whatever draws the row above (that one counts the whole visit's levels).
             void DingLine()
             {
@@ -282,7 +287,7 @@ public partial class OverlayWindow : Window
             }
             if (!byMotes) DingLine();
             if (estimate && lp == null && !byMotes && rate != null) Rows.Children.Add(Line("≈ includes the completion XP, estimated until your next ding", Dim, 10.5));
-            // Below the cap a crawl judged by T5-eq/h shows Levels/h too, each row with its own verdict and word (the engine's order).
+            // Below the cap a crawl judged by Major-eq/h shows Levels/h too, each row with its own verdict and word (the engine's order).
             bool both = byMotes && plan.Done.Contains(OverlayRow.Levels);
             if (both)
             {
@@ -295,13 +300,13 @@ public partial class OverlayWindow : Window
                         Row("Levels/h", last.LevelsPerHour, lj?.Tick, "0.0", null, lj?.Tone ?? Tone.None, dashed: s.NotKnown || !(lj?.Judged ?? false), mark: estimate ? "≈" : "", word: lj?.Word ?? "", wordBrush: WordOf(lj?.Tone ?? Tone.None));
                         DingLine();
                     }
-                    else Row("T5-eq/h", rate, next.LastFarm?.Usual, "0", Gold, next.LastFarm?.Tone ?? Tone.None, s.NotKnown, "", t5Word, t5Brush);
+                    else Row("Major-eq/h", rate, next.LastFarm?.Usual, "0", Gold, next.LastFarm?.Tone ?? Tone.None, s.NotKnown, "", t5Word, t5Brush);
                 }
                 if (OverlayRows.Foot(lj, next.LastFarm) is { } doneFoot) Rows.Children.Add(Line(doneFoot, Dim, 10.5));
             }
             if (next.LastKind == VisitKinds.Raid) Rows.Children.Add(Line(next.LastBoss != null ? $"{next.LastBoss} killed" : "No boss kill", next.LastBoss != null ? GoodText : Dim));
             else if (!both && next.LastFarm is { Verdict: "more" or "less" or "usual" } lf)
-                Rows.Children.Add(Line(lf.Verdict == "usual" ? $"Usual T5-eq/h: {(lf.T5PerHour ?? 0).ToString("0", CI)} against {lf.Usual!.Value.ToString("0", CI)}{at}" : $"{Math.Abs(lf.Pct!.Value) * 100:0}% {(lf.Verdict == "more" ? "more" : "less")} T5-eq/h than your usual{(last.AtCap ? at : "")} ({lf.Basis})", lf.Verdict == "less" ? WarnText : GoodText));
+                Rows.Children.Add(Line(lf.Verdict == "usual" ? $"Usual Major-eq/h: {(lf.T5PerHour ?? 0).ToString("0", CI)} against {lf.Usual!.Value.ToString("0", CI)}{at}" : $"{Math.Abs(lf.Pct!.Value) * 100:0}% {(lf.Verdict == "more" ? "more" : "less")} Major-eq/h than your usual{(last.AtCap ? at : "")} ({lf.Basis})", lf.Verdict == "less" ? WarnText : GoodText));
             if (lp != null)
             {
                 string Kpm(double? x) => (x ?? 0).ToString("0.0", CI);
@@ -335,9 +340,9 @@ public partial class OverlayWindow : Window
         if (s.NotKnown && s.Level == null) Rows.Children.Add(Line("Type /who in game for where to go next.", Dim));
         else if (next.Options.Count > 0)
         {
-            // Ranked by what you are doing: T5-eq an hour when farming, levels an hour when leveling.
-            var (unit, format) = byMotes ? ("T5-eq/h", "0") : ("Levels/h", "0.0");
-            double Val(NextOption o) => unit == "T5-eq/h" ? o.T5PerHour : o.LevelsPerHour;
+            // Ranked by what you are doing: Major-eq an hour when farming, levels an hour when leveling.
+            var (unit, format) = byMotes ? ("Major-eq/h", "0") : ("Levels/h", "0.0");
+            double Val(NextOption o) => unit == "Major-eq/h" ? o.T5PerHour : o.LevelsPerHour;
             // Leveling numbers are for this trio's XP: say so, as players say it.
             string? xpNote = !byMotes && unit == "Levels/h" && !s.NotKnown ? OverlayRows.Penalty(lp?.XpMultiplier) : null;
             Rows.Children.Add(new TextBlock
@@ -397,7 +402,7 @@ public partial class OverlayWindow : Window
         FootLeft.Inlines.Add(new Run(s.Level?.ToString() ?? "—"));
         double pct = s.LevelPercent ?? 0;
         FootBar.Set(pct / 100, double.NaN, Gold);
-        FootRight.Text = OverlayRows.LevelRow(s.NextLevelMinutes is { } m ? (int)Math.Round(m) : null, s.LevelPercent != null, s.Journey, s.OnRoute, compact, xpMultiplier);
+        FootRight.Text = OverlayRows.LevelRow(s.NextLevelMinutes is { } m ? (int)Math.Round(m) : null, s.LevelPercent != null, s.Journey, s.OnRoute, compact, xpMultiplier, s.LevelEstimated, s.Current?.OpenWorld == true, s.TrioNow is { State: "unknown" }, s.LevelFloor && s.LevelPercent != null ? s.LevelPercent : null);
     }
 
     private void DrawDetailed(LiveSnapshot s, bool farming)
@@ -407,15 +412,15 @@ public partial class OverlayWindow : Window
         {
             SesTitle.Text = $"SESSION · {ses.Visits} CRAWL{(ses.Visits > 1 ? "S" : "")} · {Zone(ses.Zone ?? "", ses.Difficulty).ToUpperInvariant()}";
             SesLine.Text = ses.Early
-                ? (farming ? $"{ses.T5:0.#} T5-eq so far" : $"{ses.Kills} kills so far") + $" · the rate starts at {ses.RateFromKills} kills, or when a crawl is finished"
+                ? (farming ? $"{ses.T5:0.#} Major-eq so far" : $"{ses.Kills} kills so far") + $" · the rate starts at {ses.RateFromKills} kills, or when a crawl is finished"
                 : farming
-                ? $"{ses.T5PerHourCrawl:0} T5-eq/h in crawls · {ses.T5PerHourWall:0} with resets · {ses.T5:0.#} total"
+                ? $"{ses.T5PerHourCrawl:0} Major-eq/h in crawls · {ses.T5PerHourWall:0} with resets · {ses.T5:0.#} total"
                 : $"{ses.LevelsPerHourCrawl:0.0} levels/h in crawls · {ses.LevelsPerHourWall:0.0} with resets · {ses.Kills} kills";
         }
         else { SesTitle.Text = ""; SesLine.Text = ""; }   // no crawl in the session (an open-world visit isn't one): the two lines are hidden below
         SesTitle.Visibility = SesLine.Visibility = ses.Visits > 0 ? Visibility.Visible : Visibility.Collapsed;
         var hi = s.SessionHighTier.Take(4).Select(d => $"{(d.Kind == LootKind.Fragment ? "Fragment of " : "")}{d.Tier}{(d.Count > 1 ? $" ×{d.Count}" : "")}").ToList();
-        HighLine.Text = hi.Count > 0 ? "★ above T5: " + string.Join(", ", hi) : "";
+        HighLine.Text = hi.Count > 0 ? "★ above Major: " + string.Join(", ", hi) : "";
         HighLine.Visibility = hi.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         RecentRows.Children.Clear();
@@ -469,7 +474,7 @@ public partial class OverlayWindow : Window
 
     /// <summary>The note while the crawl has no rate: when it starts and what's in so far (the number comes from <see cref="Rates.MinKills"/>).</summary>
     private static string NoRateNote(VisitStats c, bool farming) =>
-        $"The rate starts at {Rates.MinKills} kills: " + (farming ? $"{c.T5.ToString("0.#", CI)} T5-eq so far." : $"{c.Kills} so far.");
+        $"The rate starts at {Rates.MinKills} kills: " + (farming ? $"{c.T5.ToString("0.#", CI)} Major-eq so far." : $"{c.Kills} so far.");
 
     /// <summary>A meter row: the bar is this crawl, scaled so your usual sits at 80% when you match it; its colour is the verdict's tone, grey with none.</summary>
     private static Brush WordOf(Tone t) => t switch { Tone.Good => GoodText, Tone.Warn => Warn, _ => Dim };

@@ -140,10 +140,10 @@ function askLevel(a) {
   const same = r.fastest.places.join("|") === r.withMotes.places.join("|");
   const note = r.goal === "motes"
     ? `Counting motes: a place gets credit for the farming time its motes save you. ` +
-      (same ? `Same route as the fastest, looting about ${Math.round(r.t5)} T5-eq on the way.`
-            : `You'd loot about ${Math.round(r.withMotes.t5)} T5-eq on the way. The fastest route takes ${timeWords(r.fastest.minutes)} and loots about ${Math.round(r.fastest.t5)}.`)
-    : `The quickest place at each level ${blended ? "from your logs and the players who share, yours counting more the more visits you have" : "in your logs"}, with ${r.switchMinutes} minutes for each change of place. You'd loot about ${Math.round(r.t5)} T5-eq on the way` +
-      (same ? "." : `; counting motes, the route changes (${timeWords(r.withMotes.minutes)}, about ${Math.round(r.withMotes.t5)} T5-eq).`);
+      (same ? `Same route as the fastest, looting about ${Math.round(r.t5)} Major-eq on the way.`
+            : `You'd loot about ${Math.round(r.withMotes.t5)} Major-eq on the way. The fastest route takes ${timeWords(r.fastest.minutes)} and loots about ${Math.round(r.fastest.t5)}.`)
+    : `The quickest place at each level ${blended ? "from your logs and the players who share, yours counting more the more visits you have" : "in your logs"}, with ${r.switchMinutes} minutes for each change of place. You'd loot about ${Math.round(r.t5)} Major-eq on the way` +
+      (same ? "." : `; counting motes, the route changes (${timeWords(r.withMotes.minutes)}, about ${Math.round(r.withMotes.t5)} Major-eq).`);
   // The hours cover only the levels someone has numbers for: say how many, and which have none, before anything else.
   const covered = span - r.gaps.length;
   const newOnly = nl && r.gaps.length && r.gaps.every(L => L >= nl.from);
@@ -171,7 +171,7 @@ function askLevel(a) {
           ${legSource(l, i === blendAt)}</div>
         <div><div class="num" style="font-weight: 650; font-size: 14px">${timeWords(l.minutes)}</div><div class="ak">time</div></div>
         <div><div class="num" style="font-size: 14px">${fmt(l.perLevel)}</div><div class="ak">min a level</div></div>
-        <div><div class="num" style="font-size: 14px">${Math.round(l.t5PerHour)}</div><div class="ak">T5-eq/h</div></div>
+        <div><div class="num" style="font-size: 14px">${Math.round(l.t5PerHour)}</div><div class="ak">Major-eq/h</div></div>
       </div>`).join("")}</div>
     ${askVersus(a)}
     ${r.alternatives.length ? `<div class="lbl" style="margin-top: 6px">Other ways</div>
@@ -186,7 +186,7 @@ function askLevel(a) {
 // A farm table: yours (crawls and hours under each place) or the players who share (how many players too).
 function farmTable(rows, shared) {
   const max = rows.length ? rows[0].t5PerHour : 1;
-  return `<div class="askrow askhead farmgrid"><span></span><span>Place</span><span></span><span style="text-align: right">T5-eq/h</span><span style="text-align: right">above T5</span><span style="text-align: right">fragments/h</span><span style="text-align: right">deaths/h</span></div>
+  return `<div class="askrow askhead farmgrid"><span></span><span>Place</span><span></span><span style="text-align: right">Major-eq/h</span><span style="text-align: right">Above Major/h</span><span style="text-align: right">fragments/h</span><span style="text-align: right">deaths/h</span></div>
     ${rows.map((x, i) => `
       <div class="askrow farmgrid">
         <span class="num dim" style="font-weight: 700">#${i + 1}</span>
@@ -203,21 +203,21 @@ function askFarm(a) {
   const f = a.farm, rows = f.rows, where = f.at >= a.levelCap ? String(f.at) : `levels ${bandText(f.band)}`;
   // No shared farm has enough players since the patch: theirs from all time stand in, said so.
   const allTime = !f.community?.length && f.communityAllTime?.length, pool = allTime ? f.communityAllTime : f.community ?? [];
-  const when = f.scope === "patch" && !allTime ? "Since the 11-10 patch" : "All time (before the 11-10 patch there were no fragments, so older rates run lower)";
+  const when = f.scope === "patch" ? "Since the 11-10 patch" : "All time";   // your rows: the pool below says its own when it stands in
   if (!rows.length) return `
     <div class="h2" style="font-size: 22px">${f.crawls || f.unrated ? "Too little farming" : "No farming"} at ${where}${f.scope === "patch" ? " since the patch" : ""} in your logs${f.crawls || f.unrated ? " to rank a place" : ""}</div>
     <div class="muted" style="line-height: 1.55; max-width: 720px">${f.crawls ? `Your logs have ${plural(f.crawls, "crawl")} with a rate there, but no place has ${f.minCrawls} of them and ${fmt(f.minHours * 60, 0)} minutes yet; a place ranks once it does. ` : f.unrated ? `Your logs have ${plural(f.unrated, "crawl")} there, none with a rate yet: a rate starts at ${rateFromKills() ?? "enough"} kills, or when the crawl is finished. ` : ""}${f.scope === "patch" ? "Fragments arrived with the 11-10 patch, so rates from before it undercount what a farm gives now." : ""}
-      ${f.before ? `Before the patch your best was ${esc(f.before.place)}: ${fmt(f.before.t5PerHour)} T5-eq/h over ${f.before.crawls} crawls.` : ""}</div>
+      ${f.before ? `Before the patch your best was ${esc(f.before.place)}: ${fmt(f.before.t5PerHour)} Major-eq/h over ${f.before.crawls} crawls.` : ""}</div>
     ${pool.length ? `<div class="lbl" style="margin-top: 6px">Players who share${allTime ? ` <span class="dim" style="font-weight: 400">· all time: none has enough players since the patch yet</span>` : ""}</div>
       <div class="row" style="align-items: baseline; flex-wrap: wrap; gap: 12px"><span class="ask-big num">${fmt(pool[0].t5PerHour)}</span>
-        <span class="muted" style="font-size: 15px">T5-eq/h</span><span style="font-size: 16px; font-weight: 600">${esc(pool[0].place)}</span></div>
-      <div class="muted" style="line-height: 1.5">${when}, at ${where}. Fragments count at your value from Settings${infoTip("fragment")}; Reward Chest loot included.</div>
+        <span class="muted" style="font-size: 15px">Major-eq/h</span><span style="font-size: 16px; font-weight: 600">${esc(pool[0].place)}</span></div>
+      <div class="muted" style="line-height: 1.5">${allTime ? "All time" : when}, at ${where}. Fragments count at your value from Settings${infoTip("fragment")}; Reward Chest loot included.</div>
       ${farmTable(pool, true)}`
     : `<div class="waiting">${ASK_PEOPLE}<div><div style="font-weight: 650">Other players answer this one</div>
       <div class="ak" style="font-size: 12.5px; margin-top: 2px">It shows here once ${a.community ? plural(a.community.minPlayers, "player") : "enough players"} have farmed at this level${f.scope === "patch" ? " since the patch" : ""}.</div></div></div>`}`;
   return `
     <div class="row" style="align-items: baseline; flex-wrap: wrap; gap: 12px"><span class="ask-big num">${fmt(rows[0].t5PerHour)}</span>
-      <span class="muted" style="font-size: 15px">T5-eq/h</span><span style="font-size: 16px; font-weight: 600">${esc(rows[0].place)}</span></div>
+      <span class="muted" style="font-size: 15px">Major-eq/h</span><span style="font-size: 16px; font-weight: 600">${esc(rows[0].place)}</span></div>
     <div class="muted" style="line-height: 1.5">${when}, at ${where}. Fragments count at your fragment value; Reward Chest loot included.</div>
     ${farmTable(rows, false)}
     ${pool.length ? `<div class="lbl" style="margin-top: 10px">Players who share <span class="dim" style="font-weight: 400">· ${allTime ? "all time: none has enough players since the patch yet · " : ""}fragments at your value${infoTip("fragment")}</span></div>${farmTable(pool, true)}` : ""}`;
@@ -254,7 +254,7 @@ function diffBlock(p, shared) {
         <div style="min-height: 22px; margin-top: 4px">${badges.length ? `<span class="chip gold">${badges.join(" · ")}</span>` : ""}</div>
         <div class="ak" style="margin-top: 8px">Levels an hour</div><div class="num" style="font-size: 18px; font-weight: 650">${fmt(c.levelsPerHour)}</div>
         <div class="slim"><i style="width: ${c.levelsPerHour / maxL * 100}%; background: var(--blue)"></i></div>
-        <div class="ak" style="margin-top: 10px">T5-eq an hour</div><div class="num" style="font-size: 18px; font-weight: 650">${fmt(c.t5PerHour)}</div>
+        <div class="ak" style="margin-top: 10px">Major-eq an hour</div><div class="num" style="font-size: 18px; font-weight: 650">${fmt(c.t5PerHour)}</div>
         <div class="slim"><i style="width: ${maxT > 0 ? c.t5PerHour / maxT * 100 : 0}%; background: var(--gold)"></i></div>
         <div class="between ak" style="margin-top: 10px"><span>deaths/h <b class="num soft">${c.deathsPerHour ? fmt(c.deathsPerHour, 2) : "0"}</b></span><span>kills/min <b class="num soft">${fmt(c.killsPerMinute)}</b></span></div>
       </div>`;
@@ -395,7 +395,7 @@ function askPlaces(a) {
   if (!P) return `<div class="muted">Working out every place…</div>`;
   const m = metricNow(), lvl = a.level;
   const levels = P.levels.map(x => {
-    const rows = x.rows.map(o => ({ ...o, label: o.place }));   // o.cost, the T5-eq given up for each level, is the engine's
+    const rows = x.rows.map(o => ({ ...o, label: o.place }));   // o.cost, the Major-eq given up for each level, is the engine's
     const rk = ranked(rows);
     // Like the route, a place played at the level itself beats one only played beside it.
     return { ...x, ranked: rk, star: rk.find(o => o.enough && o.exact) ?? rk.find(o => o.enough) ?? null };
@@ -414,7 +414,7 @@ function askPlaces(a) {
   if (!placeSel || !P.map.some(c => c.place === placeSel)) placeSel = P.map.at(-1)?.place ?? x.star?.place ?? null;
   const bold = k => k === m ? ' style="font-weight: 700"' : "";
   const table = x.ranked.length ? `<div class="tablewrap" style="margin-top: 10px"><table>
-    <thead><tr><th class="l">Place</th><th>Visits</th><th>Lv/h</th><th>T5/h</th><th>Above T5/h</th><th>Cost/level</th><th>Kills/min</th><th>Deaths/h</th><th class="l">Last</th></tr></thead>
+    <thead><tr><th class="l">Place</th><th>Visits</th><th>Lv/h</th><th>Major-eq/h</th><th>Above Major/h</th><th>Cost/level</th><th>Kills/min</th><th>Deaths/h</th><th class="l">Last</th></tr></thead>
     <tbody>${x.ranked.map(o => `<tr>
       <td class="l">${o === x.star ? '<span class="gold">★</span> ' : ""}${esc(o.place)}${o.exact ? ""
         : ` <span class="tag" title="Not played at level ${placeLevel} itself: these numbers come from the levels beside it">near</span>`}${o.fading
@@ -462,12 +462,13 @@ const askCount = (n, one, many = one + "s") => `${askN(n)} ${n === 1 ? one : man
 
 // The Players who share line: what stands behind their numbers (or why there are none), with the update under it.
 // The parts of a line break only at the "·" between them, never inside a count and its unit.
-const askKeep = parts => parts.map(x => `<span style="white-space: nowrap">${x}</span>`).join(" · ");
+const askKeep = (parts, wrap = false) => parts.map(x => wrap ? x : `<span style="white-space: nowrap">${x}</span>`).join(" · ");
 function poolLine(a) {
   const c = a.community;
   if (a.communityGap) return esc(`Players who share don't cover ${a.communityGap} yet. Switch ${a.where === "open" ? "Where to Everywhere or Instances" : "Who with to Solo or grouped"} to see theirs.`);
   if (!c) return "Not here yet: Pathfinder looks for them every 30 minutes.";
   return `${askKeep([esc(askCount(c.players, "player")) + (c.leftYouOut ? ", you among them" : ""), esc(askCount(c.crawls, "crawl")), ...(c.stretches ? [esc(askCount(c.stretches, "open-world hunt"))] : [])])}${infoTip("askShared")}
+    ${a.q === "level" && data.route && routeHasNoNumbers() ? `<div>No numbers at ${routeState().view.from}–${routeState().view.to} yet.</div>` : ""}
     <div class="ak">Updated ${esc(dt(c.generated))}</div>`;
 }
 
@@ -476,7 +477,7 @@ function askMethodBody(a) {
   const old = `Older crawls count less: half at ${a.halfLifeDays} days`;
   const method = {
     level: `Minutes per level are active time, in instances and open-world hunts, spread over the levels each covered and adjusted for the reincarnation XP requirement. ${old}, a quarter at ${a.halfLifeDays * 2}. A level seen in only one crawl counts 2 minutes slower until there are more.`,
-    farm: `T5-eq per active hour, motes and fragments together, Reward Chest included. Above T5 counts only Major and higher. ${old}.`,
+    farm: `Major-eq per active hour, motes and fragments together, Reward Chest included. Above Major counts Greater and up. ${old}.`,
     diff: `Rates per active hour across every crawl at that difficulty and level band, solo and grouped together, with levels adjusted for the reincarnation XP requirement. ${old}.`,
     dmg: "Damage per active second: melee, spells, damage over time, damage shield and your pet, at the level and the ones beside it.",
     places: `The same tables as every other answer: active time, older visits counting less (half at ${a.halfLifeDays} days), levels for the XP your trio needs. Each level is read with the ones beside it (nearer and better-covered levels counting more), the way the route reads it. ★ is the best place at each level by your ranking among places with 2 or more visits and 20 minutes; one visit is a hint, not a verdict.`,
@@ -534,7 +535,7 @@ function renderAsk() {
   el.innerHTML = `
     <div class="ask-main">
       <section class="card" style="padding: 14px 20px" aria-label="Your question">
-        <div class="between" style="align-items: center"><div class="h2" style="font-size: 18px">Ask</div>
+        <div class="between" style="align-items: center; flex-wrap: wrap; gap: 8px"><div class="h2" style="font-size: 18px">Ask</div>
           ${seg2("ask-q", a.q, ASK_TABS.map(([k, t]) => [k, k === "level" && data.route ? "Your route" : t]), "Question")}</div>
         ${askQuestion(a)}
         ${a.q === "level" && data.route ? "" : askFilters(a)}
@@ -545,7 +546,7 @@ function renderAsk() {
       <section class="card" style="padding: 16px 18px 14px" aria-label="Where this answer comes from">
         <div class="row" style="align-items: center; gap: 6px"><div class="h">Where this answer comes from</div>${infoTip("askMethod")}</div>
         <div class="ask-src">
-          <span class="ask-lbl">Your logs</span><span class="soft">${askKeep(esc(mine).split(" · "))}</span>
+          <span class="ask-lbl">Your logs</span><span class="soft">${askKeep(esc(mine).split(" · "), true)}</span>
           <span class="ask-lbl">Players who share</span><span class="soft">${poolLine(a)}</span>
         </div>
         ${a.leftOut ? `<div class="ak" style="margin-top: 12px; line-height: 1.45">Left out: ${askN(a.leftOut)} of your visits. History shows them as they happened.${infoTip("askLeftOut")}</div>` : ""}

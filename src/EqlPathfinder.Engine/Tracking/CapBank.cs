@@ -1,4 +1,5 @@
 using EqlPathfinder.Engine.Analysis;
+using EqlPathfinder.Engine.Model;
 
 namespace EqlPathfinder.Engine.Tracking;
 
@@ -32,5 +33,21 @@ public static class CapBank
             return e.At;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The classes of the visit's trio that lost its bar: each one's own reincarnation after the visit, before the cap rose (per-character-xp). The other classes keep theirs.
+    /// Same visit rules as <see cref="LostAt"/>: it filled the bar, and its trio is named by a /who inside it.
+    /// </summary>
+    public static IReadOnlySet<string> LostClasses(Visit v, Roster roster, TrackerOptions o)
+    {
+        var lost = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!v.TrioConfirmed || string.IsNullOrEmpty(v.Trio)) return lost;
+        int cap = o.CapOn(v);
+        if (!(v.LevelStart is { } ls && ls >= cap) && v.CapDingAt == null) return lost;
+        var end = v.EndTime > v.Start ? v.EndTime : v.Start;
+        foreach (var c in v.Trio.Split('/').Select(x => ClassNames.Abbrev(x)))
+            if (roster.Classes.TryGetValue(c, out var inc) && inc.Seen.Where(t => t > end).OrderBy(t => t).Cast<DateTime?>().FirstOrDefault() is { } first && o.CapOn(first) <= cap) lost.Add(c);
+        return lost;
     }
 }

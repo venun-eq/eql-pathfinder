@@ -16,6 +16,8 @@ public sealed record RouteInputs
     /// <summary>The level the route starts at, and the one it ends at (the ding to the cap, or a look's range).</summary>
     public int From { get; init; } = 1;
     public int To { get; init; } = 50;
+    /// <summary>Whole percent of the level <see cref="From"/> already filled, a Reward Chest's estimate counted (<see cref="Tracking.LevelPlace"/>): the route is the rest of that level and the levels after.</summary>
+    public int StartPercent { get; init; }
     /// <summary>The bar's XP multiplier at each level From..To-1 (<see cref="Xp.Of"/> of the trio's count there).</summary>
     public IReadOnlyList<double> XpByLevel { get; init; } = [];
     public double FarmRate { get; init; }
@@ -58,6 +60,20 @@ public sealed record RouteInputs
     /// <summary>The trio and its highest class count: what Ask's header says ("+20% XP to level").</summary>
     public string Trio { get; init; } = "";
     public int Rank { get; init; }
+
+    /// <summary>The trio's XP penalty (its count of ranks) at each level From..To-1 (<see cref="PlayFacts.RankByLevel"/>), what <see cref="CrawlMatrix"/> turns a crawl's XP into levels by.</summary>
+    public IReadOnlyList<int> RankByLevel { get; init; } = [];
+    /// <summary>The first expansion's cap: below it only crawls started below it count (<see cref="CrawlAsk.BaseCap"/>).</summary>
+    public int BaseCap { get; init; } = 50;
+    /// <summary>Your crawls (<see cref="CrawlFacts.Of"/>): what every stop's runs, and a token run's length, are counted from. Left out of the key: <see cref="CellsRevision"/> stands for it.</summary>
+    [JsonIgnore] public IReadOnlyList<CrawlFact> Crawls { get; init; } = [];
+
+    /// <summary>The open-world zones' per-level times: yours and players who share (<see cref="PlaceLevels"/> named "Zone · open world"), what a hunt stop is worked out from. Left out of the key: <see cref="CellsRevision"/> stands for them.</summary>
+    [JsonIgnore] public IReadOnlyList<PlaceLevels> OwnHunts { get; init; } = [];
+    [JsonIgnore] public IReadOnlyList<PlaceLevels> SharedHunts { get; init; } = [];
+
+    /// <summary>The XP penalty rank at a level, as the matrix asks it; a level outside the list takes the nearest.</summary>
+    public Func<int, int> RankFn() { var r = RankByLevel; int from = From; return r.Count == 0 ? _ => 0 : L => r[Math.Clamp(L - from, 0, r.Count - 1)]; }
 
     private static readonly JsonSerializerOptions KeyJson = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
 

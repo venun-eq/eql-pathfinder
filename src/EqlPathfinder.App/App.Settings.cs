@@ -14,6 +14,9 @@ public partial class App
     /// <summary>The last Campaign edit <see cref="SetCampaign"/> finished with, by the page's number (<see cref="PageSettings.CampaignAnswered"/>).</summary>
     internal int CampaignAnswered { get; private set; }
 
+    /// <summary>The last Plan → Leveling edit <see cref="SetLevelingEdits"/> finished with, by the page's number (<see cref="PageSettings.LevelingAnswered"/>).</summary>
+    internal int LevelingAnswered { get; private set; }
+
     /// <summary>Saves your reincarnation totals for a character and, if it's being tracked or read, recounts.</summary>
     internal void SaveCounts(string character, Dictionary<string, EnteredCount> counts, TrackerService? reading = null)
     {
@@ -62,6 +65,44 @@ public partial class App
     }
 
     // ------------------------------------------------------------------ main window pages
+
+    /// <summary>
+    /// Plan → Leveling's edits (docs/specs/trio-edits-page.md): <paramref name="what"/> is "move" (▲ <paramref name="up"/> or ▼ on row <paramref name="number"/>), "back" (Pathfinder's order and trios)
+    /// or "save" (Change… on the row with <paramref name="picked"/>: the preview's edits). <paramref name="trio"/> is the row's trio as the page showed it: when the row at that number is another now, nothing is kept.
+    /// The engine decides what is kept; this stores it and the page data goes out again, saying the page's edit <paramref name="n"/> is answered (kept or not).
+    /// </summary>
+    internal async void SetLevelingEdits(string what, int number, bool up, IReadOnlyList<string> picked, string? trio = null, int n = 0)
+    {
+        var svc = _service;
+        if (svc == null) return;
+        try
+        {
+            bool keep = true;
+            BoardEdits? edits = null;
+            if (what == "move")
+            {
+                var (ok, e) = await svc.Query(s => s.LevelingMove(number, up, trio));
+                keep = ok;
+                edits = e;
+            }
+            else if (what == "save")
+            {
+                var preview = await svc.Query(s => s.LevelingChange(number, picked, trio));
+                keep = preview is { Row: not null };   // a pick the log hasn't seen earn, or a row that is another trio now: nothing to keep
+                edits = preview?.Edits;
+            }
+            else if (what != "back") keep = false;
+            if (keep)
+            {
+                PlannerSwitch.StoreLevelingEdits(_settings, svc.Logs.Key, edits);
+                _settings.Save();
+                UsageService.Metrics.Feature("leveling-" + what);
+            }
+        }
+        catch (Exception ex) { AppSettings.LogError("leveling edits", ex); }
+        LevelingAnswered = Math.Max(LevelingAnswered, n);
+        _main?.Refresh();
+    }
 
     /// <summary>
     /// Plan → Campaign changed: saves it for this character, building its loadouts again first when asked (a goal preset,
@@ -189,10 +230,6 @@ public partial class App
             case "arrangeOverlays": SetArranging(v.GetBoolean()); break;
             case "shareIntroSeen": _settings.ShareIntroSeen = true; _settings.Save(); break;
             case not null when key.StartsWith("overlay.", StringComparison.Ordinal): ApplyOverlaySetting(key, v); break;
-            // The welcome tour's own names for the crawl overlay's switches.
-            case "overlayVisible": SetOverlayVisible(OverlayKinds.Crawl, v.GetBoolean()); break;
-            case "overlaySize" when v.GetString() is "Compact" or "Standard" or "Detailed": SetOverlayOption(OverlayKinds.Crawl, "size", v.GetString()!); break;
-            case "overlayMode" when v.GetString() is "Auto" or "Leveling" or "Farming": SetOverlayOption(OverlayKinds.Crawl, "mode", v.GetString()!); break;
             case "goal": SetGoal(v.GetString() ?? ""); _main?.Refresh(); break;
             case "farmDifficulties" when v.ValueKind == JsonValueKind.Array:
                 _settings.FarmDifficulties = v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => x.GetInt32()).Where(d => d is >= 0 and <= 4).Distinct().Order().ToArray();
@@ -212,6 +249,7 @@ public partial class App
                 _settings.Save();
                 break;
             case "usage" when v.ValueKind is JsonValueKind.True or JsonValueKind.False: _usage?.SetEnabled(v.GetBoolean()); break;
+            default: AppSettings.LogUnhandled("setting", key); break;
         }
         _tray?.Refresh();
     }
@@ -236,7 +274,7 @@ public partial class App
     private void ApplyOverlaySetting(string key, JsonElement v)
     {
         var parts = key.Split('.');
-        if (parts.Length != 3 || OverlayKinds.All.FirstOrDefault(k => k.Id == parts[1]) is not { } kind) return;
+        if (parts.Length != 3 || OverlayKinds.All.FirstOrDefault(k => k.Id == parts[1]) is not { } kind) { AppSettings.LogUnhandled("setting", key); return; }
         switch (parts[2])
         {
             case "visible" when v.ValueKind is JsonValueKind.True or JsonValueKind.False: SetOverlayVisible(kind.Id, v.GetBoolean()); break;
@@ -251,6 +289,7 @@ public partial class App
                     or (OverlayKinds.Crawl, "mode", "Auto" or "Leveling" or "Farming") or (OverlayKinds.Meter, not "fightEnd", _) or (OverlayKinds.Meter, "fightEnd", "3" or "5" or "8" or "10" or "15" or "30"):
                 SetOverlayOption(kind.Id, option, value);
                 break;
+            default: AppSettings.LogUnhandled("setting", key); break;
         }
     }
 
@@ -264,6 +303,7 @@ public partial class App
             case "changeCharacter": ChangeCharacter(); break;
             case "openData": OpenDataFolder(); break;
             case "tour": ShowTour(); break;
+            default: AppSettings.LogUnhandled("action", action); break;
         }
     }
 
@@ -341,7 +381,7 @@ public partial class App
     /// the UI thread.
     /// </summary>
     internal static PageSettings SettingsForPage(AppSettings s, bool overlaysLocked, bool arranging, string? version, string? pendingUpdate,
-        bool updatesEnabled, bool gameRunning, bool onBetaBuild, int campaignAnswered,
+        bool updatesEnabled, bool gameRunning, bool onBetaBuild, int campaignAnswered, int levelingAnswered,
         string? updateCheck, PageWhatsNew? whatsNew) => new()
         {
             FragmentValue = s.FragmentValueNow,
@@ -376,6 +416,7 @@ public partial class App
             NoticesSeen = s.NoticesSeen,
             KunarkChoice = EqlPathfinder.Engine.Tracking.Ownership.Word(s.OwnedExpansions, EqlPathfinder.Engine.Tracking.Expansions.All[1].Name),
             CampaignAnswered = campaignAnswered,
+            LevelingAnswered = levelingAnswered,
         };
 
     /// <summary>A one-time notice on Home was answered (any of its buttons): it never shows again.</summary>

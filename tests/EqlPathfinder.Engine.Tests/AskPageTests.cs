@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using EqlPathfinder.Engine.Analysis;
 using EqlPathfinder.Engine.Pages;
 
@@ -36,6 +37,10 @@ public sealed class AskPages : IAsyncLifetime
     internal JsonObject NoFarmAt55 { get; private set; } = null!;
     internal JsonObject DamageAt55 { get; private set; } = null!;
 
+    /// <summary>The farm answer with a place of your own since the patch and, no shared farm having enough players since it, the players' from all time (beta-page-slips).</summary>
+    internal JsonObject FarmSincePatch { get; private set; } = null!;
+    internal PageRun FarmSince { get; private set; } = null!;
+
     public async Task InitializeAsync()
     {
         AsLogged = await PageMessage.FromFixture();
@@ -52,6 +57,13 @@ public sealed class AskPages : IAsyncLifetime
         AllUnrated = ((JsonObject)TooLittle.DeepClone()).With("farm.crawls", 0).With("farm.unrated", 3).With("noRateLeftOut", 3).With("leftOut", 3);
         NoFarmAt55 = ((JsonObject)NoFarm.DeepClone()).With("level", 55).With("levelCap", 55).With("farm.at", 55).With("farm.band", "55");
 
+        FarmSincePatch = (JsonObject)NoFarm.DeepClone();
+        JsonObject Row(string place) => new() { ["place"] = place, ["crawls"] = 7, ["hours"] = 3.5, ["t5PerHour"] = 12.5, ["highTierPerHour"] = 0.4, ["fragmentsPerHour"] = 30.0, ["deathsPerHour"] = 0.0, ["players"] = 9 };
+        var farm = FarmSincePatch["farm"]!.AsObject();
+        farm["scope"] = "patch"; farm["crawls"] = 7;
+        farm["rows"] = new JsonArray(Row("Estate of Unrest"));
+        farm["community"] = new JsonArray();
+        farm["communityAllTime"] = new JsonArray(Row("Nest of Gold"));
         DamageAt55 = ((JsonObject)NoFarmAt55.DeepClone()).With("q", "dmg").With("damage.at", 55).With("damage.band", "55");
         var opened = await PageRuns.AtOnce(
             h => h.Run("ask",
@@ -68,8 +80,11 @@ public sealed class AskPages : IAsyncLifetime
                 PageStep.Click("#askBody [data-ask-q=\"farm\"]"), PageStep.Send(NoFarmAt55), PageStep.Read("new cap")),
             h => h.Run("ask",
                 PageStep.Send(AsLogged), PageStep.Send(first),
-                PageStep.Click("#askBody [data-ask-q=\"dmg\"]"), PageStep.Send(DamageAt55), PageStep.Read("damage at cap")));
-        (Level, Farm, FarmAtNewCap, DamageAtNewCap) = (opened.Runs[0], opened.Runs[1], opened.Runs[2], opened.Runs[3]);
+                PageStep.Click("#askBody [data-ask-q=\"dmg\"]"), PageStep.Send(DamageAt55), PageStep.Read("damage at cap")),
+            h => h.Run("ask",
+                PageStep.Send(AsLogged), PageStep.Send(first),
+                PageStep.Click("#askBody [data-ask-q=\"farm\"]"), PageStep.Send(FarmSincePatch), PageStep.Read("since patch")));
+        (Level, Farm, FarmAtNewCap, DamageAtNewCap, FarmSince) = (opened.Runs[0], opened.Runs[1], opened.Runs[2], opened.Runs[3], opened.Runs[4]);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -146,6 +161,17 @@ public class AskPageTests(AskPages pages) : IClassFixture<AskPages>
     {
         Assert.Equal("ask", pages.Level.At("asks").Page);
         PageRunReads.IsRosterWithItsCountsOpen(pages.Level, from: "ask");
+    }
+
+    /// <summary>Your best place says the time its rows are from: since the patch when you chose that, while the players' table keeps its own all-time label (beta-page-slips).</summary>
+    [Fact]
+    public void TheLineUnderYourBestPlaceSaysSinceThePatchAndThePlayersTableKeepsAllTime()
+    {
+        var ask = Regex.Replace(pages.FarmSince.At("since patch").Text("askBody"), @"\s+", " ");
+        var where = Where(pages.FarmSincePatch);
+        Assert.Contains($"Since the 11-10 patch, at {where}.", ask);
+        Assert.Contains("Players who share · all time: none has enough players since the patch yet", ask, StringComparison.OrdinalIgnoreCase);   // the label is drawn in capitals
+        Assert.DoesNotContain($"All time, at {where}.", ask);
     }
 
     /// <summary>With no crawl at the level since the patch, Ask says there's no farming there, and nothing about ranking.</summary>

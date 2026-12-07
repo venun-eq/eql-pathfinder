@@ -13,14 +13,14 @@ public static class RouteWords
     }
 
     /// <summary>
-    /// The token's cost on a card: "+14 min · −29 T5-eq for the token", "5 min quicker · −29 T5-eq with the token", "−29 T5-eq for the token".
+    /// The token's cost on a card: "+14 min · −29 Major-eq for the token", "5 min quicker · −29 Major-eq with the token", "−29 Major-eq for the token".
     /// Under a minute counts as no time; null when both parts round to nothing (a thing that costs nothing says nothing).
     /// </summary>
     public static string? TokenLine(double hours, double t5)
     {
         int minutes = (int)Math.Round(hours * 60), t = (int)Math.Round(t5);
         if (minutes == 0 && t == 0) return null;
-        string tWords = t == 0 ? "" : $"{(t < 0 ? "−" : "+")}{Math.Abs(t)} T5-eq";
+        string tWords = t == 0 ? "" : $"{(t < 0 ? "−" : "+")}{Math.Abs(t)} Major-eq";
         if (minutes == 0) return $"{tWords} for the token";
         if (minutes > 0) return $"+{Minutes(minutes)}{(tWords == "" ? "" : " · " + tWords)} for the token";
         return $"{Minutes(-minutes)} quicker{(tWords == "" ? "" : " · " + tWords)} with the token";

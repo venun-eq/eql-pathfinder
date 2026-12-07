@@ -27,7 +27,7 @@ public sealed partial class TrackerService
     }
 
     private static CapBarRow CapRowOf(VisitStats v) =>
-        new(v.Trio, v.Gain, v.CapBar, v.RewardEstimated, v.Start, v.LostAt, v.End)
+        new(v.Trio, v.Gain, v.CapBar, v.RewardEstimated, v.Start, v.End)
         {
             Place = LevelingSegment.PlaceName(v.BaseZone, v.Difficulty),
             Zone = v.BaseZone,

@@ -52,6 +52,7 @@ They live in the server's `config` table (missing = default):
 | `min_players` | 2 | players behind a number (the spec's 3; 2 while the pool is small) |
 | `min_crawls` | 5 | crawls behind a number |
 | `max_share` | 0.2 | most weight one player can have (never below an equal share) |
+| `min_band_players` | 2 | players a level row needs before its middle half (`low`, `high`) is published beside the median; below it the row has the median only. The default is the row's own minimum: pace isn't sensitive and sharing is opt-in (the user, 12-05), and a page decides how many players it needs to draw a band |
 
 Change one with `INSERT OR REPLACE INTO config (key, value) VALUES ('min_players', '3')`; the next run uses it.
 
@@ -107,6 +108,12 @@ that's each player's own: those are applied by the app, when it reads the file.
 - Schema 5 (11-25) sends no `derived` for a crawl or hunt: the job reads facts only, and a hunt with no kills is left
   out. Old apps' units still say `derived`; the job ignores it. The job's active minutes and T5-eq call the app's own
   `ActiveTime` and `Valuation`. An app withdraws the units it no longer builds (`POST /v1/units/withdraw`).
+- **Two names for a crawl's fight seconds (12-06, engine version 32):** a crawl's `damage` carries `fightSeconds` when
+  the tally was counted the old way (hits up to 10 s apart joined, about 15% over the fight meter) and
+  `fightingSeconds` when it was counted the meter's way (`DamageTally.FightRule` 1: `FightClock`). A field keeps its
+  meaning, so old apps' units and old-rule tallies keep their hash and are not re-sent; each crawl with damage counted
+  the new way is sent once under the new name (3,000 units a day each). The job reads neither: it divides by active time
+  (`CommunityBuilder`). A job that wants fight seconds reads `fightingSeconds` and treats `fightSeconds` as the older count.
 - **Duplicate kill rows (found and fixed 11-17):** two processes following the same log into one database wrote some
   kills twice, each pair in a row (23 rows on 11-17, all in crawls; a second live copy for a few minutes, likely a
   developer run against the real data folder). Same-second kills that look alike are real: AE pulls, with as many
@@ -127,6 +134,8 @@ that's each player's own: those are applied by the app, when it reads the file.
   are named for the cap the play was under: "50" is play at the old cap, "50-54" leveling from 50 to 54, "55" play at
   the new cap (`AskData.BandOf`, from `Expansions.All`). Old apps ask for "50" only. Taking it back: stop writing the
   list and the new bands; a field or band is never given another meaning once released.
+- **Minutes a level, `levels` (12-05, docs/specs/community-pool-clean.md):** a list beside `places`, schema still 2, missing or empty meaning none. A row is `level`, `difficulties`, `play`, `players`, `crawls`, `minutes`, `low`, `high`: since the 11-10 patch (all of 11-10 counts as before), at rank 0, one row for each level, difficulties (`"fast"` = every difficulty outside D3-D4, `"farmed"` = D3-D4, fixed, never a player's own farm setting) and play (`"solo"`, `"group"`). Each player's number at a level is their own Ask math over every place they played it; `minutes` is the median of the players' numbers (each player one voice, so `max_share` doesn't apply), `low` and `high` the 25th and 75th percentiles, held back below `min_band_players`. A row needs `min_players` and `min_crawls`. Open-world hunts and instances with no difficulty set no row yet. A name never changes what it covers: a different split is new rows under a new name, and a reader takes rows by exact name.
+- **No published number is built from a relevel summary (rule 1).** The job reads `crawl`, `instance` and `stretch` units only. A `relevel` unit is a worked-out number, old apps send wrong ones until they update (some never will), and clearing the table can't change that. A later feature that wants summaries adds a field and reads only summaries that carry it.
 - Still modelling, and rebuilt from facts every run, so they're fine: times at rank 0 (the app applies its rank),
   recency weighting, the level window, and leaving out pre-nerf DDD runs and impossible numbers.
 - Still taken from the app, as labels beside their facts: the trio (the casts it was judged by are shared too), the

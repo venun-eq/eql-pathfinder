@@ -28,7 +28,7 @@ public class UpgradePlannerTests
     [Fact]
     public void ZeroToFiveIsSevenMajors()
     {
-        // 31 points: 6 Majors make 30 and the 7th still fits at +4, which beats finishing with a Greater (2 T5-eq).
+        // 31 points: 6 Majors make 30 and the 7th still fits at +4, which beats finishing with a Greater (2 Major-eq).
         var p = Gear(0, 5);
         Assert.Equal(7, p.CostT5, 6);
         var step = Assert.Single(p.Steps);
@@ -40,7 +40,7 @@ public class UpgradePlannerTests
     [Fact]
     public void FiveToSixFromTheBankCondensesMajors()
     {
-        // +5 takes Greater and up: six Greaters (36 points for 12 T5-eq) cover the 32.
+        // +5 takes Greater and up: six Greaters (36 points for 12 Major-eq) cover the 32.
         var p = Gear(5, 6, Tiers((MoteTier.Major, 64)));
         Assert.Equal(12, p.CostT5, 6);
         Assert.Equal(6, p.Steps.Single().Count);
@@ -165,7 +165,7 @@ public class UpgradePlannerTests
     [Fact]
     public void TwoCopiesAtFiveMergeAtSevenNotOnGrandMotes()
     {
-        // Alone, +7 to +8 is 16 Grand motes (128 T5-eq). Two copies both go to +7 on Greater and Superior motes, and
+        // Alone, +7 to +8 is 16 Grand motes (128 Major-eq). Two copies both go to +7 on Greater and Superior motes, and
         // merging them is the +8.
         var alone = Copies(5, 8, [5], merge: false);
         var merged = Copies(5, 8, [5], merge: true);
@@ -213,7 +213,7 @@ public class UpgradePlannerTests
     [Fact]
     public void SpellsHaveNoCap()
     {
-        // 31 points to rank 5: two Majors (16 each), or one Greater (32), both 2 T5-eq.
+        // 31 points to rank 5: two Majors (16 each), or one Greater (32), both 2 Major-eq.
         var p = UpgradePlanner.Plan(new UpgradeRequest(UpgradeTarget.Spell, 0, 0, 5, new int[11], new int[11]));
         Assert.Equal(2, p.CostT5, 6);
     }

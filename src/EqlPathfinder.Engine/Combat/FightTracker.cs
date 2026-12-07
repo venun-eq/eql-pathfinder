@@ -392,11 +392,15 @@ public sealed class FightTracker(string me, FightContext context, Action<Fight> 
         return true;
     }
 
+    /// <summary>A fight is over at <paramref name="now"/>: <see cref="SameNameSeconds"/> after its mob died with nothing more of that name hit, else <paramref name="lingerSeconds"/> after its last action. The crawl tracker's fighting clock asks the same (<see cref="FightClock"/>).</summary>
+    public static bool IsOver(DateTime? slainAt, DateTime lastAction, DateTime now, double lingerSeconds) =>
+        slainAt is { } died ? (now - died).TotalSeconds > SameNameSeconds : (now - lastAction).TotalSeconds > lingerSeconds;
+
     private void CloseIdle(DateTime t)
     {
         List<string>? done = null;
         foreach (var (mob, f) in _open)
-            if (f.SlainAt is { } died ? (t - died).TotalSeconds > SameNameSeconds : (t - f.End).TotalSeconds > LingerSeconds) (done ??= []).Add(mob);
+            if (IsOver(f.SlainAt, f.End, t, LingerSeconds)) (done ??= []).Add(mob);
         if (done == null) return;
         foreach (var mob in done)
         {

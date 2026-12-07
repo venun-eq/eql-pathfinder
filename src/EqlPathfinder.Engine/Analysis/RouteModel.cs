@@ -14,12 +14,32 @@ public sealed record RouteCell(int Level, int Difficulty, string Place, double H
     /// <summary>The median finished crawl here near this level (docs/specs/token-runs.md): its hours, and the XP it gave in levels of the bar at rank 0. Null: no finished crawl to read it from.</summary>
     public double? RunHours { get; init; }
     public double? RunLevels { get; init; }
+    /// <summary>One whole clear of this place and difficulty (docs/specs/token-run-full-clear.md): your own nearest finished crawl, at any level. A token run is priced from this, never from a level's time. Null: you have no finished crawl there.</summary>
+    public double? ClearHours { get; init; }
+    public double? ClearLevels { get; init; }
+    /// <summary>A cell that only carries <see cref="ClearHours"/>: you have a finished clear of this place but never leveled it at this level, so it has no leveling time. A route never plays it as a level; a token run reads it.</summary>
+    public bool ClearOnly { get; init; }
+    /// <summary>You have a finished crawl at this place and difficulty (docs/specs/token-run-whole-crawl.md): the only difficulties a token run is offered at.</summary>
+    public bool Finished { get; init; }
+    /// <summary>The clear's time is the median of your crawls at other places, not a crawl here: the stop says so.</summary>
+    public bool ClearBorrowed { get; init; }
+    /// <summary>Of <see cref="SharedVisits"/>, the runs played solo (the community file's solo view, read the same way around the level). Counts for the stop's reason; no rate reads it.</summary>
+    public int SharedSolo { get; init; }
+    /// <summary>The shared runs that played exactly this level, and of them the solo ones (no window): what a stop's reason counts ("2 runs at level 18"). <see cref="SharedVisits"/> is the most over the level and its neighbours.</summary>
+    public int SharedAt { get; init; }
+    public int SoloAt { get; init; }
+    /// <summary>The matrix's one run for this place and difficulty at this level (<see cref="CrawlMatrix.OneRun"/>); null when the clear is today's (no crawls handed in).</summary>
+    public CrawlCount? RunCount { get; init; }
 }
 
-/// <summary>One finished crawl on a route, played at the tick of <see cref="Level"/> (after the ding when <see cref="Ding"/>): its time, T5-eq, and its XP as levels of the bar now (<see cref="Levels"/>).</summary>
-public sealed record RouteCrawl(string Place, int Difficulty, int Level, double Hours, double T5, double Levels, string Source, bool Ding = false);
+/// <summary>One finished crawl on a route, played at the tick of <see cref="Level"/> (after the ding when <see cref="Ding"/>): its time, Major-eq, and its XP as levels of the bar now (<see cref="Levels"/>). <see cref="Reaches"/> is the level you are in after it (0 until a route is solved, and after the ding): its XP carried through each level's bar at that level's penalty (docs/specs/token-run-whole-crawl.md); <see cref="Past"/>, XP left over at the last level.</summary>
+public sealed record RouteCrawl(string Place, int Difficulty, int Level, double Hours, double T5, double Levels, string Source, bool Ding = false, int Reaches = 0, bool Past = false)
+{
+    /// <summary>The matrix's one run this is priced from (null: today's clear).</summary>
+    public CrawlCount? Count { get; init; }
+}
 
-/// <summary>A level on a route: its cell, and the hours and T5-eq at that level's own XP penalty.</summary>
+/// <summary>A level on a route: its cell, and the hours and Major-eq at that level's own XP penalty.</summary>
 /// <remarks><see cref="Share"/> is the part of the level still played: less than 1 where a run just before it gave some of its XP.</remarks>
 public sealed record RouteStep(int Level, RouteCell Cell, double Hours, double T5, double Share = 1);
 
@@ -38,7 +58,7 @@ public sealed record RoutePlan(IReadOnlyList<RouteStep> Steps, IReadOnlyList<int
 
     public double Hours => Steps.Sum(s => s.Hours);
     public double T5 => Steps.Sum(s => s.T5);
-    /// <summary>T5-eq per relevel hour over the levels that have a number; null with none.</summary>
+    /// <summary>Major-eq per relevel hour over the levels that have a number; null with none.</summary>
     public double? T5PerHour => Hours > 0 ? T5 / Hours : null;
 
     /// <summary>Consecutive levels in one place, as one leg.</summary>
@@ -50,6 +70,7 @@ public sealed record RoutePlan(IReadOnlyList<RouteStep> Steps, IReadOnlyList<int
             var flags = new List<(bool Own, bool Shared)>();
             foreach (var s in Steps)
             {
+                if (s.Share <= 1e-9) continue;   // a level the run before it played whole: the run's stop holds it, never a leg of nothing
                 bool own = s.Cell.OwnVisits > 0, shared = s.Cell.OwnVisits == 0 || s.Cell.SharedVisits > 0;
                 if (legs.Count > 0 && legs[^1] is { } l && l.To == s.Level && l.Place == s.Cell.Place && l.Difficulty == s.Cell.Difficulty && !Runs.Any(r => r.Level == s.Level))
                 {
@@ -65,7 +86,7 @@ public sealed record RoutePlan(IReadOnlyList<RouteStep> Steps, IReadOnlyList<int
     }
 }
 
-/// <summary>"D4 below <see cref="SwitchLevel"/>, then fastest": its hours and T5-eq, and the T5-eq given up for each hour saved against the row before it (null on the first).</summary>
+/// <summary>"D4 below <see cref="SwitchLevel"/>, then fastest": its hours and Major-eq, and the Major-eq given up for each hour saved against the row before it (null on the first).</summary>
 public sealed record RouteRow(int SwitchLevel, int HighDifficulty, double Hours, double T5, double? LostPerHourSaved);
 
 /// <summary>
@@ -95,16 +116,20 @@ internal sealed class RouteModel
     /// <summary>A place with fewer visits than this (yours plus shared) ranks after better-covered ones at its difficulty, as <see cref="Ask.ThinPenalty"/> does for Ask's route.</summary>
     public const int ThinVisits = 3;
 
-    private readonly Dictionary<int, List<RouteCell>> _byLevel;
+    private readonly Dictionary<int, List<RouteCell>> _byLevel, _clearOnly;
     private readonly Xp _xp;
     private readonly IReadOnlySet<int> _farmed;
+    private readonly (int Level, double Percent)? _start;
 
     /// <param name="cells">From <see cref="Cells"/>: every place at a level, so pins and places a route must visit can filter and add to it.</param>
     /// <param name="xp">The XP a level's bar needs against the usual (+10% hours a reincarnation count, per level).</param>
-    /// <param name="farmed">The difficulties whose place is the one with the most T5-eq an hour (D3 and D4 unless this says); the others take the fewest hours a level.</param>
-    public RouteModel(IReadOnlyList<RouteCell> cells, Xp xp = default, IReadOnlySet<int>? farmed = null)
+    /// <param name="farmed">The difficulties whose place is the one with the most Major-eq an hour (D3 and D4 unless this says); the others take the fewest hours a level.</param>
+    /// <param name="start">The level the route starts at and how much of it is already filled (<see cref="LevelPlace"/>, a chest counted): that one level takes the rest of its hours, and of its Major-eq.</param>
+    public RouteModel(IReadOnlyList<RouteCell> cells, Xp xp = default, IReadOnlySet<int>? farmed = null, (int Level, double Percent)? start = null)
     {
-        _byLevel = cells.GroupBy(c => c.Level).ToDictionary(g => g.Key, g => g.OrderBy(c => c.Difficulty).ToList());
+        _start = start is { Percent: > 0 } ? start : null;
+        _byLevel = cells.Where(c => !c.ClearOnly).GroupBy(c => c.Level).ToDictionary(g => g.Key, g => g.OrderBy(c => c.Difficulty).ToList());
+        _clearOnly = cells.Where(c => c.ClearOnly).GroupBy(c => c.Level).ToDictionary(g => g.Key, g => g.ToList());
         _xp = xp;
         _farmed = farmed ?? DefaultFarmed;
     }
@@ -114,8 +139,9 @@ internal sealed class RouteModel
     /// around the level (<see cref="PlaceLevels.Window"/>) and only where the zone is open (<see cref="ZoneGates.Open"/>), as Ask reads them.
     /// Places with no "D<n>" (open world, instances) aren't leveling cells.
     /// </summary>
-    public static IReadOnlyList<RouteCell> Cells(IEnumerable<PlaceLevels> own, IEnumerable<PlaceLevels> shared)
+    public static IReadOnlyList<RouteCell> Cells(IEnumerable<PlaceLevels> own, IEnumerable<PlaceLevels> shared, IEnumerable<PlaceLevels>? sharedSolo = null)
     {
+        var solo = (sharedSolo ?? []).GroupBy(p => p.Place).ToDictionary(g => g.Key, g => g.First());
         var mine = own.GroupBy(p => p.Place).ToDictionary(g => g.Key, g => g.First());
         var theirs = shared.GroupBy(p => p.Place).ToDictionary(g => g.Key, g => g.First());
         var cells = new List<RouteCell>();
@@ -126,11 +152,50 @@ internal sealed class RouteModel
             mine.TryGetValue(name, out var a);
             theirs.TryGetValue(name, out var b);
             int levels = Math.Max(a?.Minutes.Length ?? 0, b?.Minutes.Length ?? 0);
+            // A finished clear of yours prices a token run at any level, so a place you cleared but never leveled at a level still has its clear there.
+            int top = a?.Runs != null ? Math.Max(levels, a.Runs.Minutes.Length) : levels;
+            for (int L = 1; L <= top; L++)
+                if (ZoneGates.Open(name, L) && Blend(L, d, name, a, b) is not { } && a?.Runs != null && ClearFor(name, d, L, mine) is { } only)
+                    cells.Add(new RouteCell(L, d, name, 0, 0, 0, 0, 1) { ClearHours = only.Minutes / 60, ClearLevels = only.Levels, ClearOnly = true, Finished = true, ClearBorrowed = only.Borrowed });
             for (int L = 1; L <= levels; L++)
-                if (ZoneGates.Open(name, L) && Blend(L, d, name, a, b) is { } cell) cells.Add(cell);
+                if (ZoneGates.Open(name, L) && Blend(L, d, name, a, b) is { } cell)
+                {
+                    int at = theirs.GetValueOrDefault(name)?.CrawlsAt(L) ?? 0;
+                    {
+                        var clear = ClearFor(name, d, L, mine);
+                        cell = cell with { ClearHours = clear?.Minutes / 60, ClearLevels = clear?.Levels, Finished = a?.Runs != null, ClearBorrowed = clear?.Borrowed ?? false };
+                        cells.Add(cell with { SharedSolo = Math.Min(cell.SharedVisits, solo.GetValueOrDefault(name)?.Window(L)?.Visits ?? 0), SharedAt = at, SoloAt = Math.Min(at, solo.GetValueOrDefault(name)?.CrawlsAt(L) ?? 0) });
+                    }
+                }
         }
         return cells.OrderBy(c => c.Level).ThenBy(c => c.Difficulty).ToList();
     }
+
+    /// <summary>
+    /// One whole clear for a token run (docs/specs/token-run-full-clear.md), from your own finished crawls only: here at the nearest level, else this place at the
+    /// nearest other difficulty, else the median of your crawls anywhere within <see cref="ClearSpread"/> levels; null with none.
+    /// </summary>
+    private static (double Minutes, double Levels, bool Borrowed)? ClearFor(string name, int difficulty, int level, Dictionary<string, PlaceLevels> mine)
+    {
+        if (mine.GetValueOrDefault(name)?.ClearNear(level) is { } here) return (here.Minutes, here.Levels, false);
+        var all = mine.Values.ToList();
+        string baseName = RouteShape.BaseName(name);
+        foreach (var p in all.Where(p => p.Place != name && RouteShape.BaseName(p.Place) == baseName && DifficultySuffix.IsMatch(p.Place))
+                     .OrderBy(p => Math.Abs(int.Parse(DifficultySuffix.Match(p.Place).Groups[1].Value) - difficulty)))
+            if (p.ClearNear(level) is { } other) return (other.Minutes, other.Levels, false);
+        var near = new List<(double Minutes, double Levels)>();
+        foreach (var p in all)
+            for (int l = Math.Max(1, level - ClearSpread); l <= level + ClearSpread; l++)
+                if (p.Runs != null && l <= p.Runs.Minutes.Length && p.Runs.Minutes[l - 1] > 0) near.Add((p.Runs.Minutes[l - 1], p.Runs.Levels[l - 1]));
+        if (near.Count == 0) return null;
+        double Median(IEnumerable<double> xs) { var a = xs.Order().ToList(); return a.Count % 2 == 1 ? a[a.Count / 2] : (a[a.Count / 2 - 1] + a[a.Count / 2]) / 2; }
+        return (Median(near.Select(x => x.Minutes)), Median(near.Select(x => x.Levels)), true);
+    }
+
+    private const int ClearSpread = 2;
+
+    /// <summary>The one weight of yours against the players who share, for a place at a level both have: n ÷ (n + the pool's visits, at most <see cref="PriorVisits"/>). Ask's chain and the route model both read it.</summary>
+    public static double OwnWeight(int ownVisits, int sharedVisits) => ownVisits / (double)(ownVisits + Math.Min(sharedVisits, PriorVisits));
 
     /// <summary>
     /// Yours shrunk toward the shared by visit counts: your weight is n ÷ (n + the pool's visits, at most <see cref="PriorVisits"/>), so at
@@ -143,29 +208,66 @@ internal sealed class RouteModel
         var a = Read(own, level);
         var b = Read(shared, level);
         if (a == null && b == null) return null;
-        double w = a == null ? 0 : b == null ? 1 : a.Value.Visits / (double)(a.Value.Visits + Math.Min(b.Value.Visits, PriorVisits));
+        double w = a == null ? 0 : b == null ? 1 : OwnWeight(a.Value.Visits, b.Value.Visits);
         double hours = (a?.Hours ?? 0) * w + (b?.Hours ?? 0) * (1 - w);
         double t5 = (a?.T5 ?? 0) * w + (b?.T5 ?? 0) * (1 - w);
         var run = own?.RunNear(level) ?? shared?.RunNear(level);
         return new RouteCell(level, difficulty, place, hours, t5, a?.Visits ?? 0, b?.Visits ?? 0, w) { RunHours = run?.Minutes / 60, RunLevels = run?.Levels };
     }
 
-    /// <summary>A cell's finished crawl as a run played at <paramref name="tick"/>: its time, T5-eq at the cell's rate, and its XP in levels of the bar at the penalty now; null with no crawl to read it from.</summary>
+    /// <summary>
+    /// Every cell you finished a crawl at, its clear read from <see cref="CrawlMatrix.OneRun"/> (docs/specs/route-from-runs.md): the run within the window at that difficulty, else at the
+    /// nearest other, and a far clear only where none is. The one owner of a token run's length; with no crawls handed in the cells are as they were.
+    /// </summary>
+    internal static IReadOnlyList<RouteCell> Repriced(IReadOnlyList<RouteCell> cells, CrawlMatrix matrix, RouteInputs inputs)
+    {
+        if (inputs.Crawls.Count == 0) return cells;
+        var rank = inputs.RankFn();
+        return cells.Select(c => c.Finished && matrix.OneRun(RouteAnswers.FactPlace(inputs, c.Place), c.Difficulty, c.Level, inputs.To, rank, inputs.BaseCap) is { } r
+            ? c with { ClearHours = r.Count.Minutes / 60, ClearLevels = r.Levels, ClearBorrowed = false, RunCount = r.Count } : c).ToList();
+    }
+
+    /// <summary>The places that carry only a clear at a level (<see cref="RouteCell.ClearOnly"/>): what a token run may read where the level has no leveling cell.</summary>
+    internal IReadOnlyList<RouteCell> ClearOnlyAt(int level) => _clearOnly.GetValueOrDefault(level) ?? [];
+
+    /// <summary>A cell's finished crawl as a run played at <paramref name="tick"/>: its time, Major-eq at the cell's rate, and its XP in levels of the bar at the penalty now; null with no crawl to read it from.</summary>
     internal RouteCrawl? CrawlOf(RouteCell c, int tick) => c is { RunHours: > 0, RunLevels: { } lv }
         ? new RouteCrawl(c.Place, c.Difficulty, tick, c.RunHours.Value, c.RunHours.Value * c.T5PerHour, lv / Penalty(c.Level), SourceOf(c.OwnVisits, c.SharedVisits))
         : null;
+
+    /// <summary>A run's source when its time and reach come from your crawls at other places (the clear here is not yours).</summary>
+    internal const string BorrowedSource = "a guess from your crawls at other places near level ";
+
+    /// <summary>A cell's whole clear as a run at <paramref name="tick"/>, <paramref name="share"/> of it (the rest of a clear a place's levels fell short of); null with no clear known.</summary>
+    internal RouteCrawl? ClearOf(RouteCell c, int tick, double share = 1) => c is { ClearHours: > 0, ClearLevels: { } lv } && share > 0
+        ? new RouteCrawl(c.Place, c.Difficulty, tick, c.ClearHours.Value * share, c.ClearHours.Value * share * c.T5PerHour, lv * share / Penalty(c.Level), c.ClearBorrowed ? $"{BorrowedSource}{tick}" : "your visits") { Count = c.RunCount }
+        : null;
+
+    /// <summary>The difficulties a token run at <paramref name="place"/> may be played at: those you have finished a crawl at there, else the easiest the place has (docs/design.md).</summary>
+    internal IReadOnlySet<int> TokenDifficulties(string place)
+    {
+        var all = _byLevel.Values.Concat(_clearOnly.Values).SelectMany(x => x).Where(c => RouteShape.SamePlace(RouteShape.BaseName(c.Place), place)).ToList();
+        var done = all.Where(c => c.Finished).Select(c => c.Difficulty).ToHashSet();
+        return done.Count > 0 ? done : all.Count > 0 ? new HashSet<int> { all.Min(c => c.Difficulty) } : new HashSet<int>();
+    }
 
     internal static string SourceOf(int own, int shared) =>
         (own > 0, own == 0 || shared > 0) switch { (true, true) => "your visits and players who share", (true, false) => "your visits", _ => "players who share" };
 
     private double Penalty(int level) => _xp.At(level);
+    /// <summary>The XP penalty at a level, as the route prices it.</summary>
+    internal double PenaltyAt(int level) => Penalty(level);
     /// <summary>Every cell a level has, thin ones too (the solve leaves a thin one aside while a better-covered place has the difficulty).</summary>
     internal IReadOnlyList<RouteCell> CellsAt(int level) => _byLevel.GetValueOrDefault(level) ?? [];
 
     /// <summary>A cell as a step of its level, at that level's XP penalty.</summary>
     internal RouteStep StepOf(RouteCell c) => Step(c);
 
-    private RouteStep Step(RouteCell c) => new(c.Level, c, c.HoursPerLevel * Penalty(c.Level), c.T5PerLevel * Penalty(c.Level));
+    private RouteStep Step(RouteCell c)
+    {
+        double left = _start is { } s && s.Level == c.Level ? 1 - s.Percent / 100 : 1;   // the level you are in is partly played
+        return new(c.Level, c, c.HoursPerLevel * Penalty(c.Level) * left, c.T5PerLevel * Penalty(c.Level) * left, left);
+    }
 
     /// <summary>A level's options for a route to pick from: every place, but at each difficulty a thin one (under <see cref="ThinVisits"/> visits) stands aside for a better-covered one.</summary>
     private IEnumerable<RouteCell> Options(int level) =>
@@ -174,7 +276,7 @@ internal sealed class RouteModel
 
     private static bool Thin(RouteCell c) => c.OwnVisits + c.SharedVisits < ThinVisits;
 
-    /// <summary>The place a level has at a difficulty: the most T5-eq an hour at a farmed difficulty, the fewest hours a level at the others; null with none.</summary>
+    /// <summary>The place a level has at a difficulty: the most Major-eq an hour at a farmed difficulty, the fewest hours a level at the others; null with none.</summary>
     public RouteCell? Best(int level, int difficulty)
     {
         var at = Options(level).Where(c => c.Difficulty == difficulty).ToList();
@@ -184,7 +286,7 @@ internal sealed class RouteModel
             : at.OrderBy(c => c.HoursPerLevel).First();
     }
 
-    /// <summary>Every option at a level (<see cref="Options"/>) with its hours and T5-eq at that level's XP penalty: what <see cref="RouteShape"/> picks from.</summary>
+    /// <summary>Every option at a level (<see cref="Options"/>) with its hours and Major-eq at that level's XP penalty: what <see cref="RouteShape"/> picks from.</summary>
     internal IReadOnlyList<RouteStep> StepsAt(int level) => Options(level).Select(Step).ToList();
 
     private IEnumerable<RouteCell> PerDifficulty(int level) =>
@@ -192,7 +294,7 @@ internal sealed class RouteModel
 
     /// <summary>
     /// The route for a choice over levels <paramref name="from"/> up to <paramref name="to"/> (the cap, never fixed here). A level keeps the option that
-    /// earns the most T5-eq after charging each hour at k × <paramref name="farmRate"/> (k 0 for Most motes, 2 for Balanced), the fewest hours for Fastest;
+    /// earns the most Major-eq after charging each hour at k × <paramref name="farmRate"/> (k 0 for Most motes, 2 for Balanced), the fewest hours for Fastest;
     /// ties go to fewer hours. The test is the same level by level, so one pass is exact.
     /// </summary>
     public RoutePlan Solve(RouteChoice choice, double farmRate, int from, int to) => choice switch
@@ -203,7 +305,7 @@ internal sealed class RouteModel
     };
 
     /// <summary>
-    /// The route with the most T5-eq per hour of relevel, by Dinkelbach's method: guess the rate λ, take each level's best at T5-eq − λ × hours,
+    /// The route with the most Major-eq per hour of relevel, by Dinkelbach's method: guess the rate λ, take each level's best at Major-eq − λ × hours,
     /// recompute λ from that route, and repeat until it stops rising (exact, and a handful of steps).
     /// </summary>
     public RoutePlan BestRate(int from, int to)
@@ -219,7 +321,7 @@ internal sealed class RouteModel
         return plan;
     }
 
-    /// <param name="valueOfHour">What an hour is worth in T5-eq; null: only the hours count.</param>
+    /// <param name="valueOfHour">What an hour is worth in Major-eq; null: only the hours count.</param>
     private RoutePlan Pick(int from, int to, double? valueOfHour)
     {
         var steps = new List<RouteStep>();
@@ -241,7 +343,7 @@ internal sealed class RouteModel
         return sx > sy + 1e-12 || (Math.Abs(sx - sy) <= 1e-12 && x.Hours < y.Hours);
     }
 
-    /// <summary>Your usual over a stretch at one difficulty: its hours and T5-eq at your penalty, the levels with no number, the levels only players who share cover.</summary>
+    /// <summary>Your usual over a stretch at one difficulty: its hours and Major-eq at your penalty, the levels with no number, the levels only players who share cover.</summary>
     public StretchEstimate Usual(int from, int to, int difficulty)
     {
         var steps = new List<RouteStep>();

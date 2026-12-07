@@ -46,7 +46,7 @@ internal sealed class TrayIcon : IDisposable
         _overlays.DropDownItems.Add(_onlyGame);
         _overlays.DropDownItems.Add(_arrange);
         menu.Items.Add(_overlays);
-        _sound = new Forms.ToolStripMenuItem("Sound on drops above T5", null, (_, _) => { _app.ToggleSound(); Refresh(); });
+        _sound = new Forms.ToolStripMenuItem("Sound on drops above Major", null, (_, _) => { _app.ToggleSound(); Refresh(); });
         menu.Items.Add(_sound);
         menu.Items.Add("Send feedback or vote on what's next…", null, (_, _) => _app.OpenFeedback());
         var online = new Forms.ToolStripMenuItem("Pathfinder online");

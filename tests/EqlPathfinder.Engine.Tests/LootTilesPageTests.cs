@@ -45,7 +45,7 @@ public class LootTilesPageTests
         Assert.Contains(expected.Replace("% ", "%\n"), run.Text("lootTiles"));
     }
 
-    /// <summary>Before the engine's answer arrives the numbers are unknown, not zero: dashes and "loading", faded; never "0 T5-eq" or "Nothing looted".</summary>
+    /// <summary>Before the engine's answer arrives the numbers are unknown, not zero: dashes and "loading", faded; never "0 Major-eq" or "Nothing looted".</summary>
     [Fact]
     public async Task LootWaitingForItsAnswerDrawsDashesAndLoadingNotZeros()
     {
@@ -53,7 +53,7 @@ public class LootTilesPageTests
         var run = new PageHarness().Run("loot", PageStep.Send(message));
         var text = run.Text("lootTiles") + run.Text("ledgerTable") + run.Text("lootChart") + run.Text("dropTable");
         Assert.DoesNotContain("0 fragments", text);
-        Assert.DoesNotContain("0 T5-eq", text);
+        Assert.DoesNotContain("0 Major-eq", text);
         Assert.DoesNotContain("Nothing looted", text);
         Assert.DoesNotContain("Nothing here", text);
         Assert.Contains("Loading every pickup", text);

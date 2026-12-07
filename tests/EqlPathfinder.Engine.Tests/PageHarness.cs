@@ -145,8 +145,17 @@ internal sealed class PageRun(string page, IReadOnlyDictionary<string, string> s
         : throw new PageFailed($"The test: it reads the element with the id \"{id}\", and the page has none. Hidden would read as nothing; this id isn't in index.html or anything the page drew.");
 
 
+    /// <summary>The class cells marked as on now (<c>.cell.now</c>) inside the element with this id, in order ("SHD SHM WIZ").</summary>
+    public string On(string id) => Text(id + " (on)");
+
     /// <summary>The hover texts (title attributes) inside the element with this id, one a line, as the page drew them.</summary>
+    /// <summary>The colspan of each header line (<c>tr.grp</c>) in the element, space-separated: what a line over the rows spans.</summary>
+    public string Spans(string id) => Text(id + " (spans)");
+
     public string Hover(string id) => Text(id + " (hover)");
+
+    /// <summary>The run ticks on each strip box (<c>.leg</c> on Ask, <c>.rseg</c> on Home) inside the element with this id, one "solid+dashed" a box, in order ("3+1 3+0 0+0").</summary>
+    public string Ticks(string id) => Text(id + " (ticks)");
 
     /// <summary>Whether the element with this id, or a card around it, is drawn faded (<c>.stale</c>: waiting on the next data message).</summary>
     public bool Faded(string id) => Text(id + " (faded)") != "";
@@ -177,7 +186,12 @@ internal abstract record PageStep
     /// </summary>
     public static PageStep Scroll() => new Scrolled(0);
 
-    /// <summary>The player scrolls the main area down by this many pixels (it hears the scroll event too); <see cref="PageRun.Text"/> "#main scrollTop" says how far it got.</summary>
+    /// <summary>
+    /// The player scrolls the main area down by this many pixels and the page hears one scroll event, in this step;
+    /// <see cref="PageRun.Text"/> "#main scrollTop" says how far it got. The browser's own event for the move comes at
+    /// its next frame, which on a busy PC was after the next step: it closed the (i) a click had just opened
+    /// (page-tests-pass-every-run), so the harness drops it, having sent the page its own.
+    /// </summary>
     public static PageStep Scroll(int by) => new Scrolled(by);
 
     /// <summary>The page as it is now, kept under this name for <see cref="PageRun.At"/>.</summary>
@@ -249,6 +263,15 @@ file static class ComposedPage
         (() => {
           const errors = [], reading = { errors, done: false };
           let holder = null, step = 0;
+          // A Scroll step that moved #main has sent the page its scroll event already. The browser's own for that move
+          // comes at its next frame, a step or more late on a busy PC, and is dropped on the way down (scroll events
+          // don't bubble, but they are captured): one move, one event, in its own step. Moves before one frame make one event.
+          // The limit: a move the browser sends no event for (+N then -N before a frame) leaves it owed, and the next real
+          // scroll of #main is dropped. No test does that; clearing it at the next step would bring the late event back.
+          let owed = false;
+          addEventListener("scroll", e => {
+            if (owed && e.isTrusted && e.target.id === "main") { owed = false; e.stopImmediatePropagation(); }
+          }, true);
           const write = () => {
             if (holder) holder.textContent = JSON.stringify(reading).replace(/[<\u007f-￿]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
           };
@@ -280,6 +303,9 @@ file static class ComposedPage
               if (!(el.id in shown)) {
                 shown[el.id] = seen(el) ? el.innerText ?? "" : "";
                 shown[el.id + " (faded)"] = el.closest(".stale") ? "faded" : "";
+                shown[el.id + " (ticks)"] = seen(el) ? [...el.querySelectorAll(".leg, .rseg")].map(l => l.querySelectorAll(".runtick:not(.dash)").length + "+" + l.querySelectorAll(".runtick.dash").length).join(" ") : "";
+                shown[el.id + " (on)"] = seen(el) ? [...el.querySelectorAll(".cell.now")].map(c => c.firstChild.textContent).join(" ") : "";
+                shown[el.id + " (spans)"] = seen(el) ? [...el.querySelectorAll("tr.grp > td[colspan]")].map(t => t.getAttribute("colspan")).join(" ") : "";
                 shown[el.id + " (hover)"] = seen(el) ? [el, ...el.querySelectorAll("[title]")].map(t => t.title).filter(Boolean).join(String.fromCharCode(10)) : "";
               }
             shown["#main scrollTop"] = String(document.querySelector("#main").scrollTop);
@@ -302,7 +328,12 @@ file static class ComposedPage
               for (const s of steps) {
                 step++;
                 if ("read" in s) { reading.readings.push({ name: s.read, ...look() }); continue; }
-                if ("scroll" in s) { const main = document.querySelector("#main"); main.scrollTop += s.scroll; main.dispatchEvent(new Event("scroll")); }
+                if ("scroll" in s) {
+                  const main = document.querySelector("#main"), was = main.scrollTop;
+                  main.scrollTop += s.scroll;
+                  if (main.scrollTop !== was) owed = true;
+                  main.dispatchEvent(new Event("scroll"));
+                }
                 else if ("send" in s) {
                   window.chrome.webview.dispatchEvent(new MessageEvent("message", { data: s.send }));
                   if (s === lastData) try { reading.took = data === s.send; } catch { reading.took = false; }

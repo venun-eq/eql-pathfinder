@@ -27,4 +27,4 @@ Releases ship themselves. Sessions only finish features (CLAUDE.md). docs/pipeli
   `ship.ps1` call, as the bare command, its output left as it is: in Windows PowerShell 5.1 a `2>&1` or other
   redirect turns npm's normal stderr into a
   stopping error, and the run ends after the website, before the NAS job, the checks and the notification (11-19,
-  0.10.17: the NAS step and the checks were run by hand from ship.ps1's own lines).
+  0.10.17: the NAS step and the checks were run by hand from ship.ps1's own lines). To send every waiting beta to everyone at once, the `lead` skill has the steps ("Sending everything to everyone by hand").

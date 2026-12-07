@@ -6,7 +6,7 @@ namespace EqlPathfinder.Engine.Tests;
 public sealed class HelpRoutesPages : IAsyncLifetime
 {
     internal PageRun Run { get; private set; } = null!;
-    public const string Example = "D4 at 40 earns 95 more T5-eq than D2 for each extra hour it takes. Balanced keeps D4 while that beats twice the farm rate (2 × 50 T5-eq/h = 100), so Balanced leaves D4 at 40.";
+    public const string Example = "D4 at 40 earns 95 more Major-eq than D2 for each extra hour it takes. Balanced keeps D4 while that beats twice the farm rate (2 × 50 Major-eq/h = 100), so Balanced leaves D4 at 40.";
 
     internal static async Task<JsonObject> Beta(bool beta, string? example)
     {
@@ -44,7 +44,7 @@ public class HelpRoutesPageTests(HelpRoutesPages pages) : IClassFixture<HelpRout
         Assert.Contains("know little", card);
         Assert.Contains("The math", card);
         var math = pages.Run.At("opened").Text("help-routes");
-        Assert.Contains("extra T5-eq ÷ extra hours", math);
+        Assert.Contains("extra Major-eq ÷ extra hours", math);
         Assert.Contains("at your 3rd visit it's half yours", math);
         Assert.Contains("Players who share are used where at least 2 of them have been", math);
         Assert.Contains("Travel between places comes from your logs", math);
@@ -57,7 +57,7 @@ public class HelpRoutesPageTests(HelpRoutesPages pages) : IClassFixture<HelpRout
     {
         var card = pages.Run.At("noExample").Text("help-routes");
         Assert.DoesNotContain("No example", card);   // the words are the engine's alone; the page adds none
-        Assert.DoesNotContain("more T5-eq for each extra hour", card);
+        Assert.DoesNotContain("more Major-eq for each extra hour", card);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class HelpRoutesPageTests(HelpRoutesPages pages) : IClassFixture<HelpRout
     [Fact]
     public async Task HelpsRoutesCardCarriesTheBetaTagUntilRoutesAreForEveryone()
     {
-        var beta = await HelpRoutesPages.Beta(true, HelpRoutesPages.Example); var all = await HelpRoutesPages.Beta(true, HelpRoutesPages.Example);
+        var beta = await HelpRoutesPages.Beta(true, HelpRoutesPages.Example); beta["settings"]!["routesForEveryone"] = false; var all = await HelpRoutesPages.Beta(true, HelpRoutesPages.Example);
         all["settings"]!["routesForEveryone"] = true;
         var run = (await PageRuns.AtOnce(h => h.Run("help", PageStep.Send(beta), PageStep.Read("tag"), PageStep.Send(all), PageStep.Read("noTag")))).Runs[0];
         Assert.Contains("beta", run.At("tag").Text("help-routes"));

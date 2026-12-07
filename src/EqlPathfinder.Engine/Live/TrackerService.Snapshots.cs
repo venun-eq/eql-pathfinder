@@ -53,12 +53,15 @@ public sealed partial class TrackerService
         var cur = s.Current;
         bool farming = IsFarmingMode(s.Level, CapNow);
 
-        VisitStats? curStats = cur != null ? VisitStats.From(cur, eff, o, isCurrent: true) : null;
+        var trios = Trios();   // one trio per visit, the one History shows (the inferred one when the visit has none)
+        VisitStats? curStats = cur != null ? VisitStats.From(cur, eff, o, isCurrent: true, roster: s.Roster, trio: TrioOf(cur, trios)) : null;
         double? cost = curStats is { LevelsPerHour: { } clv, T5PerHour: { } ct5 } && !farming
             ? RouteAnalysis.CostPerLevel(farmRate, ct5, clv) : null;
         PaceCheck? pace = CachedPaceOf(cur, curStats, farming, history.Count, now);
 
-        double? levelPct = s.LevelPositionKnown ? Math.Min(100, s.KillPercentInLevel) : null;
+        var place = PlaceInLevel();
+        var trioNow = TrioNow;
+        double? levelPct = place?.Percent;
         double? nextLevelMin = EstimateNextLevelMinutes(farming, levelPct, curStats, pace);
         var where = NowFor(o.Route, o.Routes);   // the one answer for where you are: the header and Next read it
         var jv = BuildActiveJourneyView(where, Journeys(), CapNow);
@@ -69,7 +72,7 @@ public sealed partial class TrackerService
         // At the cap the session is farming: a relevel crawl in the same place just before it (started below the cap) is not part of it.
         var session = SessionStats.CurrentSession(chain, 30, s.Level is { } sl && sl >= CapNow ? v => v.LevelStart is not { } ls || ls >= o.CapOn(v.Start, ls) : null);
         var sessionDrops = session.SelectMany(v => v.HighTier).OrderByDescending(d => d.Time).ToList();
-        var recent = history.AsEnumerable().Reverse().Take(6).Select(v => VisitStats.From(v, eff, o)).ToList();
+        var recent = history.AsEnumerable().Reverse().Take(6).Select(v => VisitStats.From(v, eff, o, roster: s.Roster, trio: TrioOf(v, trios))).ToList();
 
         bool notKnown = LoadoutOn.IsNotKnown(s.Loadout);
         var effectiveNext = notKnown && next != null
@@ -79,10 +82,10 @@ public sealed partial class TrackerService
             _logs.Name, s.Level, s.Trio, s.Race, s.Zone, s.LastTime,
             s.LastTime is { } t && (now - t).TotalMinutes > 5, _importing, _importPercent,
             farming ? "farming" : "leveling", curStats, cost, notKnown ? null : pace, levelPct, nextLevelMin,
-            effectiveNext, jv, SessionStats.From(session, eff, o), sessionDrops, recent, _highTier.ToList(),
+            effectiveNext, jv, SessionStats.From(session, eff, o, s.Roster, v => TrioOf(v, trios)), sessionDrops, recent, _highTier.ToList(),
             s.Looted.T5(o.FragmentValue), s.Looted.HighTierT5(o.FragmentValue), o.FragmentValue, s.Loadout,
             curStats != null && !farming ? where.TryForCrawl(cur!.BaseZone, cur.Difficulty, cur.LevelStart, s.Level) : null)
-        { CapNotOwned = CapNotOwned, OnRoute = where.Route != null };
+        { LevelFloor = place?.Floor == true, LevelEstimated = place?.Estimated == true || trioNow.State == "bestEffort", TrioNow = trioNow, CapNotOwned = CapNotOwned, OnRoute = where.Route != null, Ahead = where.Route != null && !farming && !notKnown && s.Level is { } al && al < CapNow ? where.Next : [] };
     }
 
     private bool IsFarmingMode(int? level, int levelCap) => ModeSetting switch
@@ -133,7 +136,7 @@ public sealed partial class TrackerService
         var last = finished ?? history.LastOrDefault(RouteAnalysis.Usable);
         if (last != null && last.Difficulty != null && (Now - last.EndTime).TotalHours < 6)
         {
-            lastStats = VisitStats.From(last, last.EndTime, o);
+            lastStats = VisitStats.From(last, last.EndTime, o, roster: s.Roster, trio: TrioOf(last, Trios()));
             judged = Judge(last, lastStats);
             // The ranking is among the visits its usual is made of, so it shows only when there is a usual.
             if (judged?.Farm is { Rank: { } rank0 } fp)
@@ -177,7 +180,7 @@ public sealed partial class TrackerService
         var snap = BuildSnapshot();
         double farmRate = FarmRateNow();
         if (v == null) return snap;
-        var stats = VisitStats.From(v, v.EndTime, o) with { State = "in progress" };
+        var stats = VisitStats.From(v, v.EndTime, o, roster: _engine.State.Roster) with { State = "in progress" };
         var pace = PaceOf(v, stats);
         double? cost = !farming && stats is { LevelsPerHour: { } slv, T5PerHour: { } st5 } ? RouteAnalysis.CostPerLevel(farmRate, st5, slv) : null;
         return snap with

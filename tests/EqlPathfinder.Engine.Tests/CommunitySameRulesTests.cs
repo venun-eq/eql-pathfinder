@@ -81,7 +81,7 @@ public class CommunitySameRulesTests
         Assert.Equal(app.Deaths, job.Deaths);
         Assert.Equal(app.Completed, job.Completed);
         Assert.Equal(app.Dps, job.Dps, 1);
-        // The job publishes motes and fragments apart; at the player's own fragment value they add up to the app's T5-eq.
+        // The job publishes motes and fragments apart; at the player's own fragment value they add up to the app's Major-eq.
         Assert.Equal(app.T5, job.Loot!.MoteT5 + o.FragmentValue * job.Loot.FragmentT5, 3);
     }
 

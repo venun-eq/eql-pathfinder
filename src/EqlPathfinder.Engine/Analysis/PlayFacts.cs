@@ -20,7 +20,7 @@ public sealed class PlayFacts
     private readonly List<(DateTime Start, DateTime End)> _bonus;
 
     private PlayFacts(IReadOnlyList<Visit> visits, Roster roster, IReadOnlyDictionary<string, int>? spellClasses,
-        IReadOnlyDictionary<string, (int Kills, int Party)> party, IEnumerable<BonusXpSpan>? bonus = null)
+        IReadOnlyDictionary<string, (int Kills, int Party)> party, IEnumerable<BonusXpSpan>? bonus = null, IReadOnlyList<LoadoutStint>? stints = null, IReadOnlyDictionary<int, string>? segmentTrios = null)
     {
         Visits = visits.OrderBy(v => v.Start).ToList();
         _bonus = (bonus ?? []).Select(b => (b.Start, b.End)).ToList();
@@ -29,10 +29,10 @@ public sealed class PlayFacts
         _party = party;
         // The instances' trios are worked out among instances alone: an open-world visit between two crawls would otherwise fill back
         // or carry its own slot's trio into them, and the trio and rank a shared crawl or hunt carries would move (open-world-visits, decision 6).
-        var calls = TrioInference.Attribute(Visits.Where(v => !v.OpenWorld).ToList(), spellClasses);
+        var calls = TrioInference.Attribute(Visits.Where(v => !v.OpenWorld).ToList(), spellClasses, roster, stints, Visits, segmentTrios);
         if (Visits.Any(v => v.OpenWorld))
         {
-            var all = TrioInference.Attribute(Visits, spellClasses);
+            var all = TrioInference.Attribute(Visits, spellClasses, roster, stints, Visits, segmentTrios);
             foreach (var v in Visits.Where(v => v.OpenWorld)) calls[v.Id] = all[v.Id];
         }
         Calls = calls;
@@ -42,9 +42,13 @@ public sealed class PlayFacts
     /// <param name="visits">Every visit (the live one too); they're kept in start order.</param>
     /// <param name="spellClasses">The game's spell → classes table, or null without it (trios are then the plain attribution).</param>
     /// <param name="party">Kills and party-experience kills per visit, or null when unknown (nothing grouped).</param>
+    /// <param name="forPages">
+    /// True for the pages and the meter: a visit that opened before any /who takes the trio of the next /who, or the one a reincarnation named
+    /// (<see cref="TrioInference.Attribute"/>). False (the default) is what sharing sends, which stays as it was until the one-trio-timeline row.
+    /// </param>
     public static PlayFacts From(IReadOnlyList<Visit> visits, EngineState state, IReadOnlyDictionary<string, int>? spellClasses = null,
-        IReadOnlyDictionary<string, (int Kills, int Party)>? party = null) =>
-        new(visits, state.Roster, spellClasses, party ?? new Dictionary<string, (int, int)>(), state.BonusXp);
+        IReadOnlyDictionary<string, (int Kills, int Party)>? party = null, bool forPages = false) =>
+        new(visits, state.Roster, spellClasses, party ?? new Dictionary<string, (int, int)>(), state.BonusXp, forPages ? state.Stints : null, forPages ? state.SegmentTrios : null);
 
     /// <summary>
     /// Whether play from <paramref name="start"/> to <paramref name="end"/> touched a bonus-XP event: its levels came faster
@@ -61,10 +65,19 @@ public sealed class PlayFacts
     /// <summary><see cref="Calls"/> as (trio, race).</summary>
     public IReadOnlyDictionary<string, (string? Trio, string? Race)> Pairs { get; }
 
+    /// <summary>Which trio was playing when: each visit's trio from its start, and the loadout rows (a null trio: not known), for the fight meter.</summary>
+    public TrioTimeline Timeline(IEnumerable<LoadoutStint> stints) => new(Visits.Select(v => (v.Start, Trio: Trio(v.Id).Trio))
+        .Where(x => x.Trio != null).Select(x => (x.Start, (string?)x.Trio)).Concat(stints.Select(x => (x.From, x.Trio))));
+
     public TrioCall Trio(string visitId) => Calls.GetValueOrDefault(visitId) ?? NoTrio;
 
     /// <summary>Kills and how many of them gave party experience.</summary>
     public (int Kills, int Party) Party(string visitId) => _party.GetValueOrDefault(visitId);
+
+    /// <summary>A visit played in a group: half or more of its kills gave party experience. The one rule Ask, History's kinds and the crawl matrix read.</summary>
+    public const double GroupedFrom = 0.5;
+
+    public static bool IsGrouped(double partyShare) => partyShare >= GroupedFrom;
 
     /// <summary>The share of a visit's kills that gave party experience (0 when it had none).</summary>
     public double PartyShare(string visitId) => Party(visitId) is var (k, p) && k > 0 ? p / (double)k : 0;

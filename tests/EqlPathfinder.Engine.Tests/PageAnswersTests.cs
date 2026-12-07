@@ -135,10 +135,10 @@ public class PageAnswersTests
         var now = DateTime.Now;
         var one = DropBanner.Of([Drop(LootKind.Fragment, MoteTier.Grand, 1, "Reward Chest", now)], 1.6);
         Assert.Equal("★ Fragment of Grand Potential", one.Title);
-        Assert.Equal("12.8 T5-eq · Reward Chest", one.Detail);
+        Assert.Equal("12.8 Major-eq · Reward Chest", one.Detail);
         var many = DropBanner.Of([Drop(LootKind.Mote, MoteTier.Greater, 1, "Reward Chest", now), Drop(LootKind.Mote, MoteTier.Grand, 2, "Reward Chest", now)], 1.6);
-        Assert.Equal("★ 2 drops above T5 · 18 T5-eq", many.Title);
-        Assert.Equal("Mote of Grand Potential ×2 · 16 T5-eq · Reward Chest\nMote of Greater Potential · 2 T5-eq · Reward Chest", many.Detail);
+        Assert.Equal("★ 2 drops above Major · 18 Major-eq", many.Title);
+        Assert.Equal("Mote of Grand Potential ×2 · 16 Major-eq · Reward Chest\nMote of Greater Potential · 2 Major-eq · Reward Chest", many.Detail);
     }
 
     [Fact]

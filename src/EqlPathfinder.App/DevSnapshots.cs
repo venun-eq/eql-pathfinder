@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using EqlPathfinder.Engine.Analysis;
 using EqlPathfinder.Engine.IO;
 using EqlPathfinder.Engine.Live;
 using EqlPathfinder.Engine.Model;
@@ -24,6 +25,62 @@ internal static class DevSnapshots
     /// <summary>The same crawl cut after its 5th kill and not finished: every rate null, the verdicts "early", as the engine sends it.</summary>
     private static System.Text.Json.Nodes.JsonNode? NewPlannerView(TrackerService svc, EqlPathfinder.Engine.Analysis.CampaignPlan plan, EqlPathfinder.Engine.Analysis.PlannerInput input) =>
         JsonSerializer.SerializeToNode(svc.ReincarnationData(plan, svc.History(5000), input), PageJson.Options)!["campaign"];
+
+    /// <summary>The four boards of Plan → Leveling's shots, made by <see cref="LevelingBoard.Of"/> and <see cref="BoardPage.Of"/> from made-up members: what the engine sends.</summary>
+    private static IEnumerable<(string Name, string Json)> LevelingBoards()
+    {
+        var today = new DateOnly(2026, 12, 1);
+        var t0 = new DateTime(2026, 11, 20, 12, 0, 0);
+        MemberState Cls(string n, int l, string? trio = null, DateTime? reinc = null) => new(n, false, l, 1, true, reinc, trio, trio == null ? null : t0);
+        string Page(BoardInput i, int then, bool made, DateOnly? kunark = null) =>
+            JsonSerializer.Serialize(BoardPage.Of(LevelingBoard.Of(i), kunark, i.HoursPerDay, then, made), PageJson.Options);
+        PaceAt Pace(Func<string, int, PaceSource> source) => (trio, l) => new LevelPace(0.1 + l * 0.0065, source(trio, l));
+        var fresh = new DateTime(2026, 11, 25, 12, 0, 0);
+        const string Old = "BRD/DRU/WAR", Enc = "ENC/MAG/NEC";
+        var mixed = new List<MemberState>
+        {
+            new("High Elf", true, 1, 0, true, null, null, null),
+            Cls("BER", 1, reinc: fresh), Cls("PAL", 1, reinc: fresh), Cls("ROG", 1, reinc: fresh),
+            Cls("DRU", 34, Old), Cls("BRD", 34, Old), Cls("WAR", 50, Old), Cls("CLR", 50, Old),
+            Cls("ENC", 38, Enc), Cls("MAG", 38, Enc), Cls("NEC", 38, Enc),
+        };
+        var mixedIn = new BoardInput(50, mixed, "BER/PAL/ROG", Pace((k, _) => k == Enc ? PaceSource.Shared : PaceSource.You), today, 3.8, new DateOnly(2026, 12, 8),
+            HoursToGo: 9.5, HoursToGoSource: PaceSource.Home);
+        yield return ("lvMixed", Page(mixedIn, 14, true, new DateOnly(2026, 12, 8)));
+        // trio-edits-page: the player moved row 2 up, and ENC (changed to ENC/SHM/WIZ) earned on ENC/MAG/NEC, so it left that trio.
+        var movedIn = mixedIn with { Edits = (LevelingBoard.Move(mixedIn, 2, up: true) ?? new BoardEdits()) with { Trios = [new TrioChoice("ENC", "ENC/SHM/WIZ", 34, 1)] } };
+        yield return ("lvMoved", Page(movedIn, 14, true, new DateOnly(2026, 12, 8)));
+        // Change… open on ENC's row (the mock-up's): ENC is the only class below 50 on ENC/MAG/NEC, DRU and BRD are the only ones on WAR/DRU/BRD, so BRD/DRU/ENC
+        // is the cheaper trio the engine itself picks for that row.
+        const string War = "BRD/DRU/WAR";
+        var chg = new List<MemberState>
+        {
+            new("High Elf", true, 1, 0, true, null, null, null),
+            Cls("BER", 1, reinc: fresh), Cls("PAL", 1, reinc: fresh), Cls("ROG", 1, reinc: fresh),
+            Cls("DRU", 34, War), Cls("BRD", 34, War), Cls("WAR", 50, War),
+            Cls("ENC", 38, Enc), Cls("MAG", 50, Enc), Cls("NEC", 50, Enc),
+            Cls("SHM", 44, "CLR/SHM/WIZ"), Cls("CLR", 50, "CLR/SHM/WIZ"), Cls("WIZ", 50, "CLR/SHM/WIZ"),
+        };
+        var chgIn = new BoardInput(50, chg, "BER/PAL/ROG", Pace((_, _) => PaceSource.You), today, 3.8, new DateOnly(2026, 12, 8), HoursToGo: 9.5, HoursToGoSource: PaceSource.Home);
+        int chgRow = LevelingBoard.Of(chgIn).Rows.First(r => r.Trio == Enc).Number;
+        var pick = LevelingBoard.Pick(chgIn, chgRow) ?? throw new InvalidOperationException("the made-up paces leave no cheaper trio for the Change… shot");
+        var pickCodes = pick.Split('/').ToList();
+        yield return ("lvChange", JsonSerializer.Serialize(new
+        {
+            number = chgRow,
+            trio = pick,
+            board = BoardPage.Of(LevelingBoard.Of(chgIn), new DateOnly(2026, 12, 8), 3.8, 14, true),
+            answer = BoardPage.Preview(LevelingBoard.Change(chgIn, chgRow, pickCodes), chgRow, pickCodes, new DateOnly(2026, 12, 8), 3.8, 14, true),
+        }, PageJson.Options));
+        var first = new List<MemberState> { new("High Elf", true, 1, 0, true, null, null, null), Cls("BER", 1, reinc: fresh), Cls("PAL", 1, reinc: fresh), Cls("ROG", 1, reinc: fresh) };
+        yield return ("lvNew", Page(new BoardInput(50, first, "BER/PAL/ROG", Pace((_, _) => PaceSource.Shared), today), 0, false));
+        var names = new[] { "BER", "PAL", "ROG", "WAR", "CLR", "DRU", "BRD", "ENC", "MAG", "NEC", "RNG", "SHD", "SHM", "MNK", "BST", "WIZ" };
+        var trios = new[] { "BER/PAL/ROG", "CLR/DRU/WAR", "BRD/ENC/MAG", "NEC/RNG/SHD", "MNK/SHM/WIZ" };
+        var kunark = names.Select((n, i) => Cls(n, 50, trios[Math.Min(4, i / 3)])).Append(new MemberState("High Elf", true, 50, 0, true, null, "BER/PAL/ROG", t0)).ToList();
+        yield return ("lvKunark", Page(new BoardInput(55, kunark, "BER/PAL/ROG", null, today, 3.8, null, new HashSet<string> { "BER", "PAL", "ROG", "HIE" }), 14, true));
+        var capped = names.Select(n => Cls(n, 50, "BER/PAL/ROG")).Append(new MemberState("High Elf", true, 50, 0, true, null, null, null)).ToList();
+        yield return ("lvCapped", Page(new BoardInput(50, capped, null, null, today, 3.8), 14, true));
+    }
 
     private static LiveSnapshot NoRateYet(LiveSnapshot s) => s.Current == null ? s : s with
     {
@@ -128,7 +185,7 @@ internal static class DevSnapshots
         ? d with { Level = 22, Next = n with { Options = [new EqlPathfinder.Engine.Live.NextOption("Crushbone D4", 5.5, 40, null, 1, null, false, 0, "a try · to 24 · ≈ 11 min a level")] } }
         : s;
 
-    /// <summary>The leveling crawl on pace with a normal XP per kill: green Kill speed and XP per kill, grey Levels/h and T5-eq/h (the real database has no usual to show it).</summary>
+    /// <summary>The leveling crawl on pace with a normal XP per kill: green Kill speed and XP per kill, grey Levels/h and Major-eq/h (the real database has no usual to show it).</summary>
     private static LiveSnapshot PaceLeveling(LiveSnapshot s) => s.Current == null || s.Pace == null ? s : s with
     {
         Current = s.Current with { Completed = false, Kills = 60, LevelsPerHour = 2.6, KillsPerMinute = 3.9, T5PerHour = 41 },
@@ -140,7 +197,7 @@ internal static class DevSnapshots
         },
     };
 
-    /// <summary>A farming crawl 30% under its usual: the T5-eq/h bar red, Kills/min grey.</summary>
+    /// <summary>A farming crawl 30% under its usual: the Major-eq/h bar red, Kills/min grey.</summary>
     private static LiveSnapshot FarmingLess(LiveSnapshot s) => s.Current == null || s.Pace?.Farm == null ? s : s with
     {
         Current = s.Current with { Completed = false, Kills = 60, T5PerHour = (s.Pace.Farm.Usual ?? 40) * 0.7 },
@@ -148,7 +205,7 @@ internal static class DevSnapshots
     };
 
     /// <summary>
-    /// A D4 crawl below the cap with no usual yet, 1 of 3 earlier visits (overlay-levels-wording): judged by T5-eq/h, with Levels/h
+    /// A D4 crawl below the cap with no usual yet, 1 of 3 earlier visits (overlay-levels-wording): judged by Major-eq/h, with Levels/h
     /// under it, grey and no tick, and Compact showing both.
     /// </summary>
     private static LiveSnapshot MotesLeveling(LiveSnapshot s)
@@ -168,7 +225,7 @@ internal static class DevSnapshots
         };
     }
 
-    /// <summary>The same crawl just ended, 30% over a usual of 4 visits: the done card's Levels/h row under T5-eq/h.</summary>
+    /// <summary>The same crawl just ended, 30% over a usual of 4 visits: the done card's Levels/h row under Major-eq/h.</summary>
     private static LiveSnapshot DoneMotesLeveling(LiveSnapshot s)
     {
         var m = MotesLeveling(s);
@@ -242,7 +299,7 @@ internal static class DevSnapshots
         },
     };
 
-    /// <summary>A farming visit that just ended at the cap, a fifth under its usual: the done card's T5-eq/h bar takes the verdict's colour, and the bar it filled shows under it (at-cap-levels).</summary>
+    /// <summary>A farming visit that just ended at the cap, a fifth under its usual: the done card's Major-eq/h bar takes the verdict's colour, and the bar it filled shows under it (at-cap-levels).</summary>
     private static LiveSnapshot DoneFarming(LiveSnapshot s) => s.Current == null || s.Pace?.Farm == null ? s : s with
     {
         Current = null,
@@ -291,6 +348,12 @@ internal static class DevSnapshots
         protected override void OnStartup(StartupEventArgs e) { }
     }
 
+    private sealed class PreviewClock(DateTime local) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local)).ToUniversalTime();
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
+    }
+
     public static void Run(string[] args)
     {
         var outDir = args[1];
@@ -304,7 +367,10 @@ internal static class DevSnapshots
         using var store = new PathfinderStore(db);
         options.Expansions = TrackerService.OwnershipNow(null, store, settings.OwnedExpansions);   // the data folder's answer, as the app reads it (a render never re-reads a "not owned" history as assumed)
         var logs = LogDiscovery.FindCharacters(LogsDir)[0];
-        using var svc = new TrackerService(store, logs, options);
+        // EQLPATHFINDER_PREVIEW_NOW="yyyy-MM-dd HH:mm": the tracker's clock (a made-up log on a day the game's expansions are in force).
+        TimeProvider? clock = DateTime.TryParse(Environment.GetEnvironmentVariable("EQLPATHFINDER_PREVIEW_NOW"), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var nowAt) ? new PreviewClock(nowAt) : null;
+        using var svc = new TrackerService(store, logs, options, clock);
         if (svc.NeedsRebuild || !svc.HasHistory) svc.ImportHistoryAsync().GetAwaiter().GetResult();
         svc.WaitForGameData(TimeSpan.FromSeconds(30));
         // With the live community file, as a beta copy has it (a developer check, so reading it over the network is fine).
@@ -342,7 +408,7 @@ internal static class DevSnapshots
             ("early-try", "Standard", TryNext(svc.PreviewAsCurrent(false))),
             ("farming-less", "Standard", FarmingLess(svc.PreviewAsCurrent(true))),
             ("done-farming", "Detailed", DoneFarming(svc.PreviewAsCurrent(true))),
-            // Leveling through a farmed difficulty below the cap (overlay-levels-wording): Levels/h stays under T5-eq/h; the no-usual notes count "N of 3".
+            // Leveling through a farmed difficulty below the cap (overlay-levels-wording): Levels/h stays under Major-eq/h; the no-usual notes count "N of 3".
             ("motes-leveling-standard", "Standard", MotesLeveling(svc.PreviewAsCurrent(false))),
             ("motes-leveling-compact", "Compact", MotesLeveling(svc.PreviewAsCurrent(false))),
             ("early-motes-leveling", "Standard", NoRateYet(MotesLeveling(svc.PreviewAsCurrent(false)))),
@@ -352,6 +418,7 @@ internal static class DevSnapshots
             ("rows-d4", "Standard", RowsD4(svc.PreviewAsCurrent(false), false)),
             ("rows-d4-compact", "Compact", RowsD4(svc.PreviewAsCurrent(false), false)),
             ("rows-d4-route", "Standard", RowsD4(svc.PreviewAsCurrent(false), true)),
+            ("chest", "Standard", RowsD4(svc.PreviewAsCurrent(false), true) with { LevelPercent = 52, NextLevelMinutes = 21, LevelEstimated = true }),   // chest-xp-in-the-level: the bar and the minutes count the chest
             ("rows-d4-route-shared", "Standard", RowsD4Shared(svc.PreviewAsCurrent(false))),
             ("rows-d0", "Standard", RowsD0(svc.PreviewAsCurrent(false), false)),
             ("rows-d0-route", "Standard", RowsD0(svc.PreviewAsCurrent(false), true)),
@@ -360,9 +427,18 @@ internal static class DevSnapshots
             // A loadout the app hasn't met (current-loadout): "loadout not known", no ticks, no verdict; between crawls with no level, one line.
             ("not-known", "Standard", NotKnown(svc.PreviewAsCurrent(false), null)),
             ("not-known-nolevel", "Standard", NotKnown(DoneLeveling(svc.PreviewAsCurrent(false)), null)),
+            // per-character-xp: the trio on is unknown (a class changed, no /who yet): no percent, "% after a /who"; and a best-effort trio, "next ≈ 21 min".
+            ("unknown", "Standard", RowsD4(svc.PreviewAsCurrent(false), false) with { LevelPercent = null, NextLevelMinutes = null, TrioNow = new EqlPathfinder.Engine.Tracking.TrioNow("unknown", null, null, true, false, 7, 50) }),
+            ("best-effort", "Standard", RowsD4(svc.PreviewAsCurrent(false), false) with { LevelPercent = 40, NextLevelMinutes = 21, LevelEstimated = true, TrioNow = new EqlPathfinder.Engine.Tracking.TrioNow("bestEffort", "carried", ["SHD", "WIZ", "ENC"], true, false, 0, 0) }),
             ("open-world", "Standard", OpenWorldNow(svc.PreviewAsCurrent(false))),
             ("open-world-left", "Detailed", OpenWorldLeft(svc.PreviewAsCurrent(false))),
             ("waiting", "Standard", NothingYet(svc.PreviewAsCurrent(false))),
+            ("waiting-route", "Standard", NothingYet(svc.PreviewAsCurrent(false)) with { Level = 38, Ahead = [new("Castle of Mistmoore D0", 38, 42, MinutesPerLevel: 18, Why: "players who share: 2 runs at 38"), new("Kedge Keep D2", 42, 50, MinutesPerLevel: 20)] }),
+            // stops-read-in-runs: Next in runs before a crawl (one run to 43, then a guess of two), a hunt first, and the level row on the route during a crawl.
+            ("waiting-runs", "Standard", NothingYet(svc.PreviewAsCurrent(false)) with { Level = 41, OnRoute = true, Journey = new EqlPathfinder.Engine.Live.JourneyView("Warrior/Cleric/Paladin", null, 41, 50, 2, 3.3, "on your route"), Ahead = RunsDemo.Ahead(false) }),
+            ("waiting-hunt", "Standard", NothingYet(svc.PreviewAsCurrent(false)) with { Level = 22, Ahead = RunsDemo.Ahead(true) }),
+            ("leveling-runs", "Standard", RowsD4(svc.PreviewAsCurrent(false), true)),
+            ("waiting-route-compact", "Compact", NothingYet(svc.PreviewAsCurrent(false)) with { Level = 38, Ahead = [new("Castle of Mistmoore D0", 38, 42, MinutesPerLevel: 18), new("Kedge Keep D2", 42, 50, MinutesPerLevel: 20)] }),
             ("logoff-compact", "Compact", snap),
             ("logoff-standard", "Standard", snap),
         };
@@ -373,7 +449,7 @@ internal static class DevSnapshots
             ov.Update(s);
             if (name == "now-detailed")
             {
-                // A Reward Chest with two drops above T5 arriving in the same second.
+                // A Reward Chest with two drops above Major arriving in the same second.
                 ov.ShowDrop(new HighTierDrop { Kind = LootKind.Mote, Tier = MoteTier.Greater, Count = 1, Source = "Reward Chest", Time = DateTime.Now }, 1.6);
                 ov.ShowDrop(new HighTierDrop { Kind = LootKind.Mote, Tier = MoteTier.Grand, Count = 1, Source = "Reward Chest", Time = DateTime.Now }, 1.6);
             }
@@ -530,14 +606,16 @@ internal static class DevSnapshots
         var player = new AppSettings();
         WelcomeWindow.MarkTourFinished(player);
         var pageSettings = App.SettingsForPage(player, overlaysLocked: false, arranging: false, version: "0.4.0", pendingUpdate: null,
-            updatesEnabled: true, gameRunning: true, onBetaBuild: false, campaignAnswered: 0, updateCheck: null, whatsNew: null) with
+            updatesEnabled: true, gameRunning: true, onBetaBuild: false, campaignAnswered: 0, levelingAnswered: 0, updateCheck: null, whatsNew: null) with
         { LogsDir = LogsDir, Character = logs.Key };
         var json = JsonSerializer.Serialize(PageData.Build(svc, snap, demoPlan, pageSettings), PageJson.Options);
         // The beta's Home (compare-by-band): the same page data built as a beta copy on a beta build, only its reinc.bandHome kept.
         var bandJson = JsonSerializer.Serialize(PageData.Build(svc, snap, demoPlan, pageSettings with { Beta = true, OnBetaBuild = true }), PageJson.Options);
         var bandReinc = JsonDocument.Parse(bandJson).RootElement.GetProperty("reinc");
         var bandDemo = bandReinc.TryGetProperty("bandHome", out var bh) ? bh.GetRawText() : "null";
+        if (Environment.GetEnvironmentVariable("EQLPATHFINDER_PREVIEW_BAND") is { Length: > 0 } bandFile && File.Exists(bandFile)) bandDemo = File.ReadAllText(bandFile);   // a route ahead from a file (a test's made-up relevel), for a log with none
         var nowDemo = bandReinc.TryGetProperty("now", out var nd) ? nd.GetRawText() : "null";   // the answer as the engine sends it
+        var raceDemos = LevelRaceDemos(bh.ValueKind == JsonValueKind.Object ? bh : null);
         // Loot's rows as the window answers the page's "loot" (MainWindow.SendLoot): an answer, not part of the page data.
         var lootMsg = JsonSerializer.Serialize(new { kind = "loot", rows = svc.AllLootCompact() }, PageJson.Options);
         var web = Path.Combine(AppContext.BaseDirectory, "web");
@@ -585,7 +663,7 @@ internal static class DevSnapshots
         // so here they go only to the stand-in (it alone keeps what's posted) and never arrive twice. Nothing is caught: a
         // listener that throws shows in the console, as it would in the app.
         html = html.Replace("</body>", $"<script>window.shareDemo = {shareDemo}; window.askDemo = {askDemo}; window.upgradeDemo = {upgradeDemo}; " +
-            $"window.upgradeCopies = {upgradeCopies}; window.campDemo = {campDemo}; window.bandDemo = {bandDemo}; window.nowDemo = {nowDemo}; window.previewMessages = [{json}, {lootMsg}]; " +
+            $"window.upgradeCopies = {upgradeCopies}; window.campDemo = {campDemo}; window.bandDemo = {bandDemo}; window.nowDemo = {nowDemo}; window.raceDemos = {raceDemos}; window.previewMessages = [{json}, {lootMsg}]; " +
             "if (window.chrome.webview.posted) for (const m of window.previewMessages) window.chrome.webview.dispatchEvent(new MessageEvent(\"message\", { data: m }));</script></body>");
         File.WriteAllText(Path.Combine(outDir, "preview.html"), html);
         Directory.CreateDirectory(Path.Combine(outDir, "fonts"));
@@ -651,10 +729,16 @@ internal static class DevSnapshots
             await core.ExecuteScriptAsync("data.route = " + DemoRoute + "; askState.q = 'level'; askAnswer = window.askDemo['level']; routeOther = true; show('ask'); renderAsk(); document.querySelector('#main').scrollTop = 0");
             await core.ExecuteScriptAsync("document.querySelector('[data-route-use]').scrollIntoView({ block: 'center' })");
             await shot("ask-route");
+            // The guard (route-total-says-how-far): numbers all the way, so the way cards read "all the way" with no extra line.
+            await core.ExecuteScriptAsync("document.querySelector('[data-route-choice]')?.scrollIntoView({ block: 'center' })");
+            await shot("ask-route-ways");
             await core.ExecuteScriptAsync("routeOther = false; renderAsk(); document.querySelector('#main').scrollTop = 520");
             await shot("ask-route-pins");
             await core.ExecuteScriptAsync("document.querySelector('#main').scrollTop = 1500");
             await shot("ask-route-legs");
+            // Every stop says why (stop-says-why), made-up counts: your visits, shared runs with a next best way, and both.
+            await core.ExecuteScriptAsync("routeOther = false; data.route.legs.forEach((l, i) => { if (l.run || l.token) return; l.why = i % 3 === 1 ? 'your 6 visits here' : i % 3 === 2 ? `your 3 visits here · players who share: 9 runs at level ${l.from}` : `players who share: 2 runs at level ${l.from}, both solo · most at ${Math.max(l.from, l.to - 3)}–${l.to}`; l.nextBest = i % 3 === 0 && !l.pinned && !l.try ? 'Befallen D0 18–21, then Castle of Mistmoore D0 from 21 · +20 min' : null; }); renderAsk(); document.querySelector('#main').scrollTop = 520");
+            await shot("ask-route-why");
             // A token fit that saves time reads "N min quicker ... with the token"; with Fit the rest off no card has a token line.
             await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; routeNote = null; routeRange = null; routeOther = false; data.route = " + DemoRoute + "; data.route.token.extraHours = -5 / 60; data.route.hours = 8.32; demoFill(data.route); renderAsk(); document.querySelector('.rcards').scrollIntoView()");
             await shot("ask-route-token-quicker");
@@ -669,6 +753,20 @@ internal static class DevSnapshots
             await shot("ask-route-ding");
             await core.ExecuteScriptAsync("document.querySelector('.askbar').scrollIntoView()");
             await shot("ask-route-ding-legs");
+            // A whole clear is more than a level: the run's segment covers the levels it plays (to the level it reaches), the next leg starts there; under a level it reads 90% at most; across 50 it says the rest is banked.
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; data.route = " + DemoRoute + "; " + SpanDemoScript("hate", 2, "One run at {f} · reaches {t}") + " routeOther = false; renderAsk(); document.querySelector('.askbar').scrollIntoView()");
+            await shot("ask-route-token-over");
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; data.route = " + DemoRoute + "; " + RunDemoScript.Replace("70% of a level", "90% of a level").Replace("less = 0.7", "less = 0.9") + " routeOther = false; renderAsk(); document.querySelector('.askbar').scrollIntoView()");
+            await shot("ask-route-token-under");
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; data.route = " + DemoRoute + "; " + SpanDemoScript("last", 2, "One run at {f} · reaches {t} · the rest is banked in {t}'s bar") + " routeOther = false; renderAsk(); document.querySelector('.askbar').scrollIntoView()");
+            await shot("ask-route-token-cap");
+            // The cap run with its time borrowed (a guess from crawls at other places) at 767 px: the longest line and the "≈" on the time.
+            var capWide = Window!.Width;
+            Window!.Width = 767;
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; data.route = " + DemoRoute + "; " + SpanDemoScript("last", 2, "One run at {f} · reaches {t} · the rest is banked in {t}'s bar") + " routeOther = false; (data.route.legs.find(l => l.run) || {}).source = 'a guess from your crawls at other places near level 48'; (data.route.legs.find(l => l.run) || {}).ratesRough = true; renderAsk(); document.querySelector('.askbar').scrollIntoView()");
+            await Task.Delay(300);
+            await shot("ask-route-token-cap-narrow");
+            Window!.Width = capWide;
             // The same run at 1,150 px and 150% scaling (767 px of page): the strip and the legs stay readable.
             var wideBefore = Window!.Width;
             Window!.Width = 767;
@@ -687,6 +785,10 @@ internal static class DevSnapshots
             // A new player (no finished relevel, nothing saved): Balanced, the token at 0 of 5, a pin with no numbers, travel a guess.
             await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; routeNote = null; data.route = " + NewPlayerRoute + "; " + NewPlayerWorld + " renderAsk(); document.querySelector('.rcards').scrollIntoView()");
             await shot("ask-route-new-player");
+            // Picked Like you play with no finished relevel: its card is gold, reading as Fastest until one is finished.
+            await core.ExecuteScriptAsync("data.route = Object.assign(" + NewPlayerRoute + ", { savedChoice: 'likeYouPlay', savedName: 'Like you play', neverChose: false, like: null }); " + NewPlayerWorld + " routeDraft = null; routePrev = null; renderAsk(); document.querySelector('.rcards').scrollIntoView()");
+            await shot("ask-route-like-no-relevel");
+            await core.ExecuteScriptAsync("data.route = " + NewPlayerRoute + "; " + NewPlayerWorld + " routeDraft = null; routePrev = null; renderAsk()");
             await core.ExecuteScriptAsync("document.querySelector(\"[aria-label^='Try a place']\").scrollIntoView()");
             await shot("ask-route-new-player-legs");
             // Routes try places you know little, and See the world (routes-explore): made-up numbers on the demo route, the engine's words as the page draws them.
@@ -700,8 +802,15 @@ internal static class DevSnapshots
             await shot("ask-route-world-legs");
             await core.ExecuteScriptAsync("data.route = " + DemoRoute + "; (() => { const r = data.route; r.choice = 'seeTheWorld'; r.name = 'See the world'; r.tryOn = true; r.tryPrice = null; r.world = { choice: 'seeTheWorld', token: null, kind: 'known', hours: 8.4, t5: 355, words: \"You know every place with numbers at 1–50: Balanced's route\", less: null }; r.worldNow = { kind: 'known', why: \"Every place with numbers at these levels has 3 or more of your visits, so this is Balanced's route. New places join it as players who share bring their numbers.\", routeLine: \"See the world (Balanced's places for now)\" }; r.legs.forEach(l => { l.know = 'been 12 times'; l.source = 'your visits'; l.price = null; l.note = null; }); r.hours = 8.4; r.t5 = 355; demoFill(r); })(); renderAsk(); document.querySelector('.rcards').scrollIntoView()");
             await shot("ask-route-world-known");
+            // Kunark night (kunark-rehearsal): the route from 50 to 55 has no place yet while the shared counts are other levels' players: the card says so under the counts, then narrow.
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; routeNote = null; routeRange = null; routeOther = false; data.route = " + DemoRoute + "; Object.assign(data.route, { from: 50, to: 55, legs: [], gaps: [], pins: [], hours: 0, t5: 0 }); askAnswer = window.askDemo['level']; askAnswer.community = { players: 24, crawls: 4972, stretches: 0, generated: new Date().toISOString(), minPlayers: 2, minCrawls: 5, maxShare: 0.2, leftYouOut: false, youAndOne: [] }; askAnswer.communityGap = null; renderAsk(); document.querySelector('#main').scrollTop = 0");
+            await shot("ask-route-kunark-none");
+            { var noneWide = Window!.Width; Window!.Width = 767; await Task.Delay(300); await shot("ask-route-kunark-none-narrow"); Window!.Width = noneWide; }
+            // A route's time says how far it reaches (route-total-says-how-far): one crawl at 24, so every way's hours stop at 25.
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; routeNote = null; routeRange = null; routeOther = false; data.route = " + DemoRoute + "; (() => { const r = data.route; r.from = 24; r.to = 50; r.reachesTo = 25; r.hours = 0.13; r.t5 = 0; r.moves = 0; r.travelHours = 0; if (r.travel) r.travel.moves = 0; r.gaps = Array.from({ length: 25 }, (_, i) => 25 + i); for (const c of [...r.choices, ...(r.world ? [r.world] : []), ...(r.like ? [r.like] : [])]) { c.reachesTo = 25; c.hours = 0.13; c.t5 = 0; if (c.words !== undefined) c.words = 'D1 to 25'; c.less = null; c.token = null; if (c.price !== undefined) c.price = null; } r.card = { hours: 0.13, t5: 0, token: null }; })(); renderAsk(); document.querySelector('.rcards').scrollIntoView()");
+            await shot("ask-route-short");
             // Help explains routes (routes-help): the beta card with a made-up example, The math open.
-            await core.ExecuteScriptAsync("data.settings.beta = true; data.settings.routes = true; data.route = " + DemoRoute + "; data.route.help = { example: \"D4 at 40 earns 95 more T5-eq than D2 for each extra hour it takes. Balanced keeps D4 while that beats twice the farm rate (2 × 50 T5-eq/h = 100), so Balanced leaves D4 at 40.\" }; renderHelpRoutes(); show('help'); const d = document.querySelector('#help-routes details'); d.open = true; document.querySelector('#help-routes').scrollIntoView({ block: 'start' }); document.querySelector('#main').scrollTop -= 20");
+            await core.ExecuteScriptAsync("data.settings.beta = true; data.settings.routes = true; data.route = " + DemoRoute + "; data.route.help = { example: \"D4 at 40 earns 95 more Major-eq than D2 for each extra hour it takes. Balanced keeps D4 while that beats twice the farm rate (2 × 50 Major-eq/h = 100), so Balanced leaves D4 at 40.\" }; renderHelpRoutes(); show('help'); const d = document.querySelector('#help-routes details'); d.open = true; document.querySelector('#help-routes').scrollIntoView({ block: 'start' }); document.querySelector('#main').scrollTop -= 20");
             await shot("help-routes");
             // The beta on, a regular build (routes off): the card is hidden like the rest of routes.
             await core.ExecuteScriptAsync("data.settings.routes = false; renderHelpRoutes(); show('help'); document.querySelector('#help-farm').scrollIntoView({ block: 'start' })");
@@ -724,6 +833,9 @@ internal static class DevSnapshots
             // Settings → How you play, and Home's one-time beta notice (the route field as the beta sends it).
             await core.ExecuteScriptAsync("data.route = " + NewPlayerRoute + "; " + NewPlayerWorld + " show('settings'); renderSettings(); document.querySelector('#main').scrollTop = 0");
             await shot("settings-how-you-play");
+            // The regular, with finished relevels: Fastest first, Like you play in the hint with its price.
+            await core.ExecuteScriptAsync("data.route = Object.assign(" + DemoRoute + ", { choice: 'fastest', name: 'Fastest', savedChoice: 'fastest', savedName: 'Fastest', neverChose: true }); show('settings'); renderSettings(); document.querySelector('#main').scrollTop = 0");
+            await shot("settings-how-you-play-regular");
             await core.ExecuteScriptAsync("data.settings.noticesSeen = ['usage-counts']; show('home'); renderHome(); renderHomeNotice(); document.querySelector('#main').scrollTop = 0");
             await shot("home-beta-notice");
             // At 1.0 the notice says "New: your route" and its words hold at the cap too.
@@ -731,6 +843,90 @@ internal static class DevSnapshots
             await shot("home-notice-1-0");
             await core.ExecuteScriptAsync("data.settings.routesForEveryone = false; $('#homeNotice').dataset.key = ''");
             await core.ExecuteScriptAsync("data.settings.noticesSeen = ['usage-counts', 'how-you-level']; renderHomeNotice()");
+            // The beta's kind line gives the route in force, not why the old default was chosen.
+            await core.ExecuteScriptAsync("data.route = Object.assign(" + DemoRoute + ", { choice: 'fastest', name: 'Fastest', savedChoice: 'fastest', savedName: 'Fastest', neverChose: true }); show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
+            await shot("home-route-line");
+            // A Reward Chest's estimate in the level (chest-xp-in-the-level), made-up numbers: ≈ 49.52, held at ≈ 49.95, and after the ding no mark.
+            // The Where to level card is the beta's: routes on, with the band answer (the page's own when the log gave one, else the demo's).
+            await core.ExecuteScriptAsync("window.chestSaved = { beta: data.settings.beta, routes: data.settings.routes, band: data.reinc.bandHome, mode: data.reinc.homeNow?.mode }; data.settings.beta = true; data.settings.routes = true; data.reinc.bandHome = data.reinc.bandHome ?? window.bandDemo; if (data.reinc.homeNow) data.reinc.homeNow.mode = 'relevel';");
+            // EQLPATHFINDER_PREVIEW_HOME=<shot name>: Home as the made-up log gives it, untouched (a chest opened at the cap: home-cap-chest; Kunark's first night: home-kunark-chest).
+            if (Environment.GetEnvironmentVariable("EQLPATHFINDER_PREVIEW_HOME") is { Length: > 0 } homeShot)
+            {
+                await core.ExecuteScriptAsync("show('home'); renderHome(); document.querySelector('#main').scrollTop = 0;");
+                await shot(homeShot);
+            }
+            await core.ExecuteScriptAsync("{ const f = bandRoute(data.reinc.bandHome).first; if (f?.[0]) { f[0].why = { long: 'players who share: 2 runs at level 18, both solo · most at 22–25' }; f[0].nextBest = { line: 'Befallen D0 18–21, then Castle of Mistmoore D0 from 21 · +20 min' }; if (f[1]) f[1].why = { short: 'your 6 visits' }; } show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await shot("home-where-why");
+            foreach (var (name, level, estimated, chest) in new[] { ("home-chest", 49.52, "true", 26), ("home-chest-held", 49.95, "true", 9), ("home-chest-dinged", 49.04, "false", 0) })
+            {
+                await core.ExecuteScriptAsync($"{{ const n = data.reinc.journeyRaces.now?.now; if (n) Object.assign(n, {{ level: {level.ToString(System.Globalization.CultureInfo.InvariantCulture)}, levelEstimated: {estimated}, chestPercent: {chest} }}); show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }}");
+                await shot(name);
+            }
+            // per-character-xp: Home in its three states, from a made-up reinc.trioNow (the engine's own words are what the page reads): best effort below the cap
+            // with its (i) open, best effort at the cap, and no trio known at the cap and below it, with the XP it holds. The sure state is main-home.png.
+            await core.ExecuteScriptAsync("window.pcxSaved = JSON.stringify([data.reinc.trioNow ?? null, data.reinc.homeNow, data.snapshot.trio, data.reinc.currentTrio, data.reinc.journeyRaces.now?.now?.level, data.reinc.journeyRaces.now?.now?.levelEstimated])");
+            const string Pcx = "const t = JSON.parse(window.pcxSaved); ";
+            string PcxTrio(string state, string? from, bool settles, double held = 0, int heldLevel = 0, bool changed = false) =>
+                $"data.reinc.trioNow = {{ state: '{state}', from: {(from == null ? "null" : $"'{from}'")}, trio: {(state == "unknown" ? "null" : "['SHD','WIZ','ENC']")}, settles: {(settles ? "true" : "false")}, full: false, held: {held.ToString(System.Globalization.CultureInfo.InvariantCulture)}, heldLevel: {heldLevel}, classChanged: {(changed ? "true" : "false")} }}; ";
+            // Below the cap for real: a relevel on now at level 30 with no crawl yet and the route answer (Home's Where to level card, as the 1.0 shots draw it); the chest shots above stay at 50 on this demo.
+            const string pcxBelow = "window.pcxLv = JSON.stringify([data.snapshot.level, data.reinc.currentLevel, data.reinc.now]); data.snapshot.trio = 'SHD/WIZ/ENC'; data.reinc.currentTrio = 'SHD/WIZ/ENC'; data.snapshot.level = 30; data.reinc.currentLevel = 30; data.reinc.now = Object.assign({}, window.nowDemo, { level: 30.4, place: { level: 30.4, estimated: false, chestPercent: 0 } }); const h = JSON.parse(JSON.stringify(data.reinc.homeNow)); h.mode = 'relevel'; h.level = 30; h.capFill = null; h.now = { trio: 'SHD/WIZ/ENC', trioKey: 'ENC/SHD/WIZ', race: 'Dark Elf', reincarnated: '2026-12-04T00:00:00', number: 13, level: 30, journeyIndex: null }; data.reinc.homeNow = h; ";
+            await core.ExecuteScriptAsync("{ " + Pcx + PcxTrio("bestEffort", "carried", true) + pcxBelow + "homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await shot("home-best-effort");
+            await core.ExecuteScriptAsync("document.querySelector('#homeHero .infotip[data-info=trioPlace]')?.click()");
+            await Task.Delay(400);
+            await shot("home-best-effort-info");
+            await core.ExecuteScriptAsync("document.querySelector('#infoPop [data-info-close]')?.click()");
+            await core.ExecuteScriptAsync("{ const [l, cl, nw] = JSON.parse(window.pcxLv); data.snapshot.level = l; data.reinc.currentLevel = cl; data.reinc.now = nw; const sv = JSON.parse(window.pcxSaved); data.reinc.homeNow = sv[1]; data.snapshot.trio = sv[2]; data.reinc.currentTrio = sv[3]; }");
+            await core.ExecuteScriptAsync("{ " + Pcx + PcxTrio("bestEffort", "carried", true) + "const h = JSON.parse(JSON.stringify(data.reinc.homeNow)); h.mode = 'farming'; h.level = 50; h.capFill = { plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: '2026-12-08', bar: 77, barWords: '77%', full: false, estimated: false, floor: false, leg: { choice:'fastest', place:'Plane of Fear', zone:'Plane of Fear', difficulty:null, hours:1.3, atMost:false, noNumbers:false, from:77, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:null } }; data.reinc.homeNow = h; data.snapshot.trio = 'SHD/WIZ/ENC'; data.reinc.currentTrio = 'SHD/WIZ/ENC'; homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await shot("home-cap-best-effort");
+            await core.ExecuteScriptAsync("{ " + Pcx + PcxTrio("unknown", null, true, 7, 50, true) + "const h = JSON.parse(JSON.stringify(data.reinc.homeNow)); h.capFill = null; h.loadout = { slot: 2, state: 'classes' }; data.reinc.homeNow = h; homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await shot("home-cap-unknown");
+            await core.ExecuteScriptAsync("{ " + Pcx + PcxTrio("unknown", null, true, 12, 30, true) + "const h = JSON.parse(JSON.stringify(data.reinc.homeNow)); h.mode = 'classes'; h.level = 30; h.now = null; h.capFill = null; h.loadout = { slot: 2, state: 'classes' }; data.reinc.homeNow = h; data.snapshot.race = 'Dark Elf'; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await shot("home-unknown");
+            await core.ExecuteScriptAsync("{ const [tn, h, st, ct, lv, est] = JSON.parse(window.pcxSaved); data.reinc.trioNow = tn; data.reinc.homeNow = h; data.snapshot.trio = st; data.reinc.currentTrio = ct; const n = data.reinc.journeyRaces.now?.now; if (n) Object.assign(n, { level: lv, levelEstimated: est }); homePick = null; show('home'); renderHome(); }");
+            // stops-read-in-runs: the pages read in runs (made-up counts, the engine's own words); the plain shots above and below are the stops with no source line, as today.
+            const string AskRuns = "routeDraft = null; routePrev = null; routeNote = null; routeRange = null; routeOther = false; data.settings.beta = true; data.settings.routes = true; data.route = " + DemoRoute + "; askState.q = 'level'; askAnswer = window.askDemo['level']; show('ask'); ";
+            string Legs(string json, string chip = "null") => $"(() => {{ const r = data.route; r.legs = {json}; r.gaps = []; r.noCrawls = false; r.from = r.legs[0].from; r.to = r.legs.at(-1).to; r.hours = r.legs.reduce((a, l) => a + l.hours, 0); const g = r.token.chips.find(c => c.short === 'Guk'); if ({chip} && g) Object.assign(g, {chip}); demoFill(r); }})(); renderAsk(); ";
+            await core.ExecuteScriptAsync(AskRuns + Legs(RunsDemo.Runs(), RunsDemo.GukChip()) + "document.querySelector('.askbar').scrollIntoView()");
+            await shot("ask-route-runs");
+            await core.ExecuteScriptAsync("document.querySelector('.rcards').scrollIntoView()");
+            await shot("ask-route-token");
+            await core.ExecuteScriptAsync("document.querySelector('.askbar').scrollIntoView(); document.querySelector('.askleg .infotip')?.scrollIntoView({ block: 'center' })");
+            await Task.Delay(400);
+            await core.ExecuteScriptAsync("document.querySelector('.askleg .infotip')?.click()");
+            await shot("ask-route-info");
+            await core.ExecuteScriptAsync("document.querySelector('#infoPop [data-info-close]')?.click()");
+            await core.ExecuteScriptAsync(AskRuns + Legs(RunsDemo.Sources()) + "document.querySelector('.askbar').scrollIntoView()");
+            await shot("ask-route-sources");
+            await core.ExecuteScriptAsync(AskRuns + "data.route.legs = []; data.route.gaps = []; data.route.noCrawls = true; data.route.hours = 0; renderAsk(); document.querySelector('#main').scrollTop = 0");
+            await shot("ask-route-empty");
+            await core.ExecuteScriptAsync(AskRuns + Legs(RunsDemo.Runs(), RunsDemo.GukChip()) + "routeRange = { from: 35, to: 42 }; routePrev = null; renderAsk(); document.querySelector('.askbar').scrollIntoView()");
+            await shot("ask-route-waiting");
+            var runsWide = Window!.Width;
+            Window!.Width = 767;
+            await core.ExecuteScriptAsync(AskRuns + Legs(RunsDemo.Runs("The Ruins of Old Paineel D4"), RunsDemo.GukChip()) + "document.querySelector('.askbar').scrollIntoView()");
+            await Task.Delay(300);
+            await shot("ask-route-narrow");
+            Window!.Width = runsWide;
+            // Home: the Where to level card, its side card and Up next in runs; no numbers at all; at 150% with the longest place name.
+            const string HomeRuns = "data.settings.beta = true; data.settings.routes = true; data.reinc.bandHome = JSON.parse(JSON.stringify(window.bandDemo)); if (data.reinc.homeNow) data.reinc.homeNow.mode = 'relevel'; ";
+            File.WriteAllText(Path.Combine(outDir, "main-runs-home.txt"), await core.ExecuteScriptAsync("(() => { try { " + HomeRuns + RunsDemo.HomeScript() + " show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; return 'ok'; } catch (e) { return String(e.stack); } })()"));
+            await shot("home-where-runs");
+            await core.ExecuteScriptAsync("document.querySelector('#upNext')?.scrollIntoView({ block: 'center' })");
+            await shot("home-upnext-runs");
+            await core.ExecuteScriptAsync("document.querySelector('[aria-label=\"Your time at each place\"]')?.scrollIntoView({ block: 'center' })");
+            await shot("home-side-runs");
+            await core.ExecuteScriptAsync(HomeRuns + RunsDemo.HomeScript() + "data.route = " + DemoRoute + "; data.route.noCrawls = true; { const t = data.reinc.bandHome.toGo; t.strip = []; t.first = []; t.hours = 0; } show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
+            await shot("home-where-empty");
+            await core.ExecuteScriptAsync(HomeRuns + RunsDemo.HomeScript(today: true) + " show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
+            await shot("home-where-today");
+            Window!.Width = 767;
+            await core.ExecuteScriptAsync(HomeRuns + RunsDemo.HomeScript("The Ruins of Old Paineel") + " show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
+            await Task.Delay(300);
+            await shot("home-where-narrow");
+            Window!.Width = runsWide;
+            await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; routeRange = null; data.route = null; data.reinc.bandHome = window.bandDemo");
+            await core.ExecuteScriptAsync("{ const c = window.chestSaved; data.settings.beta = c.beta; data.settings.routes = c.routes; data.reinc.bandHome = c.band; if (data.reinc.homeNow) data.reinc.homeNow.mode = c.mode; }");
             await core.ExecuteScriptAsync("routeDraft = null; routePrev = null; data.route = null; askAnswer = window.askDemo['level']; renderAsk()");
             // Every place at level 44 (the planes, open from 46, stay out).
             await core.ExecuteScriptAsync("askAnswer = window.askDemo['places']; placeLevel = 44; renderAsk(); document.querySelector('[data-ask-step=place]').scrollIntoView()");
@@ -748,9 +944,20 @@ internal static class DevSnapshots
             {
                 await core.ExecuteScriptAsync($"show('{p}')" + (p == "help" ? $"; roadmapItems = {roadmap}; renderRoadmap();" : ""));
                 // Visits with open-world rows added (open-world-visits): Plane of Hate (open world) with no check or chest, a row at 50 with its bar, an Unknown zone row; made-up numbers.
-                if (p == "crawls") { await core.ExecuteScriptAsync("{ show('crawls'); document.querySelector('#hideShort').checked = false; const b = data.history.find(v => v.kind === 'leveling' && !v.openWorld) ?? data.history[0]; const mk = (o) => Object.assign(structuredClone(b), { openWorld: true, unknownZone: false, completed: false, chestT5: 0, difficulty: null, baseZone: 'The Plane of Hate', zone: 'The Plane of Hate', farmVerdict: null, pace: null, placeVerdict: null, betterPlace: null, gain: 'levels', killLevels: 0.31, rewardLevels: 0, rewardSizing: false, rewardEstimated: false, lostAt: null, capRose: false, afterMinutes: 0, outsideMinutes: 0 }, o); const t = new Date(data.history[0].start).getTime() + 3600000; window.owSaved = data.history.length; data.history.unshift(mk({ id: 'o-1', start: new Date(t + 600000).toISOString(), levelStart: 49, levelEnd: 50, gain: 'ding', killLevels: 0.31, capBar: 1, kills: 26, wholeMinutes: 24, activeMinutes: 15, dingMinutes: 15, levelsPerHour: 1.2 }), mk({ id: 'o-2', start: new Date(t + 1800000).toISOString(), levelStart: 50, levelEnd: 50, gain: 'bar', killLevels: 0, capBar: 23, levelsPerHour: null, kills: 61, wholeMinutes: 41 }), mk({ id: 'o-3', start: new Date(t + 120000).toISOString(), baseZone: '', zone: '', unknownZone: true, levelStart: 47, levelEnd: 47, killLevels: 0.2, kills: 14, wholeMinutes: 12, levelsPerHour: 1.0 })); renderCrawls(); }"); await AnswerCrawlTiles(); }
+                if (p == "crawls") { await core.ExecuteScriptAsync("{ show('crawls'); document.querySelector('#hideShort').checked = false; const b = data.history.find(v => v.kind === 'leveling' && !v.openWorld) ?? data.history[0]; const mk = (o) => Object.assign(structuredClone(b), { openWorld: true, unknownZone: false, completed: false, chestT5: 0, difficulty: null, baseZone: 'The Plane of Hate', zone: 'The Plane of Hate', farmVerdict: null, pace: null, placeVerdict: null, betterPlace: null, gain: 'levels', killLevels: 0.31, rewardLevels: 0, rewardSizing: false, rewardEstimated: false, lostAt: null, capRose: false, afterMinutes: 0, outsideMinutes: 0 }, o); const t = new Date(data.history[0].start).getTime() + 3600000; window.owSaved = data.history.length; data.history.unshift(mk({ id: 'o-1', start: new Date(t + 600000).toISOString(), levelStart: 49, levelEnd: 50, gain: 'ding', killLevels: 0.31, capBar: 1, kills: 26, wholeMinutes: 24, activeMinutes: 15, dingMinutes: 15, levelsPerHour: 1.2 }), mk({ id: 'o-2', start: new Date(t + 1800000).toISOString(), levelStart: 50, levelEnd: 50, gain: 'bar', killLevels: 0, capBar: 23, levelsPerHour: null, kills: 61, wholeMinutes: 41 }), mk({ id: 'o-3', start: new Date(t + 3000000).toISOString(), baseZone: '', zone: '', unknownZone: true, levelStart: 47, levelEnd: 47, killLevels: 0.2, kills: 14, wholeMinutes: 12, levelsPerHour: 1.0 })); renderCrawls(); }"); await AnswerCrawlTiles(); }
                 await shot(p);
                 if (p == "crawls") await core.ExecuteScriptAsync("{ data.history.splice(0, data.history.length - window.owSaved); renderCrawls(); }");
+                // History-fighting-time (made-up numbers): at the cap the row starts on Major-eq and Fighting; then the table scrolled to its right end with a
+                // visit that has a usual (grey bar and tick), one with none, one with no damage and one counted the older way.
+                if (p == "crawls")
+                {
+                    await core.ExecuteScriptAsync("{ const n = data.history.reduce((a, v) => !a || v.start > a.start ? v : a, null); window.gainSaved = n.gain; n.gain = 'bar'; renderCrawls(); }");
+                    await shot("crawls-cap");
+                    await core.ExecuteScriptAsync("{ const n = data.history.reduce((a, v) => !a || v.start > a.start ? v : a, null); n.gain = window.gainSaved; renderCrawls(); }");
+                    await core.ExecuteScriptAsync("{ const b = data.history[0], t = new Date(b.start).getTime(); const mk = (id, min, o) => Object.assign(structuredClone(b), { id, start: new Date(t + min * 60000).toISOString(), damage: 240000, topAbilities: [{ key: 'melee', value: 98400 }, { key: 'pet melee', value: 64800 }, { key: 'Ice Comet', value: 28800 }, { key: 'Flame Lick', value: 19200 }], fightMinutes: 9.8, fightDps: 412, dps: 236, takenPerSecond: 61, betweenSeconds: 7, fightOldCount: false, fightUsual: 380, fightUsualRuns: 6, fightUsualLevels: 'levels 36–40' }, o); data.history.unshift(mk('f-usual', 1, {}), mk('f-nousual', 2, { fightUsual: null, fightUsualRuns: 1 }), mk('f-nodmg', 3, { fightMinutes: null, fightDps: null, dps: null, takenPerSecond: null, betweenSeconds: null, fightUsual: null }), mk('f-old', 4, { fightOldCount: true, fightUsual: null, fightUsualRuns: 0, fightMinutes: 14.1, fightDps: 284 })); renderCrawls(); document.querySelector('#crawlTable').parentElement.scrollLeft = 99999; }");
+                    await shot("crawls-right");
+                    await core.ExecuteScriptAsync("{ data.history.splice(0, 4); document.querySelector('#crawlTable').parentElement.scrollLeft = 0; renderCrawls(); }");
+                }
             }
             // Home in an open-world visit (open-world-visits): the place tile names "Plane of Hate (open world)", no "levels faster" chip; made-up numbers.
             await core.ExecuteScriptAsync("{ show('home'); window.owHome = JSON.stringify([data.snapshot.current, data.snapshot.pace]); const s = data.snapshot; s.current = Object.assign({}, s.current ?? {}, { openWorld: true, baseZone: 'The Plane of Hate', zone: 'The Plane of Hate', difficulty: null, state: 'active', levelStart: 49 }); s.pace = Object.assign({}, s.pace ?? {}, { place: null, kind: 'leveling', run: Object.assign({}, s.pace?.run ?? {}, { xp: 'normal' }) }); renderHome(); [...document.querySelectorAll('.ptile')].find(x => /the place/.test(x.textContent))?.scrollIntoView({ block: 'center' }); }");
@@ -768,7 +975,7 @@ internal static class DevSnapshots
                 await shot(name);
             }
             // At the cap, farming, with the classes changed: the farming card says so under its trio line.
-            await core.ExecuteScriptAsync("{ const [h, t, rc, l, ct] = JSON.parse(window.loSaved); data.reinc.homeNow = Object.assign(h, { mode: 'farming', loadout: { slot: 6, state: 'classes' }, level: 50 }); data.snapshot.trio = null; data.reinc.currentTrio = null; data.snapshot.race = 'Barbarian'; data.snapshot.level = 50; Object.assign(data.snapshot.session, { capBar: 71, capEstimated: true }); homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await core.ExecuteScriptAsync("{ " + PcxTrio("unknown", null, true, 7, 50, true) + "const [h, t, rc, l, ct] = JSON.parse(window.loSaved); data.reinc.homeNow = Object.assign(h, { mode: 'farming', loadout: { slot: 6, state: 'classes' }, level: 50 }); data.snapshot.trio = null; data.reinc.currentTrio = null; data.snapshot.race = 'Barbarian'; data.snapshot.level = 50; Object.assign(data.snapshot.session, { capBar: 71, capEstimated: true }); homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
             await shot("home-farming-classes-changed");
             await core.ExecuteScriptAsync("{ const [h, t, rc, l, ct] = JSON.parse(window.loSaved); data.reinc.homeNow = Object.assign(h, { mode: 'farming', loadout: { slot: 6, state: 'new' }, level: 50 }); data.snapshot.trio = null; data.reinc.currentTrio = null; data.snapshot.race = null; data.snapshot.level = 50; homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
             await shot("home-farming-new-loadout");
@@ -801,21 +1008,154 @@ internal static class DevSnapshots
                 ("home-farming-bar-full", "{ plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: '2026-12-08', bar: 100, barWords: '100%', full: true, estimated: false, floor: false }"),
                 ("home-farming-bar-floor", "{ plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: '2026-12-08', bar: 12, barWords: '12%', full: false, estimated: true, floor: true, leg: { choice:'fastest', place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, hours:2.9, atMost:true, noNumbers:false, from:12, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:{ parts:[{place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, percent:12, crawls:2}], crawls:2, hours:0.8 } } }"),
                 ("home-farming-bar-nonumbers", "{ plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: '2026-12-08', bar: 64, barWords: '64%', full: false, estimated: true, floor: false, leg: { choice:'fastest', place:null, difficulty:null, hours:null, atMost:false, noNumbers:true, from:64, crawls:0, source:'your visits', moves:0, minutesPerMove:2, since:null } }"),
-                ("home-farming-bar-lost", "{ plan: 'next', run: 13, cap: 50, expansion: 'Kunark', day: '2026-12-08', bar: 64, barWords: '64%', full: false, estimated: true, floor: false }"),
+                ("home-farming-bar-lost", "{ plan: 'next', run: (data.reinc.relevelWords?.plan?.made ?? 12) + 1, cap: 50, expansion: 'Kunark', day: '2026-12-08', bar: 64, barWords: '64%', full: false, estimated: true, floor: false }"),
             })
             {
                 await core.ExecuteScriptAsync($"{{ window.capSaved ??= JSON.stringify(data.reinc.homeNow); const h = JSON.parse(window.capSaved); h.mode = 'farming'; h.level = 50; h.capFill = {fill}; data.reinc.homeNow = h; Object.assign(data.snapshot.session, {{ capBar: 23, capEstimated: true }}); homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }}");
                 await shot(name);
             }
-            await core.ExecuteScriptAsync("{ const h = JSON.parse(window.capSaved); const j = structuredClone(data.reinc.journeys.at(-1)); Object.assign(j, { done: false, levelNow: 32, level: 32, reachedLevel: 32, activeHours: 6.4, etaHours: 3.4, etaTo: 50 }); data.reinc.journeys.push(j); h.mode = 'relevel'; h.level = 32; window.capRelevelSaved = JSON.stringify([data.snapshot.level, data.reinc.currentLevel, data.reinc.home.route]); data.snapshot.level = 32; window.capRaceNow = data.reinc.journeyRaces.now.now?.level; if (data.reinc.journeyRaces.now.now) data.reinc.journeyRaces.now.now.level = 32; data.reinc.currentLevel = 32; { const rt = data.reinc.home.route, ls = rt.legs.filter(x => x.to > 32).map((x, i) => i ? x : Object.assign({}, x, { from: 32 })); data.reinc.home.route = Object.assign({}, rt, { from: 32, legs: ls, minutes: rt.minutes * (rt.to - 32) / (rt.to - rt.from) }); } h.now = { trio: j.trio, trioKey: j.trioKey, race: j.race, reincarnated: j.reincarnated, number: 13, level: 32, journeyIndex: data.reinc.journeys.length - 1 }; h.capFill = { plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: '2026-12-08', leg: { choice:'fastest', place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, hours:1.3, atMost:false, noNumbers:false, from:0, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:null } }; data.reinc.homeNow = h; homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
+            await core.ExecuteScriptAsync("{ const h = JSON.parse(window.capSaved); const j = structuredClone(data.reinc.journeys.at(-1)); Object.assign(j, { done: false, levelNow: 32, level: 32, reachedLevel: 32, activeHours: 6.4, etaHours: 3.4, etaTo: 50 }); data.reinc.journeys.push(j); h.mode = 'relevel'; h.level = 32; window.capRelevelSaved = JSON.stringify([data.snapshot.level, data.reinc.currentLevel, data.reinc.home.route]); data.snapshot.level = 32; window.capRaceNow = data.reinc.journeyRaces.now?.now?.level; if (data.reinc.journeyRaces.now?.now) data.reinc.journeyRaces.now.now.level = 32; data.reinc.currentLevel = 32; { const rt = data.reinc.home.route, ls = rt.legs.filter(x => x.to > 32).map((x, i) => i ? x : Object.assign({}, x, { from: 32 })); data.reinc.home.route = Object.assign({}, rt, { from: 32, legs: ls, minutes: rt.minutes * (rt.to - 32) / (rt.to - rt.from) }); } h.now = { trio: j.trio, trioKey: j.trioKey, race: j.race, reincarnated: j.reincarnated, number: 13, level: 32, journeyIndex: data.reinc.journeys.length - 1 }; h.capFill = { plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: '2026-12-08', leg: { choice:'fastest', place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, hours:1.3, atMost:false, noNumbers:false, from:0, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:null } }; data.reinc.homeNow = h; homePick = null; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
             await shot("home-relevel-then");
+            // Plan → Leveling from this copy's own data (plan-leveling-clear): the trios with a class below the cap, as the engine lists them, before the made-up plan below.
+            await core.ExecuteScriptAsync("{ window.realBeta = data.settings.beta; data.settings.beta = true; campTab = 'leveling'; campLocal = null; show('campaign'); renderCampaign(); document.querySelector('#main').scrollTop = 0; }");
+            await shot("plan-leveling-real");
+            await core.ExecuteScriptAsync("{ data.settings.beta = window.realBeta; campTab = 'reincarnations'; }");
+            // Plan's two parts and Home's relevel words, on the beta (relevel-words): a made-up plan, 13 reincarnations made with the 13th leveling,
+            // the trio on now, two parked classes, and the question about SHM's rank. Home is in the state the shot above left it (a relevel under way).
+            await core.ExecuteScriptAsync("""
+                window.rwJR = data.reinc.journeyRaces; window.rwSaved = JSON.stringify([data.settings.beta, data.reinc.relevelWords ?? null, data.reinc.journeys.at(-1).trio, data.reinc.journeys.at(-1).trioKey, data.reinc.journeys.at(-1).rank, data.reinc.homeNow, data.snapshot.trio, data.reinc.currentTrio, data.reinc.classes[0].logged, data.reinc.classes.map(c => [c.rank, c.level])]);
+                window.campOrig ??= data.reinc.campaign;
+                data.settings.beta = true;
+                { const c = structuredClone(window.campOrig), r0 = c.runs[0], j = data.reinc.journeys.at(-1);
+                  window.rwRace3 = ({ 'High Elf': 'HIE', 'Dark Elf': 'DEF', 'Wood Elf': 'ELF', 'Half Elf': 'HEF' })[r0.race] ?? (r0.race ?? 'Human').slice(0, 3).toUpperCase();
+                  // A state a player could be in whatever the copy's data: the 13th is HUM-like race with BRD, SHM and ROG, leveling on SHD/SHM/BRD (SHD at 50 carries), ROG not played yet;
+                  // the 14th has SHM too, so the question about SHM's rank moves its penalty there as well.
+                  r0.classes = ['BRD', 'SHM', 'ROG'];
+                  if (!c.runs[1].classes.includes('SHM')) c.runs[1].classes = [...c.runs[1].classes.slice(0, 2), 'SHM'];
+                  c.before = 12; r0.state = 'leveling'; r0.level = 32; r0.etaHours = 7.4; r0.crawls = 5; c.runs[1].state = 'next'; c.runs[1].rankAfter = 2;
+                  r0.members = [{ member: window.rwRace3, level: 32 }, { member: r0.classes[0], level: 32 }, { member: r0.classes[1], level: 32 }, { member: r0.classes[2], level: 1 }];
+                  c.done = 1; c.leveling = 1; c.left = c.runs.length - 1;
+                  window.rwTrio = 'SHD/SHM/BRD'; window.rwKey = [...window.rwTrio.split('/')].sort().join('/'); window.rwNames = [window.rwRace3, r0.classes[0], r0.classes[1]].join(', ');
+                  j.trio = window.rwTrio; j.trioKey = window.rwKey; data.snapshot.trio = window.rwTrio; data.reinc.currentTrio = window.rwTrio;
+                  window.rwCamp = c; }
+                window.rwWords = o => Object.assign({ plan: { made: 13, of: 12 + window.rwCamp.runs.length, state: 'going' },
+                  now: { trio: window.rwTrio, name: window.rwNames, helping: null },
+                  below: [{ class: 'MNK', level: 31, lastTrio: 'CLR/ENC/MNK', lastEarned: null, daysAgo: 3 }, { class: 'ROG', level: 1, lastTrio: null, lastEarned: null, daysAgo: null }],
+                  ask: null, approx: false, nextUnsure: null, nextAltRank: null, trioKnown: true,
+                  trios: [{ trio: window.rwTrio, climbers: window.rwNames, from: 32, to: 32, now: true }, { trio: 'PAL/CLR/ROG', climbers: 'ROG', from: 1, to: 1, now: false }] }, o);
+                window.rwHome = (o, rank) => { document.querySelector('#rwErr')?.remove();
+                  try { const h = JSON.parse(window.capSaved), j = data.reinc.journeys.at(-1);   // the relevel under way the shot before it made
+                    Object.assign(j, { done: false, levelNow: 32, level: 32, reachedLevel: 32, activeHours: 13.8, etaHours: 7.4, etaTo: 50, trio: window.rwTrio, trioKey: window.rwKey, rank });
+                    data.snapshot.level = 32; data.reinc.currentLevel = 32; data.snapshot.trio = window.rwTrio; data.reinc.currentTrio = window.rwTrio;
+                    // the chip names the trio's most-reincarnated class: SHM, at the rank the shot sets, the others a rank below it
+                    for (const c of data.reinc.classes) {
+                      if (window.rwKey.split('/').includes(c.key)) c.rank = c.key === 'SHM' ? rank : Math.max(0, rank - 1);
+                      c.level = ({ SHD: 50, SHM: 32, BRD: 32, MNK: 31, ROG: 1 })[c.key] ?? c.level; }   // Roster's tiles say the same levels as Home
+                    if (!data.reinc.journeyRaces.now) data.reinc.journeyRaces = { ...window.rwJR, now: structuredClone(window.rwJR.all) };   // a copy of real data may have no relevel on now: the race card needs one
+                    if (data.reinc.journeyRaces.now?.now) data.reinc.journeyRaces.now.now.level = 32;
+                    { const rt = data.reinc.home.route, ls = rt.legs.filter(x => x.to > 32).map((x, i) => i ? x : Object.assign({}, x, { from: 32 })); data.reinc.home.route = Object.assign({}, rt, { from: 32, legs: ls, minutes: rt.minutes * (rt.to - 32) / (rt.to - rt.from) }); }
+                    h.mode = 'relevel'; h.level = 32; h.capFill = null; h.now = { trio: j.trio, trioKey: j.trioKey, race: j.race, reincarnated: j.reincarnated, number: 13, level: 32, journeyIndex: data.reinc.journeys.indexOf(j) }; data.reinc.homeNow = h; homePick = null;
+                    data.reinc.relevelWords = window.rwWords(o); homeAsked = null; renderHome(); }
+                  catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="rwErr" style="position:fixed;top:0;left:120px;z-index:99;background:#400;color:#fff;font-size:12px;max-width:1600px;white-space:pre-wrap">' + e.stack + '</pre>'); }
+                  document.querySelector('#main').scrollTop = 0; };
+                window.rwPlan = (tab, unsure) => { const c = structuredClone(window.rwCamp); c.runs.forEach(r => { if (r.state !== 'leveling' && r.state !== 'done') r.xpUnsure = unsure && r.classes.includes('SHM'); });
+                  data.reinc.campaign = c; data.reinc.relevelWords = window.rwWords(unsure ? { nextUnsure: 'SHM', nextAltRank: 4, approx: true } : {}); campTab = tab; campLocal = null; show('campaign'); renderCampaign(); document.querySelector('#main').scrollTop = 0; };
+                """);
+            await core.ExecuteScriptAsync("rwPlan('reincarnations', false)");
+            await shot("campaign");
+            await core.ExecuteScriptAsync("rwPlan('reincarnations', true)");
+            await shot("campaign-rank-question");
+            // The Reincarnations list under it, scrolled to its XP column with the "+≈" while SHM's rank is unknown.
+            await core.ExecuteScriptAsync("{ const rows = [...document.querySelectorAll('#page-campaign *')].filter(e => e.children.length === 0 && /[+]≈[0-9]/.test(e.textContent)); (rows[1] ?? rows[0])?.scrollIntoView({ block: 'center' }); }");
+            await shot("campaign-rank-question-list");
+            // Plan → Leveling's board (plan-leveling-board): the engine's own answers (LevelingBoard.Of on made-up members), so the shots show what the page gets. The shots: a mixed roster, a first climb, a Kunark buyer on 12-08, every class at the cap.
+            foreach (var (name, json) in LevelingBoards()) await core.ExecuteScriptAsync($"window.{name} = () => ({json});");
+            await core.ExecuteScriptAsync("""
+                window.lvShow = (board, extra) => { data.reinc.levelingBoard = board; if (extra) extra(); campTab = 'leveling'; campLocal = null; show('campaign'); renderCampaign(); document.querySelector('#main').scrollTop = 0; };
+                """);
+            await core.ExecuteScriptAsync("rwPlan('leveling', false); lvShow(lvMixed())");
+            await shot("plan-leveling");
+            { var levelingWide = Window!.Width; Window!.Width = 906; await core.ExecuteScriptAsync("document.querySelector('#page-campaign section[aria-label=\"The trios, in order\"]').scrollIntoView({ block: 'start' })"); await shot("plan-leveling-narrow"); Window!.Width = levelingWide; await core.ExecuteScriptAsync("document.querySelector('#main').scrollTop = 0"); }
+            // trio-edits-page: a row moved up (the price, Your order, the Next card's line, a class that left), and Change… open on row 3.
+            await core.ExecuteScriptAsync("lvShow(lvMoved())");
+            await shot("plan-leveling-moved");
+            await core.ExecuteScriptAsync("{ const c = lvChange(); lvShow(c.board); lvOpenFor(c.number); lvOpen.pickTrio = c.trio; lvOpen.picked = c.trio.split('/'); lvOpen.pickFor = lvOpen.own.filter(x => lvOpen.picked.includes(x)); lvOpen.answer = c.answer; lvPaint(); }");
+            await shot("plan-leveling-change");
+            await core.ExecuteScriptAsync("lvClose()");
+            await core.ExecuteScriptAsync("lvShow(lvMixed())");
+            // A first climb: one trio, hours from players who share, no date until a week of play.
+            await core.ExecuteScriptAsync("lvShow(lvNew(), () => { data.reinc.relevelWords.plan.made = 0; data.reinc.relevelWords.plan.state = 'none'; })");
+            await shot("plan-leveling-new");
+            // A Kunark buyer on 12-08: every class and the race at 50 below 55, no hours yet.
+            await core.ExecuteScriptAsync("lvShow(lvKunark(), () => { data.reinc.levelCap = 55; data.reinc.newLevels = { expansion: 'Kunark', day: '2026-12-08', from: 50, to: 55, rank: 1 }; data.reinc.relevelWords.plan.made = 13; })");
+            await shot("plan-leveling-kunark");
+            await core.ExecuteScriptAsync("document.querySelector('#page-campaign section[aria-label=\"The trios, in order\"]').scrollIntoView({ block: 'end' })");
+            await shot("plan-leveling-kunark-totals");
+            // Every class at the cap: no Next card, the chips, and the way on to reincarnating.
+            await core.ExecuteScriptAsync("lvShow(lvCapped(), () => { data.reinc.levelCap = 50; data.reinc.newLevels = null; data.reinc.relevelWords.plan.made = 13; })");
+            await shot("plan-leveling-capped");
+            await core.ExecuteScriptAsync("data.reinc.newLevels = null; data.reinc.levelCap = 50; data.reinc.levelingBoard = lvMixed(); rwPlan('leveling', false)");
+            await core.ExecuteScriptAsync("rwPlan('leveling', false)");
+            // Its route → on the trio on now opens Ask on that trio's route (the link's own click; the preview has no window to answer, so Ask is given its answer as the shots above do).
+            await core.ExecuteScriptAsync("document.querySelector('#page-campaign [data-go=\"ask\"][data-ask-q=\"level\"]').click()");
+            await Task.Delay(300);
+            await core.ExecuteScriptAsync("data.route = Object.assign(" + DemoRoute + ", { from: 32 }); askAnswer = window.askDemo['level']; routeOther = false; renderAsk(); document.querySelector('#main').scrollTop = 0");
+            await shot("ask-route-from-plan");
+            await core.ExecuteScriptAsync("show('home')");
+            await Task.Delay(1500);   // the page's own answers to opening Home come first; the made-up state goes on after them
+            await core.ExecuteScriptAsync("rwHome({}, 2)");
+            await shot("home");
+            // A route's time says how far it reaches (route-total-says-how-far): a trio at 24 with one finished Ruins of Old Guk D1 clear, so the hours reach 25 and say so on Home, the relevel row, How it's going, Where to level and Plan.
+            await core.ExecuteScriptAsync("""
+                window.rsSaved = JSON.stringify([data.reinc.now ?? null, data.reinc.levelCap, data.reinc.newLevels ?? null, data.settings.routes ?? false]);
+                window.rsShort = (lv, to, cap) => { const j = data.reinc.journeys.at(-1);
+                  Object.assign(j, { levelNow: lv, level: lv, reachedLevel: lv, activeHours: 0.1, etaHours: 0.13, etaTo: to });
+                  data.snapshot.level = lv; data.reinc.currentLevel = lv; data.reinc.homeNow.level = lv; data.reinc.homeNow.now.level = lv;
+                  if (data.reinc.journeyRaces.now?.now) data.reinc.journeyRaces.now.now.level = lv;
+                  data.reinc.now = { level: lv, hours: 0.13, reachesTo: to, strip: [{ place: 'Ruins of Old Guk D1', from: lv, to: to, minutes: 8 }], first: [{ place: 'Ruins of Old Guk D1', from: lv, to: to, minutes: 8, hours: 0.13 }], more: 0 };
+                  renderHome(); document.querySelector('#main').scrollTop = 0; };
+                """);
+            // The public look first (no route answer): the relevel's "How it's going" and Up next say "to 25"; then the Leveling card's own line; then the beta's Where to level on a relevel not played yet.
+            await core.ExecuteScriptAsync("data.settings.routes = false; rsShort(24, 25)");
+            await shot("home-route-short");
+            await core.ExecuteScriptAsync("data.reinc.homeNow.mode = 'leveling'; rsShort(24, 25)");
+            await shot("home-leveling-route-short");
+            await core.ExecuteScriptAsync("window.rsBand = data.reinc.bandHome; if (data.reinc.bandHome) { data.reinc.bandHome = JSON.parse(JSON.stringify(data.reinc.bandHome)); Object.assign(bandRoute(data.reinc.bandHome), { hours: 0.13, reachesTo: 25, noHoursFrom: 25, noHoursTo: 50, moves: 0 }); } data.reinc.homeNow.mode = 'relevel'; data.settings.routes = true; { const j = data.reinc.journeys.at(-1); j.done = true; j.crawls = 0; data.reinc.homeNow.now.journeyIndex = null; } rsShort(24, 25)");
+            await shot("home-where-route-short");
+            await core.ExecuteScriptAsync("{ data.reinc.bandHome = window.rsBand; data.settings.routes = false; const j = data.reinc.journeys.at(-1); j.done = false; j.crawls = 5; data.reinc.homeNow.now.journeyIndex = data.reinc.journeys.length - 1; rwPlan('reincarnations', false); const r = data.reinc.campaign.runs.find(x => x.state === 'leveling'); Object.assign(r, { level: 24, etaHours: 0.13, etaTo: 25 }); renderCampaign(); [...document.querySelectorAll('#page-campaign *')].filter(e => e.children.length === 0 && /to\\s25/.test(e.textContent))[0]?.scrollIntoView({ block: 'center' }); }");
+            await shot("plan-route-short");
+            // Kunark, a few days in: numbers at 50-52 only, so the card and the relevel row both say 52.
+            await core.ExecuteScriptAsync("{ data.reinc.levelCap = 55; data.reinc.newLevels = { expansion: 'Kunark', day: '2026-12-08', from: 50, to: 55, rank: 0 }; data.settings.routes = false; data.reinc.homeNow.mode = 'relevel'; show('home'); rsShort(50, 52); }");
+            await shot("home-kunark-route-short");
+            // The same days in the Leveling card (the engine's day-one card with the hours reaching 52): "to 52 · no hours yet for 52–55".
+            await core.ExecuteScriptAsync("{ data.reinc.homeNow.mode = 'leveling'; data.reinc.homeNow.leveling = Object.assign({}, window.dayOneLv, { to: 52, noUsualFrom: 52, noUsualTo: 55 }); data.reinc.now.hours = 0.67; rsShort(50, 52); }");
+            await shot("home-kunark-card-route-short");
+            await core.ExecuteScriptAsync("{ const [n, lc, nl, rt] = JSON.parse(window.rsSaved); data.reinc.now = n; data.reinc.levelCap = lc; data.reinc.newLevels = nl; data.settings.routes = rt; data.reinc.journeys.at(-1).crawls = 5; }");
+            await core.ExecuteScriptAsync("rwHome({ now: { trio: window.rwTrio, name: window.rwRace3 + ', SHM', helping: 'BRD 40 helps: it levels again once SHM reaches 40.' } }, 2)");
+            await shot("home-helping");
+            await core.ExecuteScriptAsync("rwHome({ ask: { class: 'SHM', counted: 2, yes: 3, no: 2 }, approx: true }, 2)");
+            await shot("home-rank-question");
+            await core.ExecuteScriptAsync("rwHome({ ask: { class: 'SHM', counted: 2, yes: 3, no: 2 }, approx: true }, 2); document.querySelector('#homeHero [data-rank-answer=\"yes\"]').click();");
+            await Task.Delay(200);
+            await core.ExecuteScriptAsync("rwHome({}, 3)");   // the engine's answer back: plain, no question, SHM at 3/3
+            await shot("home-rank-answered");
+            await core.ExecuteScriptAsync("rosterSel = 'SHM'; show('roster'); renderRoster(); document.querySelector('#classTiles [data-pick=\"SHM\"]')?.scrollIntoView({ block: 'center' })");
+            await shot("home-rank-answered-roster");
+            await core.ExecuteScriptAsync("show('home')");
+            // At the cap between reincarnations: Up next counts reincarnations in the plan, with the penalty about while SHM's rank is unknown.
+            await core.ExecuteScriptAsync("{ data.reinc.classes[0].logged = Math.max(2, data.reinc.classes[0].logged ?? 0); data.reinc.relevelWords = window.rwWords({ nextUnsure: 'SHM', nextAltRank: 4, approx: true }); const h = JSON.parse(window.capSaved); h.mode = 'farming'; h.level = 50; data.reinc.homeNow = h; homePick = 'between'; renderHome(); [...document.querySelectorAll('#homeHero .lbl')].find(e => /Up next/.test(e.textContent))?.scrollIntoView({ block: 'center' }); }");
+            await shot("home-between");
+            await core.ExecuteScriptAsync("""
+                { const [b, w, t, k, rk, hn, st, ct, lg, ranks] = JSON.parse(window.rwSaved); data.reinc.classes.forEach((c, i) => [c.rank, c.level] = ranks[i]); data.settings.beta = b; data.reinc.homeNow = hn; data.snapshot.trio = st; data.reinc.currentTrio = ct; data.reinc.classes[0].logged = lg; data.reinc.relevelWords = w; const j = data.reinc.journeys.at(-1); j.trio = t; j.trioKey = k; j.rank = rk;
+                  data.reinc.campaign = window.campOrig; data.reinc.journeyRaces = window.rwJR; campTab = 'reincarnations'; homePick = null; }   // the shots below read the list: Reincarnations, not the tab Plan opens on
+                """);
             // Ask's Your route with the bar's leg for the draft's choice, under the strip (route-past-ding).
             await core.ExecuteScriptAsync("data.route = " + DemoRoute + "; data.route.capLegs = { fastest: { choice:'fastest', place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, hours:1.3, atMost:false, noNumbers:false, from:0, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:null }, balanced: { choice:'fastest', place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, hours:1.3, atMost:false, noNumbers:false, from:0, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:null }, mostMotes: { choice:'fastest', place:'Kedge Keep D0', zone:'Kedge Keep', difficulty:0, hours:1.3, atMost:false, noNumbers:false, from:0, crawls:6, source:'your visits', moves:0, minutesPerMove:2, since:null } }; askState.q = 'level'; askAnswer = window.askDemo['level']; routeOther = false; show('ask'); renderAsk(); document.querySelector('[data-route-use]').scrollIntoView({ block: 'center' })");
             await shot("ask-route-bar");
             // A player who hasn't bought Kunark (kunark-owned-words): Ask's route ends at the ding, with no bar leg and no then-line.
             await core.ExecuteScriptAsync("{ data.reinc.homeNow.capFill = { plan: 'levelsOn', run: null, cap: 50, expansion: 'Kunark', day: null, owning: 'NotOwned' }; data.route.capLegs = { fastest: null, balanced: null, mostMotes: null }; show('ask'); renderAsk(); document.querySelector('[data-route-use]').scrollIntoView({ block: 'center' }); }");
             await shot("ask-route-not-bought");
-            await core.ExecuteScriptAsync("{ data.reinc.journeys.pop(); if (data.reinc.journeyRaces.now.now) data.reinc.journeyRaces.now.now.level = window.capRaceNow; { const [l, cl, rt] = JSON.parse(window.capRelevelSaved); data.snapshot.level = l; data.reinc.currentLevel = cl; data.reinc.home.route = rt; } data.reinc.homeNow = JSON.parse(window.capSaved); renderHome(); }");
+            await core.ExecuteScriptAsync("{ data.reinc.journeys.pop(); if (data.reinc.journeyRaces.now?.now) data.reinc.journeyRaces.now.now.level = window.capRaceNow; { const [l, cl, rt] = JSON.parse(window.capRelevelSaved); data.snapshot.level = l; data.reinc.currentLevel = cl; data.reinc.home.route = rt; } data.reinc.homeNow = JSON.parse(window.capSaved); renderHome(); }");
             // Home at 50, not bought: the bar is kept for if they buy, with no date, hours or strip (the full bar, Campaign later, Campaign reincarnates next).
             foreach (var (name, fill) in new[]
             {
@@ -901,7 +1241,7 @@ internal static class DevSnapshots
             await shot("home-flipped");
             await core.ExecuteScriptAsync("homePick = null; renderHome();");
             // Home with no relevel to go by (judge-by-play): the kind is read from play, so with none the line says so. Then the kind back.
-            await core.ExecuteScriptAsync("window.kindSaved = JSON.stringify([data.reinc.homeKind, data.reinc.journeys, data.reinc.journeyRaces]); { const e = { target: 1, rows: [], bestCurve: null, band: { lo: [], hi: [], med: [] }, typicalHours: null, typicalPlayedHours: null, maxHours: 1, mixedRanks: false, refigured: false, splitLevels: [], bestOfEach: [], bestOfEachHours: null, bestOfEachUnderBest: null, now: null }; data.reinc.journeyRaces = { all: e, now: null, next: { ...data.reinc.journeyRaces.next, race: e }, own: e }; } data.reinc.homeKind = null; data.reinc.journeys = []; homePick = 'between'; data.reinc.homeNow.mode = 'farming'; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
+            await core.ExecuteScriptAsync("window.kindSaved = JSON.stringify([data.reinc.homeKind, data.reinc.journeys, data.reinc.journeyRaces]); { const e = { target: 1, rows: [], bestCurve: null, band: { lo: [], hi: [], med: [] }, typicalHours: null, typicalPlayedHours: null, maxHours: 1, mixedRanks: false, refigured: false, splitLevels: [], bestOfEach: [], bestOfEachHours: null, bestOfEachUnderBest: null, now: null }; data.reinc.journeyRaces = { all: e, now: null, next: { ...data.reinc.journeyRaces.next, race: e }, own: e }; } data.reinc.homeKind = null; data.reinc.journeys = []; homePick = 'between'; data.reinc.homeNow.mode = 'farming'; show('home'); try { renderHome(); } catch (e) { window.dbgErr = e.stack; } document.querySelector('#main').scrollTop = 0 } catch (e) { window.dbgErr = 'S ' + e.stack; }");
             await shot("home-norelevel");
             await core.ExecuteScriptAsync("{ const [k, j, q] = JSON.parse(window.kindSaved); data.reinc.homeKind = k; data.reinc.journeys = j; data.reinc.journeyRaces = q; homePick = null; renderHome(); }");
             // Home at the cap (relevels-how-it-went): Up next says the relevel number once, "relevel N of M in your campaign".
@@ -945,7 +1285,7 @@ internal static class DevSnapshots
                 ("campaign-cap-norate", "norate", "runHours: 9.7"),
             })
             {
-                await core.ExecuteScriptAsync($"window.campOrig ??= data.reinc.campaign; {{ const c = structuredClone(window.campOrig); c.runs.slice(0, 1).forEach(r => {{ r.state = 'leveling'; r.level = 32; r.etaHours = 4.2; r.crawls = 9; }}); c.runs[1].state = 'next'; c.done = 1; c.left = c.runs.length - 1; c.leveling = 1; c.capDeadline = {{ state: '{state}', expansion: 'Kunark', day: '2026-12-08', oldCap: 50, newCap: 55, days: 14, {extra} }}; data.reinc.campaign = c; show('campaign'); document.querySelector('#main').scrollTop = 0; renderCampaign(); }}");
+                await core.ExecuteScriptAsync($"window.campOrig ??= data.reinc.campaign; {{ const c = structuredClone(window.campOrig); c.runs.slice(0, 1).forEach(r => {{ r.state = 'leveling'; r.level = 32; r.etaHours = 4.2; r.crawls = 9; }}); c.runs[1].state = 'next'; c.runs[1].rankAfter = 2; c.done = 1; c.left = c.runs.length - 1; c.leveling = 1; c.capDeadline = {{ state: '{state}', expansion: 'Kunark', day: '2026-12-08', oldCap: 50, newCap: 55, days: 14, {extra} }}; data.reinc.campaign = c; show('campaign'); document.querySelector('#main').scrollTop = 0; renderCampaign(); }}");
                 await shot(name);
             }
             await core.ExecuteScriptAsync("data.reinc.campaign = window.campOrig; renderCampaign();");
@@ -1175,10 +1515,15 @@ internal static class DevSnapshots
             await shot("upgrade");
             await core.ExecuteScriptAsync("document.querySelector('#main').scrollTop = 99999");
             await shot("upgrade-bottom");
+            // A fresh page (no Clear), then the cleared one with the bank's Undo showing beside "Undo clear".
+            await core.ExecuteScriptAsync("document.querySelector('#main').scrollTop = 0; upReq = structuredClone(UP_DEFAULT); upUndo = null; upg = upg && Object.assign({}, upg, { plan: null }); syncUpForm(); renderUpgrade();");
+            await shot("upgrade-fresh");
+            await core.ExecuteScriptAsync("upReq = Object.assign({}, UP_DEFAULT, { item: 'Cudgel of the Fool', tier: 5, goal: 10, gear: [{ tier: 5, progress: 0, place: '', on: true }] }); upClearOrUndo(); upg = upg && Object.assign({}, upg, { plan: null }); renderUpPlan(); bankDirty = true; renderUpBank();");
+            await shot("upgrade-cleared");
             // Three copies of it, merged: the copies list, the path chart and the steps (upSent: the plan's copies 1 and 2 are rows 1 and 2).
             await core.ExecuteScriptAsync("upReq = Object.assign({}, UP_DEFAULT, { item: 'Cudgel of the Fool', tier: 5, progress: 12, goal: 9, vtps: 1, gear: [" +
                 "{ tier: 5, progress: 12, place: 'Worn', on: true }, { tier: 5, progress: 0, place: 'Bags', on: true }, { tier: 3, progress: 0, place: 'Bank', on: true }] }); " +
-                "document.querySelector('#main').scrollTop = 0; upg = window.upgradeCopies; upItemsKey = upg.inventory.time + '|' + upItemList().size; upSent = [1, 2]; renderUpgrade();");
+                "upUndo = null; bankDirty = false; document.querySelector('#main').scrollTop = 0; upg = window.upgradeCopies; upItemsKey = upg.inventory.time + '|' + upItemList().size; upSent = [1, 2]; renderUpgrade();");
             await shot("upgrade-copies");
             await core.ExecuteScriptAsync("document.querySelector('#main').scrollTop = document.querySelector('#upPlan').offsetTop - 20");
             await shot("upgrade-copies-plan");
@@ -1187,6 +1532,9 @@ internal static class DevSnapshots
             // Settings' usage switch with its text (everything the summary holds).
             await core.ExecuteScriptAsync("show('settings'); renderSettings(); [...document.querySelectorAll('#main *')].find(e => e.children.length == 0 && e.textContent.trim() == 'Send anonymous usage counts').scrollIntoView({ block: 'center' })");
             await shot("settings-usage");
+            // The meter's clock setting: "Fighting time" first, then "Kill time".
+            await core.ExecuteScriptAsync("data.settings.overlays.filter(o => o.id === 'meter').forEach(o => o.visible = true); renderSettings(); show('settings'); document.querySelector('#meterSettings')?.scrollIntoView({ block: 'center' })");
+            await shot("settings-meter-clock");
             // The Sharing preview, built.
             await core.ExecuteScriptAsync("data.settings.beta = true; data.settings.onBetaBuild = true; renderSettings(); show('settings'); sharePreview = window.shareDemo; renderShare(); document.querySelector('#main').scrollTop = 99999");
             await shot("settings-share");
@@ -1209,6 +1557,26 @@ internal static class DevSnapshots
             await shot("home-band");
             await core.ExecuteScriptAsync("document.querySelector('#main').scrollTop = 600");
             await shot("home-band-lower");
+            // The race by levels (relevel-race-by-levels): the engine's answers for made-up relevels, drawn on the beta's Home and History.
+            // The copy's own relevel may be over: a made-up one in progress (a copy of the latest) is what Home races.
+            await core.ExecuteScriptAsync("window.rbHomeSaved = JSON.stringify([data.reinc.homeNow, data.snapshot.level, data.reinc.currentLevel]); { const j = structuredClone(data.reinc.journeys.at(-1)); const c = window.raceDemos.going.you, e = c[c.length - 1]; Object.assign(j, { done: false, levelNow: 38, level: 38, reachedLevel: 38, activeHours: e.hours, etaHours: 3.4, etaTo: 50, levelFrom: 25, curve: c, projection: [e, { hours: e.hours + 3.4, level: 50 }] }); data.reinc.journeys.push(j); const h = data.reinc.homeNow; h.mode = 'relevel'; h.level = 38; h.now = { trio: j.trio, trioKey: j.trioKey, race: j.race, reincarnated: j.reincarnated, number: 13, level: 38, journeyIndex: data.reinc.journeys.length - 1 }; data.snapshot.level = 38; data.reinc.currentLevel = 38; }");
+            await core.ExecuteScriptAsync("data.reinc.levelRaceHome = { ...window.raceDemos.going, trio: activeJourney().trio }; data.reinc.homeNow.mode = 'relevel'; data.reinc.journeyRaces.now ??= data.reinc.journeyRaces.all; show('home'); renderHome(); { const a = activeJourney(); data.reinc.bandHome = { level: 38, verdict: { aheadMinutes: 4, way: 'ahead', stretches: [], noUsual: [], hours: a.activeHours, usualHours: a.activeHours * 1.12 + 0.07 }, usualCurve: a.curve.map(p => ({ ...p, hours: p.hours * 1.12 })), toGo: { projection: a.projection ?? [] }, offRoute: null }; document.querySelector('#homeMain').innerHTML = raceCard(a); drawRace(); } document.querySelector('#raceChart')?.scrollIntoView({ block: 'center' })");
+            await shot("home-race-going");
+            await core.ExecuteScriptAsync("data.reinc.levelRaceHome = { ...window.raceDemos.going, trio: activeJourney().trio, best: null, gap: null, gapWay: null, bestHours: null, refigured: false }; data.reinc.bandHome = null; renderHome(); { const a = activeJourney(); data.reinc.bandHome = { level: 38, verdict: { aheadMinutes: 4, way: 'ahead', stretches: [], noUsual: [], hours: a.activeHours, usualHours: a.activeHours * 1.12 + 0.07 }, usualCurve: a.curve.map(p => ({ ...p, hours: p.hours * 1.12 })), toGo: { projection: a.projection ?? [] }, offRoute: null }; document.querySelector('#homeMain').innerHTML = raceCard(a); drawRace(); } document.querySelector('#homeHero')?.scrollIntoView({ block: 'start' }); document.querySelector('#raceChart')?.scrollIntoView({ block: 'center' })");
+            await shot("home-race-nobest");
+            await core.ExecuteScriptAsync("data.reinc.bandHome = window.bandDemo");
+            foreach (var (name, key) in new[] { ("from-10", "from10"), ("short", "short"), ("thin", "thin"), ("none", "none") })
+            {
+                await core.ExecuteScriptAsync($"data.reinc.levelRace = window.raceDemos.{key}; relView = 'routes'; show('relevels'); renderRelevels(); document.querySelector('#main').scrollTop = {(key == "thin" ? 420 : 0)}");
+                await shot("relevels-race-" + name);
+            }
+            await core.ExecuteScriptAsync("data.reinc.levelRace = window.raceDemos.from10; renderRelevels(); document.querySelector('#relevelsBody [data-info=raceByLevels]')?.click()");
+            await Task.Delay(300);
+            await shot("relevels-race-info");
+            await core.ExecuteScriptAsync("document.querySelector('#infoPop')?.remove?.(); data.reinc.levelRace = null; document.body.click()");
+            await core.ExecuteScriptAsync("window.rbSaved = JSON.stringify([data.reinc.homeKind, data.reinc.journeys, data.reinc.journeyRaces]); { const e = { target: 1, rows: [], bestCurve: null, band: { lo: [], hi: [], med: [] }, typicalHours: null, typicalPlayedHours: null, maxHours: 1, mixedRanks: false, refigured: false, splitLevels: [], bestOfEach: [], bestOfEachHours: null, bestOfEachUnderBest: null, now: null }; data.reinc.journeyRaces = { ...data.reinc.journeyRaces, all: e, now: null, next: { ...data.reinc.journeyRaces.next, race: e }, own: e }; } data.reinc.levelRaceBetween = window.raceDemos.between; homePick = 'between'; data.reinc.homeNow.mode = 'farming'; show('home'); renderHome(); [...document.querySelectorAll('#homeHero .muted')].find(e => /Typical 1/.test(e.textContent))?.scrollIntoView({ block: 'center' })");
+            await shot("home-between-typical");
+            await core.ExecuteScriptAsync("{ const [k, j, q] = JSON.parse(window.rbSaved); data.reinc.homeKind = k; data.reinc.journeys = j; data.reinc.journeyRaces = q; data.reinc.levelRaceBetween = null; homePick = null; data.reinc.homeNow.mode = 'relevel'; show('home'); renderHome(); document.querySelector('#main').scrollTop = 0; }");
             // Below the cap, levels/h is judged on every page (levels-judged-below-cap): the beta's engine words on made-up copies of the farmed rows (the demo's own are off the beta).
             await core.ExecuteScriptAsync("window.histSaved = JSON.stringify(data.history); (() => { const legs = []; for (const v of journeyVisits(activeJourney())) { const l = legs.find(x => x.zone === v.baseZone); if (l) l.rows.push(v); else legs.push({ zone: v.baseZone, rows: [v] }); } legs.slice(0, 2).forEach((l, i) => { for (const v of l.rows) { v.difficulty = 4; v.kind = 'farming'; v.leveled = { pace: 'slow', killSpeed: 0.81 }; v.stopLevelPace = { speed: 0.81, runs: 1, word: '19% slow', tone: 'warn' }; v.stopLevelSlow = 1; v.stopFarm = i ? { verdict: 'none', t5PerHour: 77 } : { verdict: 'less', pct: 0.12, t5PerHour: 77, usual: 88, basis: 'visits like this one' }; v.farmVerdict = v.stopFarm.verdict; v.farmPct = v.stopFarm.pct; } }); })(); renderHome(); document.querySelector('#main').scrollTop = 600");
             await shot("levels-judged-home-band-lower");
@@ -1219,7 +1587,7 @@ internal static class DevSnapshots
             await shot("levels-judged-settings");
             await core.ExecuteScriptAsync("show('help'); document.querySelector('#help-farm').scrollIntoView({ block: 'start' }); document.querySelector('#main').scrollTop -= 20");
             await shot("levels-judged-help");
-            await core.ExecuteScriptAsync("data.history = JSON.parse(window.histSaved); show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
+            await core.ExecuteScriptAsync("data.reinc.journeys.pop(); { const [h, l, cl] = JSON.parse(window.rbHomeSaved); data.reinc.homeNow = h; data.snapshot.level = l; data.reinc.currentLevel = cl; } data.history = JSON.parse(window.histSaved); show('home'); renderHome(); document.querySelector('#main').scrollTop = 0");
             // A try ahead (routes-explore): the first box ahead is dotted, the Next line, route line and legend say so, "to go"'s (i) calls it a rough guess. Made-up numbers, on a copy.
             await core.ExecuteScriptAsync("(() => { const c = JSON.parse(JSON.stringify(window.bandDemo)), t = c.toGo, i = Math.max(0, t.strip.findIndex(b => !b.run && b.to > c.level)); t.strip[i].place = 'Kedge Keep D' + (t.strip[i].place.match(/ D(\\d)$/)?.[1] ?? '2'); t.strip[i].try = true; const b = t.strip[i]; t.try = { place: b.place, name: b.place, range: b.from + '–' + b.to, rough: b.place + ' (' + b.from + '–' + b.to + ') is a try: 1 visit so far, so its time is a rough guess.' }; data.reinc.bandHome = c; })(); renderHome(); document.querySelector('#main').scrollTop = 0");
             await shot("home-band-try");
@@ -1248,6 +1616,16 @@ internal static class DevSnapshots
             // History → Relevels' lower half: your relevels like-for-like, and where the hours went.
             await core.ExecuteScriptAsync("show('relevels'); document.querySelector('#main').scrollTop = 99999");
             await shot("relevels-bottom");
+            // History → Relevels' rows from fixtures (relevel-history): EQLPATHFINDER_PREVIEW_HISTORY_DIR holds <name>.json files of {page, open, sort, pick}, the page data's classHistory
+            // as the engine's tests write it (ClassHistoryPageTests.DumpFixturesForTheRenderWhenAsked), so the lanes, the words and the opened row render without a log that has them.
+            if (Environment.GetEnvironmentVariable("EQLPATHFINDER_PREVIEW_HISTORY_DIR") is { Length: > 0 } fixtures && Directory.Exists(fixtures))
+                foreach (var file in Directory.GetFiles(fixtures, "*.json").OrderBy(f => f, StringComparer.Ordinal))
+                {
+                    await core.ExecuteScriptAsync($"{{ const f = {File.ReadAllText(file)}; data.reinc.classHistory = f.page; data.settings.routes = true; relView = 'routes'; relSort = f.sort; relOpen = f.open; for (const k in relPick) delete relPick[k]; if (f.pick != null) relPick[f.open] = f.pick; show('relevels'); renderRelevels(); document.querySelector('#main').scrollTop = 0; (document.querySelector('.panel') ?? document.querySelector('#relevelsBody .relrow.cls'))?.scrollIntoView({{ block: f.open ? 'center' : 'start' }}); }}");
+                    await Task.Delay(400);
+                    await shot(Path.GetFileNameWithoutExtension(file));
+                }
+            await core.ExecuteScriptAsync("data.reinc.classHistory = null; relOpen = null; data.settings.routes = false;");
             // The roster in "set counts" mode.
             await core.ExecuteScriptAsync("show('roster'); document.querySelector('#editCounts').click()");
             await shot("roster-counts");
@@ -1362,7 +1740,7 @@ internal static class DevSnapshots
             // The beta on with a regular build (routes off): the tour's flow has no How you level step.
             await core.ExecuteScriptAsync($"feed({Msg(new { kind = "init", mode = "firstrun", settings = new { overlaySize = "Standard", beta = true, routes = false } })}); show('overlay')");
             await shot("tour-regular-build");
-            // The beta's How you level step: Like I play picked, nothing written until a card is clicked.
+            // The beta's How you level step: Fastest picked, nothing written until a card is clicked.
             await core.ExecuteScriptAsync($"feed({Msg(new { kind = "init", mode = "firstrun", settings = new { overlaySize = "Standard", beta = true, routes = true } })}); show('how')");
             await shot("how-you-level");
             // The same step once the engine's numbers arrive (made-up here; the foot names the engine's levels).
@@ -1407,11 +1785,12 @@ internal static class DevSnapshots
                 core.NavigationCompleted += (_, _) => loaded.TrySetResult();
                 // Script errors would only show as a blank or half-drawn page: collect them and write them out.
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__errors = []; addEventListener('error', e => " +
-                    "__errors.push((e.message || 'error') + ' @ ' + String(e.filename || '').split('/').pop() + ':' + e.lineno));");
+                    "__errors.push((e.message || 'error') + ' @ ' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ' (after shot ' + window.__last + ')'));");
                 core.Navigate("https://preview.local/" + page);
                 await loaded.Task;
                 await shots(core, async name =>
                 {
+                    await core.ExecuteScriptAsync($"window.__last = '{name}'");   // an error says which shot it came after
                     await Task.Delay(700);
                     using var fs = File.Create(Path.Combine(outDir, $"{prefix}-{name}.png"));
                     await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
@@ -1556,6 +1935,12 @@ internal static class DevSnapshots
             w.Show(frame, q);
             Render(w, Path.Combine(outDir, $"meter-{name}.png"), "#3A4048");
         }
+        // The same crawl on the Kill time clock: the footer then names the other clock, "Fighting".
+        var killSettings = new AppSettings();
+        killSettings.Overlay(OverlayKinds.Meter).Options["clock"] = "kill";
+        var killClock = new MeterWindow(killSettings);
+        killClock.Show(frame, new("place", "fighter"));
+        Render(killClock, Path.Combine(outDir, "meter-place-kill-clock.png"), "#3A4048");
         // A loadout the app hasn't met: no usual tick or percent, the footer says why (current-loadout).
         var notKnown = new MeterWindow(new AppSettings());
         notKnown.Show(frame with { NotKnown = true, Usual = null, Trio = null }, new("place", "fighter"));
@@ -1605,12 +1990,12 @@ internal static class DevSnapshots
             l.t5PerHour = l.hours > 0 ? l.t5 / l.hours : null;
           }
           const fit = r.token.fit && r.token.extraHours != null, m = fit ? Math.round(r.token.extraHours * 60) : 0;
-          const cost = (min, t5) => min > 0 ? `+${min} min${t5 ? ` · −${t5} T5-eq` : ""} for the token` : `${-min} min quicker${t5 ? ` · −${t5} T5-eq` : ""} with the token`;
+          const cost = (min, t5) => min > 0 ? `+${min} min${t5 ? ` · −${t5} Major-eq` : ""} for the token` : `${-min} min quicker${t5 ? ` · −${t5} Major-eq` : ""} with the token`;
           const lines = { mostMotes: cost(27, 0), balanced: m === 0 ? null : cost(m, 29), fastest: cost(9, 12) };
           const most = r.choices.find(c => c.choice === "mostMotes");
           for (const c of r.choices) {
             c.token = fit && lines[c.choice] ? { line: lines[c.choice], hours: 0, t5: 0 } : null;
-            c.less = c.choice !== "mostMotes" && most.hours - c.hours > 0.05 ? `${(most.hours - c.hours).toFixed(1)} h and ${Math.round(most.t5 - c.t5)} T5-eq less than Most motes` : null;
+            c.less = c.choice !== "mostMotes" && most.hours - c.hours > 0.05 ? `${(most.hours - c.hours).toFixed(1)} h and ${Math.round(most.t5 - c.t5)} Major-eq less than Most motes` : null;
           }
           const mine = r.choices.find(c => c.choice === r.choice) ?? r.choices[1];
           r.card = { hours: mine.hours, t5: mine.t5, token: mine.token?.line ?? null };
@@ -1627,7 +2012,7 @@ internal static class DevSnapshots
           r.legs.splice(i, 1, { place: "Crushbone D4", name: "Crushbone D4", difficulty: 4, from: 21, to: 24, hours: 0.57, t5: 40, source: "players who share", pinned: false, token: false, try: true, tryWords: words, price: "≈ +6 min", ratesRough: true },
             { ...e, from: 24, hours: 0.64, t5: 45 });
           r.hours += 0.1; r.tryOn = true; r.tryPrice = "+6 min this relevel";
-          r.world = { choice: "seeTheWorld", kind: "mix", hours: 9.1, t5: 323, words: "Places you've been least, at Balanced's difficulties", less: "0.7 h longer and 32 T5-eq less than Balanced", token: null };
+          r.world = { choice: "seeTheWorld", kind: "mix", hours: 9.1, t5: 323, words: "Places you've been least, at Balanced's difficulties", less: "0.7 h longer and 32 Major-eq less than Balanced", token: null };
           r.try = { place: "Crushbone D4", name: "Crushbone D4", range: "21–24", words, price: "≈ +6 min", switchPrice: "+6 min this relevel", visits: 1 };
           demoFill(r);
         })();
@@ -1642,8 +2027,8 @@ internal static class DevSnapshots
         (() => {
           const r = data.route, L = r.legs;
           r.choice = "seeTheWorld"; r.name = "See the world"; r.hours = 9.1; r.t5 = 323; r.tryOn = true; r.tryPrice = null;
-          r.world = { choice: "seeTheWorld", kind: "mix", hours: 9.1, t5: 323, words: "Places you've been least, at Balanced's difficulties", less: "0.7 h longer and 32 T5-eq less than Balanced", token: null };
-          r.worldNow = { kind: "mix", why: null, routeLine: "See the world", vsBalanced: "0.7 h longer and 32 T5-eq less than Balanced" };
+          r.world = { choice: "seeTheWorld", kind: "mix", hours: 9.1, t5: 323, words: "Places you've been least, at Balanced's difficulties", less: "0.7 h longer and 32 Major-eq less than Balanced", token: null };
+          r.worldNow = { kind: "mix", why: null, routeLine: "See the world", vsBalanced: "0.7 h longer and 32 Major-eq less than Balanced" };
           const set = (i, o) => Object.assign(L[i], { price: null, note: null }, o);
           set(0, { know: "been 9 times", source: "your visits", note: "nothing newer to you has numbers here" });
           set(1, { place: "Crushbone D4", name: "Crushbone D4", know: "new to you", source: "players who share", hours: 1.1 + 25 / 60, t5: 78, price: "+25 min against Befallen D4" });
@@ -1659,13 +2044,54 @@ internal static class DevSnapshots
 
     /// <summary>The page data's route field for the Ask shot: the mock-up's player (Balanced to 42, 1 to 50, Kedge Keep and Mistmoore pinned, token at 3 of 5); the legs' 7 moves at 4 min.</summary>
     /// <summary>The demo's band Home as a Fastest answer: D2 all the way, its strip and line (for the shots that show the route in force being Fastest).</summary>
+    /// <summary>
+    /// The race by levels as the engine answers it for made-up relevels (the spec's cases), serialised as the page gets it: a 10 to 50, a WAR 1 to 10, the typical stopping at 44,
+    /// a relevel nobody else covered, Home's open relevel (from the demo's own first stretch and level) and the typical between relevels.
+    /// </summary>
+    private static string LevelRaceDemos(JsonElement? band)
+    {
+        var t0 = new DateTime(2026, 11, 1, 12, 0, 0);
+        TrioRelevel Rel(string trio, int from, int to, int diff = 4, double hpl = 0.1, int rank = 0, bool done = true, int day = 0, params (int From, int To, int Diff)[] ways)
+        {
+            var legs = (ways.Length > 0 ? ways : [(from, to, diff)]).Select(w => new JourneyLeg("The Crawl", w.Diff, w.From, w.To, 1, (w.To - w.From) * hpl * 60, w.To - w.From, 0)).ToList();
+            var curve = new List<CurvePoint>();
+            double h = 0;   // each level takes its own time and the curve adds them up: hours never go back
+            for (int l = from; l <= to; l++) { curve.Add(new CurvePoint(Math.Round(h, 6), l)); h += hpl * (1 + 0.15 * Math.Sin(l * 1.7)); }
+            return new TrioRelevel(trio, trio, "Human", t0.AddDays(day), t0.AddDays(day).AddHours(5), from, to, done, done ? RelevelEnd.Cap : RelevelEnd.Open)
+            { Legs = legs, Curve = curve, Rank = rank, ActiveHours = curve[^1].Hours, Cap = 50 };
+        }
+        var trios = new[] { "MNK/SHM/MAG", "ENC/DRU/MNK", "RNG/CLR/BST", "SHD/WIZ/BRD", "PAL/NEC/ROG", "BER/CLR/WIZ", "MNK/DRU/BST", "WAR/SHM/ENC", "BRD/CLR/MAG", "DRU/WIZ/ROG", "SHM/MAG/NEC", "CLR/ROG/MNK" };
+        var wide = trios.Select((n, i) => Rel(n, 1, 50, hpl: 0.1 + 0.012 * i, rank: i % 3, day: i, ways: [(1, 36, 4), (36, 50, 2)])).ToList();
+        // thin: three relevels stopped at 44 and two went on to 50 (D2 from 44), so the typical stops at 44 and 44–50 has 2 relevels and a best
+        var thin = trios.Take(5).Select((n, i) => i < 3 ? Rel(n, 1, 44, hpl: 0.1 + 0.01 * i, day: i) : Rel(n, 1, 50, hpl: 0.1 + 0.01 * i, day: i, ways: [(1, 44, 4), (44, 50, 2)])).Append(Rel("MNK/SHM/MAG", 1, 50, hpl: 0.12, day: 6, ways: [(1, 44, 4), (44, 50, 2)])).ToList();
+        // shorts: each climbed with its second class alone (a DRU 1 to 10), as relevels that stopped at 10 do
+        var shorts = trios.Take(5).Select((n, i) => Rel(n, 1, 10, hpl: 0.06 + 0.012 * i, day: i) with { Climbers = [new ClimberSpan(n.Split('/')[1], false, 1, 10)] }).ToList();
+        LevelRace Race(List<TrioRelevel> others, TrioRelevel raced) => LevelRaces.Of(others.Append(raced).ToList(), others.Count, 50)!;
+        var from10 = Race(wide, Rel("WAR/DRU/BRD", 10, 50, hpl: 0.15, rank: 2, day: 20, ways: [(10, 36, 4), (36, 50, 2)]));
+        var shortRace = Race(shorts, Rel("WAR/CLR/ROG", 1, 10, hpl: 0.08, rank: 2, day: 20) with { Climbers = [new ClimberSpan("WAR", false, 1, 10)] });
+        var thinRace = Race(thin.Take(5).ToList(), thin[5] with { Trio = "WAR/DRU/BRD", TrioKey = "WAR/DRU/BRD", Rank = 2 });
+        var none = LevelRaces.Of([Rel("WAR/CLR/ROG", 1, 10, rank: 2, day: 20)], 0, 50)!;
+        int level = 38, first = 25, diff = 4;
+        if (band is { } b && b.GetProperty("verdict").GetProperty("stretches") is { ValueKind: JsonValueKind.Array } st && st.GetArrayLength() > 0)
+        {
+            level = b.GetProperty("level").GetInt32();
+            first = st[0].GetProperty("from").GetInt32();
+            diff = st[0].GetProperty("difficulty").GetInt32();
+        }
+        var others = trios.Take(8).Select((n, i) => Rel(n, 1, 50, diff, 0.1 + 0.012 * i, i % 3, day: i)).ToList();
+        var going = Race(others, Rel("SHD/SHM/BRD", first, Math.Max(first + 1, level), diff, 0.15, 2, false, 20));
+        var between = LevelRaces.Between(wide.Take(12).ToList(), 50, _ => 1.0, L => L < 36 ? 4 : 2);
+        return JsonSerializer.Serialize(new { from10, @short = shortRace, thin = thinRace, none, going, between }, PageJson.Options);
+    }
+
     private const string FastestBand = "(() => { const b = JSON.parse(JSON.stringify(window.bandDemo)); b.toGo.name = 'Fastest'; b.toGo.worldLine = null; b.toGo.runs = [{ difficulty: 2, to: 50 }]; b.toGo.strip.forEach(s => { s.place = s.place.replace(/ D4(?=$| )/, ' D2'); }); return b; })()";
     /** The demo route as it reads after "Fastest from here" on 41: Like you play is saved, Fastest is in force for this relevel. */
     private const string FromHereRoute = "Object.assign(" + DemoRoute + ", { choice: 'fastest', name: 'Fastest', savedChoice: 'likeYouPlay', savedName: 'Like you play', fromHere: { choice: 'fastest', level: 41, words: 'Fastest from 41' } })";
     private const string DemoRoute = "demoFill(" + """
         {"choice":"balanced","name":"Balanced","neverChose":false,"switchLevel":null,"finishedRelevels":3,"from":1,"to":50,"hours":8.63,"t5":326,"moves":7,"travelHours":0.47,"farmRate":50,"maxPins":8,
-         "balanced":{"threshold":100,"words":"twice the 50 T5-eq/h a trio farming motes usually earns"},
-         "choices":[{"choice":"mostMotes","hours":10.9,"t5":583,"moves":5,"highTo":50,"words":"D4 all the way"},{"choice":"balanced","hours":8.4,"t5":355,"moves":7,"highTo":42,"words":"D4 to 42, then fastest"},{"choice":"fastest","hours":7.2,"t5":180,"moves":5,"highTo":null,"words":""}],
+         "balanced":{"threshold":100,"words":"twice the 50 Major-eq/h a trio farming motes usually earns"},
+         "choices":[{"choice":"fastest","hours":7.2,"t5":180,"moves":5,"highTo":null,"words":""},{"choice":"balanced","hours":8.4,"t5":355,"moves":7,"highTo":42,"words":"D4 to 42, then fastest"},{"choice":"mostMotes","hours":10.9,"t5":583,"moves":5,"highTo":50,"words":"D4 all the way"}],
+         "like":{"choice":"likeYouPlay","hours":8.7,"t5":234,"price":"+1.5 h"},
          "rows":[{"switchLevel":50,"highDifficulty":4,"hours":10.4,"t5":583,"lostPerHourSaved":null,"name":"D4 all the way","choice":"mostMotes"},{"switchLevel":45,"highDifficulty":4,"hours":9.0,"t5":452,"lostPerHourSaved":94,"name":"D4 to 45, then fastest","choice":null},{"switchLevel":42,"highDifficulty":4,"hours":8.4,"t5":390,"lostPerHourSaved":108,"name":"D4 to 42, then fastest","choice":"balanced"},{"switchLevel":40,"highDifficulty":4,"hours":8.1,"t5":355,"lostPerHourSaved":116,"name":"D4 to 40, then fastest","choice":null},{"switchLevel":35,"highDifficulty":4,"hours":7.6,"t5":318,"lostPerHourSaved":74,"name":"D4 to 35, then fastest","choice":null},{"switchLevel":1,"highDifficulty":4,"hours":6.8,"t5":180,"lostPerHourSaved":173,"name":"Fastest 1–50","choice":"fastest"}],
          "pinOptions":[{"place":"Castle of Mistmoore","difficulties":[0,4]},{"place":"Kedge Keep","difficulties":[0,4]},{"place":"Plane of Sky","difficulties":[0]}],
          "legs":[{"place":"New Sebilis Expedition D4","name":"New Sebilis Expedition D4","difficulty":4,"from":1,"to":10,"hours":0.5,"t5":55,"source":"your visits","pinned":false,"token":false},{"place":"Befallen D4","name":"Befallen D4","difficulty":4,"from":10,"to":21,"hours":1.1,"t5":83,"source":"your visits","pinned":false,"token":false},{"place":"Estate of Unrest D4","name":"Estate of Unrest D4","difficulty":4,"from":21,"to":28,"hours":1.1,"t5":77,"source":"your visits and players who share","pinned":false,"token":false},{"place":"Castle of Mistmoore D4","name":"Castle of Mistmoore D4","difficulty":4,"from":28,"to":35,"hours":1.67,"t5":114,"source":"your visits","pinned":true,"token":false},{"place":"Lair of the Splitpaw D4","name":"Lair of the Splitpaw D4","difficulty":4,"from":35,"to":42,"hours":1.6,"t5":100,"source":"players who share","pinned":false,"token":false},{"place":"Ruins of Old Guk D0","name":"Ruins of Old Guk D0","difficulty":0,"from":42,"to":45,"hours":0.55,"t5":5,"source":"players who share","pinned":false,"token":true},{"place":"Kedge Keep D0","name":"Kedge Keep D0","difficulty":0,"from":45,"to":47,"hours":0.55,"t5":4,"source":"your visits","pinned":true,"token":true},{"place":"Plane of Hate D0","name":"Plane of Hate D0","difficulty":0,"from":47,"to":50,"hours":0.83,"t5":6,"source":"players who share","pinned":false,"token":true}],
@@ -1701,6 +2127,25 @@ internal static class DevSnapshots
         """;
 
     /// <summary>A run after the ding (design rule 25), made-up numbers on <see cref="DemoRoute"/>: Fear's run at the cap (a place not on the route, your visits), with room at the bar's right end. Nothing banks its XP, so its price is the whole run and one more move.</summary>
+    /// <summary>A token run of Plane of Fear D2 that plays <paramref name="levels"/> levels of the Hate leg or the last leg and reaches the level after them; {f} and {t} in <paramref name="words"/> are its two levels.</summary>
+    private static string SpanDemoScript(string leg, int levels, string words) => """
+        (() => {
+          const r = data.route;
+          r.legs.forEach(l => { if (!l.place.startsWith("Kedge")) l.token = false; });
+          const k = "__LEG__" === "hate" ? r.legs.findIndex(l => l.place.startsWith("Plane of Hate")) : r.legs.length - 1, was = r.legs[k], n = __N__;
+          const f = "__LEG__" === "hate" ? was.from : was.to - n, t = f + n, runHours = 1.13, move = 4 / 60, kept = was.to - t, all = was.to - was.from;
+          const run = { place: "Plane of Fear D2", name: "Plane of Fear D2", difficulty: 2, from: f, to: t, hours: runHours, t5: 40, source: "your visits", pinned: false, token: true, run: true, whole: true, levelsPlayed: n, share: "", words: "__WORDS__".replace(/\{f\}/g, f).replace(/\{t\}/g, t), ding: false, at: "one run at " + f };
+          const rest = { ...was, from: t, levelsPlayed: kept, hours: was.hours * kept / all, t5: was.t5 * kept / all };
+          r.legs.splice(k, 1, ...(f > was.from ? [{ ...was, to: f, levelsPlayed: f - was.from, hours: was.hours * (f - was.from) / all, t5: was.t5 * (f - was.from) / all }] : []), run, ...(kept > 0 ? [rest] : []));
+          const price = runHours - was.hours * n / all + move;
+          r.hours = Math.round((r.hours + price) * 100) / 100; r.moves += 1; r.travelHours = Math.round((r.travelHours + move) * 100) / 100; r.t5 += 40 - was.t5 * n / all;
+          const fear = r.token.chips.find(c => c.short === "Fear"), guk = r.token.chips.find(c => c.short === "Guk");
+          Object.assign(fear, { run: true, runWords: "one run at " + f, extraHours: price });
+          Object.assign(guk, { from: null, to: null });
+          r.token.fitted = ["Kedge Keep", "Plane of Fear"]; r.token.extraHours = price; demoFill(r);
+        })();
+        """.Replace("__LEG__", leg).Replace("__N__", levels.ToString()).Replace("__WORDS__", words.Replace("\"", "\\\""));
+
     private const string DingDemoScript = """
         (() => {
           const r = data.route, runHours = 0.52, move = 4 / 60;
@@ -1715,14 +2160,14 @@ internal static class DevSnapshots
         })();
         """;
 
-    /// <summary>A new player's route field: no finished relevel (Balanced, nothing saved), the token at 0 of 5 with places that have no numbers, a pin with no numbers, travel a guess, every number the players who share's.</summary>
+    /// <summary>A new player's route field: no finished relevel (Fastest, nothing saved), the token at 0 of 5 with places that have no numbers, a pin with no numbers, travel a guess, every number the players who share's.</summary>
     /// <summary>The fifth card for a player with no visits (routes-explore): everywhere is new, so it is Balanced's route for now. Made-up numbers.</summary>
     private const string NewPlayerWorld = "data.route.world = { choice: \"seeTheWorld\", kind: \"new\", hours: 9.6, t5: 410, words: \"Everywhere is new to you yet: Balanced's route for now\", less: null, token: null };";
 
     private const string NewPlayerRoute = "demoFill(" + """
-        {"choice":"balanced","name":"Balanced","neverChose":true,"switchLevel":null,"finishedRelevels":0,"from":1,"to":50,"hours":9.6,"t5":410,"moves":4,"travelHours":0.33,"farmRate":50,"maxPins":8,
-         "balanced":{"threshold":100,"words":"twice the 50 T5-eq/h a trio farming motes usually earns"},
-         "choices":[{"choice":"mostMotes","hours":11.8,"t5":640,"moves":4,"highTo":50,"words":"D4 all the way"},{"choice":"balanced","hours":9.6,"t5":410,"moves":4,"highTo":38,"words":"D4 to 38, then fastest"},{"choice":"fastest","hours":8.2,"t5":210,"moves":3,"highTo":null,"words":""}],
+        {"choice":"fastest","name":"Fastest","neverChose":true,"switchLevel":null,"finishedRelevels":0,"from":1,"to":50,"hours":8.2,"t5":210,"moves":3,"travelHours":0.33,"farmRate":50,"maxPins":8,
+         "balanced":{"threshold":100,"words":"twice the 50 Major-eq/h a trio farming motes usually earns"},
+         "choices":[{"choice":"fastest","hours":8.2,"t5":210,"moves":3,"highTo":null,"words":""},{"choice":"balanced","hours":9.6,"t5":410,"moves":4,"highTo":38,"words":"D4 to 38, then fastest"},{"choice":"mostMotes","hours":11.8,"t5":640,"moves":4,"highTo":50,"words":"D4 all the way"}],
          "rows":[{"switchLevel":50,"highDifficulty":4,"hours":11.4,"t5":640,"lostPerHourSaved":null,"name":"D4 all the way","choice":"mostMotes"},{"switchLevel":45,"highDifficulty":4,"hours":10.4,"t5":520,"lostPerHourSaved":120,"name":"D4 to 45, then fastest","choice":null},{"switchLevel":40,"highDifficulty":4,"hours":9.8,"t5":445,"lostPerHourSaved":125,"name":"D4 to 40, then fastest","choice":null},{"switchLevel":38,"highDifficulty":4,"hours":9.3,"t5":410,"lostPerHourSaved":70,"name":"D4 to 38, then fastest","choice":"balanced"},{"switchLevel":1,"highDifficulty":4,"hours":8.2,"t5":210,"lostPerHourSaved":180,"name":"Fastest 1–50","choice":"fastest"}],
          "pinOptions":[{"place":"Plane of Sky","difficulties":[0]},{"place":"Kedge Keep","difficulties":[0,4]}],
          "legs":[{"place":"Befallen D4","name":"Befallen D4","difficulty":4,"from":1,"to":20,"hours":2.6,"t5":150,"source":"players who share","pinned":false,"token":false},{"place":"Estate of Unrest D4","name":"Estate of Unrest D4","difficulty":4,"from":20,"to":30,"hours":2.2,"t5":120,"source":"players who share","pinned":false,"token":false},{"place":"Castle of Mistmoore D4","name":"Castle of Mistmoore D4","difficulty":4,"from":30,"to":38,"hours":2.1,"t5":110,"source":"players who share","pinned":false,"token":false},{"place":"Kedge Keep D0","name":"Kedge Keep D0","difficulty":0,"from":38,"to":44,"hours":1.4,"t5":15,"source":"players who share","pinned":false,"token":true},{"place":"Plane of Hate D0","name":"Plane of Hate D0","difficulty":0,"from":44,"to":50,"hours":1.0,"t5":15,"source":"players who share","pinned":false,"token":true}],

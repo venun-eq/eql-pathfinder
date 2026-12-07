@@ -1,3 +1,4 @@
+using EqlPathfinder.Engine.Combat;
 using EqlPathfinder.Engine.Model;
 using EqlPathfinder.Engine.Parsing;
 
@@ -19,7 +20,7 @@ public interface ITrackerSink
 /// The state machine: visits (instance runs), levels and crawl-reward sizing, kills, loot, damage.
 /// Deterministic: the same lines always give the same records, and its state round-trips through JSON.
 /// </summary>
-public sealed class Tracker
+public sealed partial class Tracker
 {
     private readonly ITrackerSink _sink;
     private int _rewardSeq;
@@ -99,8 +100,11 @@ public sealed class Tracker
         {
             case ExperienceGained x: OnExperience(x); break;
             case DamageDealt d: OnDamage(d); break;
-            case DamageTaken d: if (Inside is { } inside) inside.Damage.Taken += d.Amount; break;
-            case MobSlain s: OnSlain(s); break;
+            case DamageTaken d:
+                if (d.From.Length > 0 && d.From != "yourself") CountFighting(k => k.Touch(d.From, d.Time, false));
+                if (Inside is { } inside) inside.Damage.Taken += d.Amount;
+                break;
+            case MobSlain s: CountFighting(k => k.Died(s.Mob, s.Time)); OnSlain(s); break;
             case SpellCast c: if (Inside is { } casting) casting.Casts[c.Spell] = casting.Casts.GetValueOrDefault(c.Spell) + 1; break;
             case MoteLooted l: OnLoot(l); break;
             case ZoneEntered z: OnZone(z); break;
@@ -153,6 +157,8 @@ public sealed class Tracker
     {
         z = AsInstance(z);
         var t = z.Time;
+        if (!z.IsInstance && SwapZones.Is(z.Zone)) EnterSwapZone(t);
+        CountFighting(k => k.EndAll(t));   // you zoned: every open fight ends, while the visit is still the one you are inside
         State.Zone = z.Zone;
         if (State.Current is { } c) Leave(c, t);
         if (!z.IsInstance) { State.StayStart = t; return; }
@@ -247,10 +253,12 @@ public sealed class Tracker
             Start = start,
             SegmentStart = start,
             LastActivity = start,
+            Damage = new DamageTally { FightRule = DamageTally.MeterRule, Clock = new() },   // a visit begun now counts fighting the meter's way from its first line
             Trio = State.Trio,
             Race = State.Race,
             LevelStart = State.Level,
             Slot = State.Loadout?.Slot,
+            Segment = Seg().Id,
             // A slot's trio is its own source, never "a /who during the crawl"; a slot no /who has named has no trio at all.
             TrioFrom = State.Loadout switch { null => null, { State: "known" } when State.Trio != null => "slot", { State: "known" } => null, _ => "unmet" },
         };
@@ -276,6 +284,7 @@ public sealed class Tracker
     private void Close(Visit c)
     {
         c.Closed = true;
+        c.Damage.Clock = null;   // a closed visit stores the seconds alone
         c.SegmentStart = null;
         c.ExitedAt ??= c.PausedAt ?? c.CompletedAt ?? State.LastTime;
         c.LevelEnd ??= State.Level;   // a frozen visit (FreezeLevels) keeps the level its own loadout reached
@@ -330,11 +339,12 @@ public sealed class Tracker
     {
         var t = x.Time;
         if (x.Bonus) State.NoteBonusXp(t);
-        State.KillPercentInLevel += x.Percent;
+        NoteXp(x);
         State.LastReward = null;
         State.LastRewardTime = null;
 
         var c = Inside ?? OpenVisit(t);
+        if (x.Unknown && State.Level is { } xl && AtCap(xl, t)) c?.CapFullAt ??= t;   // the game's sign that the bar is full
         var xp = new PendingKill
         {
             Time = t,
@@ -414,7 +424,7 @@ public sealed class Tracker
             Id = $"r-{e.Time:yyyyMMddHHmmss}-{++_rewardSeq}",
             Time = e.Time,
             Level = State.Level,
-            BarStart = State.LevelPositionKnown ? State.KillPercentInLevel : null,
+            BarStart = KillsPlaceNow(),
             KillPercentByLevel = c == null ? new() : new(c.KillPercentByLevel),
         };
         // Read at the cap of its day no ding can size it: closed at once, its part in the cap's bar worked out when shown.
@@ -424,6 +434,8 @@ public sealed class Tracker
             c?.Rewards.Add(r);
             State.LastReward = null;
             State.LastRewardTime = null;
+            if (r.KillPercentByLevel.Count > 0)
+                NoteChest(XpBars.Reward(r.KillPercentByLevel, lv, lv, null, 0, false, false, false, false, XpBars.PenalisedBar(State.Roster, State.Trio, e.Time, Options)).CapPercent, true);
             return;
         }
         var rf = new RewardRef(c?.Id ?? "", r.Id);
@@ -431,6 +443,7 @@ public sealed class Tracker
         State.OpenLevelRewards.Add(rf);
         State.LastReward = rf;
         State.LastRewardTime = e.Time;
+        if (State.Level is { } here && r.KillPercentByLevel.Count > 0 && XpBars.Fifth(r.KillPercentByLevel, here) is > 0 and var fifth) NoteChest(fifth, false);
     }
 
     private void OnLevel(LevelGained l)
@@ -443,16 +456,17 @@ public sealed class Tracker
         // The instance you left more than 10 minutes ago keeps the level it was left at: this ding is play outside it.
         if (State.Left is { } gone && !OpenAtDing(t).Contains(gone)) FreezeLevels(gone);
         var open = State.OpenLevelRewards;
+        var lowestAtDing = LowestOrSegment()?.Copy();   // before the ding moves it
         if (open.Count > 0)
         {
-            double remainder = Math.Max(0, 100 - State.KillPercentInLevel);
+            double? at = KillsPlaceNow();   // the lowest of the trio, as the game's bar is, without the chests' estimates: they are what the ding measures
             foreach (var rf in open)
             {
                 var r = FindReward(rf);
                 if (r == null) continue;
-                if (State.LevelPositionKnown)
+                if (at is { } here)
                 {
-                    r.Share += remainder / open.Count;
+                    r.Share += Math.Max(0, 100 - here) / open.Count;
                     if (open.Count > 1) r.Estimated = true;
                 }
                 else r.Unknown = true;
@@ -464,6 +478,12 @@ public sealed class Tracker
         bool dingsCap = l.Level >= Options.CapOn(t, l.Level);
         bool spill = !dingsCap && State.LastReward != null && State.LastRewardTime is { } rt && (t - rt).TotalSeconds <= 1.5;
         var keep = new List<RewardRef>();
+        double spilled = 0;   // what the chest that made this ding leaves past the level's end: kills and every chest since the last ding, past 100, in the new level's bar (or the cap's)
+        if (lowestAtDing is { Percent: { } kp } low && State.LastRewardTime is { } rt2 && (t - rt2).TotalSeconds <= 1.5 && State.Level is { } prevLevel)
+        {
+            var b = dingsCap ? XpBars.PenalisedBar(State.Roster, State.Trio, t, Options) ?? XpBars.Bar : XpBars.Bar;
+            spilled = Math.Max(0, kp + low.Chest - 100) * b(prevLevel) / b(l.Level);
+        }
         foreach (var rf in open)
         {
             if (spill && rf == State.LastReward) { keep.Add(rf); continue; }
@@ -488,6 +508,7 @@ public sealed class Tracker
                 State.Loadout = new LoadoutOn(known.Slot, "new");
             }
             ForgetLoadout();
+            StartSegment(t, "unknown");   // a level that jumps is another loadout: no trio until a /who
             // The level the crawl started at belonged to the old loadout; one already confirmed is over for levels.
             foreach (var swapped in OpenAtDing(t))
             {
@@ -499,12 +520,27 @@ public sealed class Tracker
         State.Level = l.Level;
         SyncSlotLevel();
         TouchRoster(l.Level, t);
-        State.KillPercentInLevel = 0;
-        State.LevelPositionKnown = true;
+        NoteDing(l.Level, t, spilled);
         foreach (var cur in OpenAtDing(t)) if (cur.LevelEnd == null) cur.LevelStart ??= l.Level - 1;
         if (Present is { } c) c.LastActivity = t;
         if (dingsCap && Present is { } capVisit) capVisit.CapDingAt ??= t;
         _sink.OnLevel(new LevelRecord(t, "ding", l.Level, State.Trio));
+    }
+
+    /// <summary>
+    /// The place inside the level (<see cref="LevelPlace"/>); null while the log cannot place the player in it. It is the trio's lowest class's place (<see cref="TrioPlace"/>), which holds
+    /// the kills and each Reward Chest at the line that completed its crawl (<see cref="NoteChest"/>), the one owner of a chest's XP: a ding replaces the estimate with the real size.
+    /// The mark and the chest's percent are the part of it no ding has sized; at the cap itself the cap bar is the card's, so it carries no mark until the cap rises.
+    /// </summary>
+    public LevelPlace? PlaceInLevel(int? cap = null)
+    {
+        if (TrioSpotNow() is not { } spot || ActiveTrio() is not { } trio) return null;
+        int lv = spot.Level;
+        var setter = trio.Select(c => State.ClassXp[c]).First(e => e.Level == lv && e.Shown(AtCap(lv)) == spot.Percent);   // the class whose place it is
+        double chest = spot.Percent!.Value - setter.Percent!.Value;   // what its chests add, as held
+        int capNow = cap ?? (State.LastTime is { } now ? Options.CapOn(now) : lv);
+        double kept = Math.Min(spot.Percent.Value, 99.99);
+        return new LevelPlace(lv + kept / 100, chest > 0 && lv < capNow, lv < capNow ? (int)Math.Round(chest) : 0) { Sure = spot.Sure, Full = AtCap(lv) && spot.Percent >= 100, Floor = spot.Floor, ChestHeld = spot.ChestHeld, Setter = spot.Setter, From = spot.From };
     }
 
     private VisitReward? FindReward(RewardRef rf)
@@ -544,7 +580,6 @@ public sealed class Tracker
         }
         State.OpenLevelRewards = new();
         State.LastReward = null;
-        State.KillPercentInLevel = 0;
     }
 
     /// <summary>
@@ -573,6 +608,7 @@ public sealed class Tracker
 
     private void ApplyWho(WhoSelf w)
     {
+        CountDropsToOne(w);
         // Left over 10 minutes ago: the level it was left at, not another loadout's /who. The same loadout's /who leaves a return open.
         if (State.Left is { } gone && !OpenAtDing(w.Time).Contains(gone)
             && (State.Level is { } cur && cur != w.Level
@@ -589,10 +625,11 @@ public sealed class Tracker
         {
             ForgetLevelPosition();
             State.Level = w.Level;
-            State.LevelPositionKnown = false;
         }
+        NameTrio(w.Classes, w.Level);
         TouchRoster(w.Level, w.Time);
         NoteWho(w);
+        State.Pin = new WhoPin { Time = w.Time, Classes = w.Classes.Select(ClassNames.Abbrev).ToList(), Race = State.Race, Level = w.Level };
         foreach (var c in Open.Where(x => x.LevelEnd == null))
         {
             if (!c.TrioConfirmed)
@@ -615,16 +652,80 @@ public sealed class Tracker
     private void TouchRoster(int level, DateTime t)
     {
         if (State.Classes is not { Count: > 0 } classes) return;
-        foreach (var c in classes) Touch(State.Roster.Class(ClassNames.Abbrev(c)), level, t);
-        if (State.Race is { } race) Touch(State.Roster.Race(race), level, t);
+        foreach (var c in classes) { var abbrev = ClassNames.Abbrev(c); Touch(State.Roster.Class(abbrev), Roster.Key(false, abbrev), level, t); }
+        if (State.Race is { } race) Touch(State.Roster.Race(race), Roster.Key(true, race), level, t);
     }
 
-    private void Touch(Incarnation i, int level, DateTime t)
+    private void Touch(Incarnation i, string key, int level, DateTime t)
     {
+        // The first sighting above level 1 means the log came after the climb began: no count below 3 can be trusted (Roster.LogCameLate).
+        if (i.Level is null)
+        {
+            if (level > 1) State.Roster.LogCameLate = true;
+            SetRanks();
+        }
         if (i.Level is not { } l || level > l) i.Level = level;
         if (i.Peak is not { } pk || level > pk) i.Peak = level;
         i.LastActive = t;
-        if (i.Level is { } il && il >= Options.CapOn(t, il)) i.ReachedCap ??= t;
+        if (i.Level is { } il && il >= Options.CapOn(t, il))
+        {
+            if (i.ReachedCap == null) i.CapSeen.Add(t);
+            i.ReachedCap ??= t;
+        }
+    }
+
+    /// <summary>Every rank and whether it is sure, from the log and the entered counts: after something that can change <see cref="Roster.LogCameLate"/> or a count.</summary>
+    private void SetRanks()
+    {
+        foreach (var (name, i) in State.Roster.Classes) Roster.SetRank(i, Options.EnteredCounts.GetValueOrDefault(Roster.Key(false, name)), State.Roster.LogCameLate);
+        foreach (var (name, i) in State.Roster.Races) Roster.SetRank(i, Options.EnteredCounts.GetValueOrDefault(Roster.Key(true, name)), State.Roster.LogCameLate);
+    }
+
+    /// <summary>
+    /// A reincarnation the game wrote no line for is counted from two /who's that pin the loadout (relevel-model, decision 6): the last /who named
+    /// the trio and race at the cap of the day, this one names the same three classes, and no swap row lies between (rows only ever refuse a count).
+    /// (a) A burst between them of fewer than four lines, each naming one of the loadout's four, was this loadout's: the members it left out are counted
+    /// at its time (the game wrote a line that second, so each was past 3/3). A burst of four lines, or one naming another class, was not.
+    /// (b) No line at all, the same race and this /who at level 1 (a death's 49 is no drop): all four are counted at this /who.
+    /// </summary>
+    private void CountDropsToOne(WhoSelf w)
+    {
+        if (State.Pin is not { } pin || pin.Level < Options.CapOn(pin.Time, pin.Level) || w.Level >= Options.CapOn(w.Time, w.Level)) return;
+        if (ClassNames.TrioKey(pin.Classes) != ClassNames.TrioKey(w.Classes) || pin.Race is not { } race) return;
+        var members = pin.Classes.Select(c => (Race: false, Name: c)).Append((Race: true, Name: race)).ToList();
+        if (pin.Lines.Count == 0)
+        {
+            if (w.Level != 1 || !string.Equals(w.Race, race, StringComparison.OrdinalIgnoreCase)) return;
+            foreach (var m in members) CountDrop(m.Race, m.Name, w.Time);
+            return;
+        }
+        var lines = pin.Lines.OrderBy(l => l.Time).ToList();
+        var burst = new List<PinLine>();
+        for (int k = 0; k <= lines.Count; k++)
+        {
+            if (k < lines.Count && (burst.Count == 0 || lines[k].Time - burst[^1].Time <= Roster.Burst)) { burst.Add(lines[k]); continue; }
+            if (burst.Count < 4 && burst.All(l => members.Contains((l.Race, l.Name))))
+                foreach (var m in members.Where(m => !burst.Any(l => l.Race == m.Race && l.Name == m.Name)))
+                    CountDrop(m.Race, m.Name, burst[0].Time);
+            burst.Clear();
+            if (k < lines.Count) burst.Add(lines[k]);
+        }
+    }
+
+    /// <summary>One member counted as reincarnated at <paramref name="t"/>, as a line for it would have (<see cref="OnReincarnated"/>), marked as counted.</summary>
+    private void CountDrop(bool race, string name, DateTime t)
+    {
+        var inc = race ? State.Roster.Race(name) : State.Roster.Class(name);
+        inc.Seen.Add(t);
+        inc.Unannounced.Add(t);
+        while (inc.SeenLevels.Count < inc.Seen.Count - 1) inc.SeenLevels.Add(Options.BaseCap);
+        inc.SeenLevels.Add(Math.Max(inc.Peak ?? Options.CapOn(t), Options.BaseCap));
+        inc.Peak = null;
+        inc.Reincarnated = t;
+        inc.Level = 1;
+        inc.ReachedCap = null;
+        if (race) State.Reincarnations++;
+        SetRanks();
     }
 
     /// <summary>A level change that isn't the next level means a loadout swap: the trio we knew is gone.</summary>
@@ -640,15 +741,18 @@ public sealed class Tracker
         bool race = r.Kind == ReincarnationKind.Race;
         var name = race ? r.Name : ClassNames.Abbrev(r.Name);
         var inc = race ? State.Roster.Race(name) : State.Roster.Class(name);
+        // A line for one the log never saw at the cap: the climb was before the log (Roster.LogCameLate).
+        if (inc.ReachedCap == null) State.Roster.LogCameLate = true;
+        State.Pin?.Lines.Add(new PinLine(r.Time, race, name));
         inc.Seen.Add(r.Time);
         while (inc.SeenLevels.Count < inc.Seen.Count - 1) inc.SeenLevels.Add(Options.BaseCap);
         inc.SeenLevels.Add(Math.Max(inc.Peak ?? Options.CapOn(r.Time), Options.BaseCap));
         inc.Peak = null;
         if (r.Rank is { } stated) { inc.LoggedRank = stated; inc.LoggedAt = r.Time; }
-        Roster.SetRank(inc, Options.EnteredCounts.GetValueOrDefault(Roster.Key(race, name)));
         inc.Reincarnated = r.Time;
         inc.Level = 1;
         inc.ReachedCap = null;
+        SetRanks();
         if (r.Kind == ReincarnationKind.Race) State.Reincarnations++;
         // With the game's files naming the slot, you reincarnate inside it: the slot's level drops, its trio stays.
         bool slotted = State.Loadout != null;
@@ -660,8 +764,8 @@ public sealed class Tracker
             foreach (var open in Open) FreezeLevels(open);
             ForgetLevelPosition();
             State.Level = 1;
-            State.LevelPositionKnown = true;
         }
+        if (!race) NoteClassReincarnated(name);
         // Reincarnating often coincides with a loadout swap, so treat the active trio as unknown until the next /who.
         if (State.Loadout is { } lo)
         {
@@ -689,6 +793,7 @@ public sealed class Tracker
         var names = lines.Select(b => b.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (names.Count != 3) return;
         State.Classes = names;
+        NameTrio(names, State.Level ?? 1);
         State.LastWho = new SlotMemory { Classes = names.ToList(), Race = State.Race, Level = State.Level, Known = true };
         State.LastWhoTime = t;
         var m = Slot(slot);
@@ -726,6 +831,7 @@ public sealed class Tracker
     /// </summary>
     private void OnSwap(LoadoutSwapped sw)
     {
+        State.Pin = null;   // a swap row between two /who's: the loadout can't be pinned (relevel-model, decision 6)
         if (State.PendingSwap is { } held)
         {
             if (held.Slot == sw.Slot) State.PendingSwap = null;   // the file written again: the row counts from its own time, not the held one's
@@ -799,10 +905,11 @@ public sealed class Tracker
         {
             ForgetLevelPosition();
             State.Level = m.Level;
-            State.LevelPositionKnown = false;
         }
         State.Loadout = new LoadoutOn(sw.Slot, StateOf(m));
         AddStint(sw.Time, sw.Slot, State.Trio);
+        // A swap is a new segment; the trio it names is the slot's last /who, unless a class changed and no /who has named the trio since (12-04).
+        StartSegment(sw.Time, State.ClassesUnnamed || State.Classes == null ? "unknown" : "slot");
     }
 
     private void OnClassesChanged(LoadoutClassesChanged cc)
@@ -817,6 +924,8 @@ public sealed class Tracker
         var m = Slot(slot);
         (m.Classes, m.ClassesChanged) = (null, true);
         State.Classes = null;
+        State.ClassesUnnamed = true;
+        StartSegment(t, "unknown");
         State.Loadout = new LoadoutOn(slot, "classes");
         AddStint(t, slot, null);
     }
@@ -928,6 +1037,8 @@ public sealed class Tracker
 
         var c = Inside;
         if (c == null) return;
+        if (d.Target.Length > 0 && d.Target != "yourself" && !(d.Source == DamageSource.Pet && PetHitsPlayerName(d.Target)))
+            CountFighting(k => k.Touch(d.Target, d.Time, true));
         var dt = c.Damage;
         dt.Total += d.Amount;
         dt.Hits++;
@@ -936,13 +1047,59 @@ public sealed class Tracker
         dt.BySource[src] = dt.BySource.GetValueOrDefault(src) + d.Amount;
         var ab = d.Ability ?? (d.Source == DamageSource.Pet ? "pet melee" : "melee");
         dt.ByAbility[ab] = dt.ByAbility.GetValueOrDefault(ab) + d.Amount;
-        if (dt.LastAt is { } la && (d.Time - la).TotalSeconds <= Options.FightGapSeconds)
-            dt.FightSeconds += Math.Max(0, (d.Time - la).TotalSeconds);
-        else
-            dt.FightSeconds += 1;
-        dt.LastAt = d.Time;
         c.LastActivity = d.Time;
     }
+
+    /// <summary>
+    /// The fighting seconds (<see cref="FightClock"/>): your hit and your pet's open or continue the target's fight, a mob's hit on you
+    /// opens or continues its own, a death keeps its fight open a moment for more of its name, a zone ends them all. Call before the line's
+    /// damage is added, so a tally begun by an older version isn't mistaken for a new one.
+    /// </summary>
+    private void CountFighting(Action<FightClock> act)
+    {
+        if (Inside is not { } c) return;
+        if (c.Damage.ClockToCount() is not { } clock) return;
+        act(clock);
+        c.Damage.FightSeconds = clock.Total();
+    }
+
+    /// <summary>A line only the fighting clock reads (a swing that missed, a spell that was resisted, a mob's spell on you, someone's hit): nothing of it is stored but the seconds.</summary>
+    public void ApplyToClock(LogEvent e)
+    {
+        switch (e)
+        {
+            case Swing w when w.Actor == "You": if (w.Target != "YOU") CountFighting(k => k.Touch(w.Target, w.Time, false)); break;
+            case Swing w when w.Target == "YOU": CountFighting(k => k.Touch(w.Actor, w.Time, false)); break;
+            case Swing w when IsMyPet(w.Actor): if (!PetHitsPlayerName(w.Target)) CountFighting(k => k.Touch(w.Target, w.Time, false)); break;
+            case Swing w: CountFighting(k => k.Keep(w.Actor, w.Time)); break;
+            case SpellHitYou s: CountFighting(k => k.Touch(s.From, s.Time, false)); break;
+            case OtherDamage o: CountFighting(k => k.Keep(o.Actor, o.Time)); break;
+        }
+    }
+
+    /// <summary>
+    /// False when a line can't change the fighting clock, so the engine skips its patterns: <see cref="ApplyToClock"/> acts only on a line
+    /// that names you (a swing of yours, one at you, a spell on you), your pet, or a mob whose fight is open. A superset: the patterns decide.
+    /// </summary>
+    public bool MayTouchClock(string body)
+    {
+        if (Inside is not { } c || c.Damage.Clock is not { } clock) return true;   // no clock yet: the first line counted starts it
+        if (body.Contains("You", StringComparison.Ordinal) || body.Contains("YOU", StringComparison.Ordinal) || body.Contains(" you", StringComparison.Ordinal)) return true;
+        bool dot = body.Contains(" has taken ", StringComparison.Ordinal);   // "...by Actor." names the actor last
+        foreach (var f in clock.Open)
+            if (dot ? body.Contains(f.Mob, StringComparison.OrdinalIgnoreCase) : body.StartsWith(f.Mob, StringComparison.OrdinalIgnoreCase)) return true;   // Keep takes the actor, the line's start
+        foreach (var pet in State.Pets) if (body.StartsWith(pet, StringComparison.OrdinalIgnoreCase)) return true;
+        return State.Charm.Pet != null && body.StartsWith(State.Charm.Pet, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Your pet's hit on a one-word name is a player's (pets hit them in a duel), not a mob's, unless a fight of that name is already open: the meter counts a name it has seen as a mob.</summary>
+    private bool PetHitsPlayerName(string target) =>
+        FightTracker.IsPlayerName(target) && !(Inside?.Damage.Clock?.Open.Any(f => f.Mob == target) ?? false);
+
+    private bool IsMyPet(string name) => State.Pets.Contains(name) || (State.Charm.Pet != null && string.Equals(State.Charm.Pet, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True while a crawl's fighting clock may take lines (an instance visit is open): the engine reads the group's and the misses' lines only then.</summary>
+    public bool CountsFighting => Inside != null;
 
     private void OnLoot(MoteLooted l)
     {

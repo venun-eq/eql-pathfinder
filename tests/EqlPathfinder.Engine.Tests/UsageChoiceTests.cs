@@ -470,7 +470,7 @@ public class UsageChoiceTests
         Assert.Equal(new[] { "post", "post done", "delete" }, order);
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task A_forget_waiting_behind_a_round_resumes_off_the_caller_thread()
     {
         var (sw, who) = TwoDaysPending();
@@ -484,8 +484,10 @@ public class UsageChoiceTests
         await waiting.Task;
         held.SetResult();
         await round;
-        // on the UI thread the delete would wait for the UI; closing then loses it (the client is disposed first)
-        Assert.Null(await resumedOn.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        // on the UI thread the delete would wait for the UI; closing then loses it (the client is disposed first).
+        // No deadline of its own: under a loaded run the pool can take seconds to resume the forget, and that is not a
+        // fault. A forget that never resumes is a hang, which the Fact's timeout catches.
+        Assert.Null(await resumedOn.Task);
     }
 
     /// <summary>A stand-in for the UI's context: what is posted to it runs with it as the current context.</summary>

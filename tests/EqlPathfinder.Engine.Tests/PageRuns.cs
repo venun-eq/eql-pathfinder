@@ -19,7 +19,16 @@ internal static class PageRuns
             var harness = new PageHarness { Scratch = scratch };
             var before = Listing(harness.Web);
             // Each browser has its own profile: none waits for another's lock.
-            var opened = await Task.WhenAll(runs.Select(run => Task.Run(() => run(harness))));
+            var tasks = runs.Select(run => Task.Run(() => run(harness))).ToList();
+            try { await Task.WhenAll(tasks); }
+            catch
+            {
+                // WhenAll rethrows only the first failure: say which runs failed, and why, for every one.
+                var failed = tasks.Select((t, i) => (t, i)).Where(x => x.t.IsFaulted || x.t.IsCanceled)
+                    .Select(x => $"run {x.i + 1} of {tasks.Count}: {x.t.Exception?.GetBaseException().Message ?? "cancelled"}");
+                throw new PageFailed($"{failed.Count()} of {tasks.Count} page runs failed, so every test of this class fails with this:\n" + string.Join("\n", failed));
+            }
+            var opened = tasks.Select(t => t.Result).ToArray();
             return new OpenedPages(opened, Directory.GetFileSystemEntries(scratch).Select(Path.GetFileName).ToList()!, before, Listing(harness.Web));
         }
         finally

@@ -15,6 +15,8 @@ public sealed class Checkpoint
     public DateTime SavedAt { get; set; }
     /// <summary>The key of the list of caps the history was read with (<see cref="Ownership.Key"/>), set only when a whole read ends; null is the shipped list (kunark-owned-answer).</summary>
     public string? ReadWith { get; set; }
+    /// <summary>The lowest reader version of rows kept without a re-read because their log lines are gone (history-kept); null when everything stored was read by <see cref="EngineState.Version"/>.</summary>
+    public int? KeptFrom { get; set; }
 }
 
 /// <summary>
@@ -57,6 +59,13 @@ public sealed class PathfinderStore : IDisposable
                 id INTEGER PRIMARY KEY, character TEXT NOT NULL, time TEXT NOT NULL, kind TEXT NOT NULL, slot INTEGER NOT NULL,
                 UNIQUE (character, time, kind, slot));
             """);
+        // swap-pair-misread: how a swap row's time was known ("dbg", "file"); NULL on a row an older build wrote (its time may be one
+        // swap early). A revert of this release must keep this ALTER or a named column list in the INSERT: the column is nullable.
+        bool hasTimed = false;
+        using (var info = Cmd("SELECT name FROM pragma_table_info('loadout_events')"))
+        using (var rd = info.ExecuteReader())
+            while (rd.Read()) if (rd.GetString(0) == "timed") hasTimed = true;
+        if (!hasTimed) Exec("ALTER TABLE loadout_events ADD COLUMN timed TEXT;");
         // kills-at-cap: a kill whose XP line had no (x%) has unknown XP, not 0. CREATE TABLE IF NOT EXISTS never widens a table
         // an older build made, so the column is added here (docs/code-map.md recipe 7). An older build's rows are 0 = known.
         bool hasXpUnknown = false;
@@ -151,10 +160,38 @@ public sealed class PathfinderStore : IDisposable
         tx.Commit();
     }
 
-    /// <summary>One loadout swap ("swap", to <paramref name="slot"/>) or class change ("classes", slot 0) the game's files showed, kept the moment it is seen. A repeat is ignored.</summary>
-    public void AddLoadoutEvent(string character, DateTime time, string kind, int slot)
+    /// <summary>Whether a kill, loot or visit of the character has a line time after <paramref name="after"/> and before <paramref name="before"/> (both exclusive, null: unbounded).</summary>
+    public bool AnyRowsBetween(string character, DateTime? after, DateTime? before)
     {
-        using var cmd = Cmd("INSERT OR IGNORE INTO loadout_events (character, time, kind, slot) VALUES ($c,$t,$k,$s)");
+        foreach (var (table, col) in new[] { ("kills", "time"), ("loot", "time"), ("visits", "start") })
+        {
+            using var cmd = Cmd($"SELECT EXISTS(SELECT 1 FROM {table} WHERE character = $c AND ($a IS NULL OR {col} > $a) AND ($b IS NULL OR {col} < $b))");
+            cmd.Parameters.AddWithValue("$c", character);
+            cmd.Parameters.AddWithValue("$a", after is { } a ? Iso(a) : DBNull.Value);
+            cmd.Parameters.AddWithValue("$b", before is { } b ? Iso(b) : DBNull.Value);
+            if (Convert.ToInt64(cmd.ExecuteScalar()) != 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The time of the newest kill, loot or visit stored for the character, or null.</summary>
+    public DateTime? LatestRowTime(string character)
+    {
+        DateTime? best = null;
+        foreach (var (table, col) in new[] { ("kills", "time"), ("loot", "time"), ("visits", "start") })
+        {
+            using var cmd = Cmd($"SELECT MAX({col}) FROM {table} WHERE character = $c");
+            cmd.Parameters.AddWithValue("$c", character);
+            if (cmd.ExecuteScalar() is string t && DateTime.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) && (best == null || d > best)) best = d;
+        }
+        return best;
+    }
+
+    /// <summary>One loadout swap ("swap", to <paramref name="slot"/>) or class change ("classes", slot 0) the game's files showed, kept the moment it is seen. A repeat is ignored.</summary>
+    public void AddLoadoutEvent(string character, DateTime time, string kind, int slot, string? timed = null)
+    {
+        using var cmd = Cmd("INSERT OR IGNORE INTO loadout_events (character, time, kind, slot, timed) VALUES ($c,$t,$k,$s,$m)");
+        cmd.Parameters.AddWithValue("$m", (object?)timed ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$c", character);
         cmd.Parameters.AddWithValue("$t", Iso(time));
         cmd.Parameters.AddWithValue("$k", kind);
@@ -163,14 +200,14 @@ public sealed class PathfinderStore : IDisposable
     }
 
     /// <summary>The loadout events stored after row <paramref name="id"/>, oldest row first.</summary>
-    public List<(long Id, DateTime Time, string Kind, int Slot)> LoadoutEventsAfter(string character, long id)
+    public List<(long Id, DateTime Time, string Kind, int Slot, string? Timed)> LoadoutEventsAfter(string character, long id)
     {
-        using var cmd = Cmd("SELECT id, time, kind, slot FROM loadout_events WHERE character = $c AND id > $i ORDER BY id");
+        using var cmd = Cmd("SELECT id, time, kind, slot, timed FROM loadout_events WHERE character = $c AND id > $i ORDER BY id");
         cmd.Parameters.AddWithValue("$c", character);
         cmd.Parameters.AddWithValue("$i", id);
-        var list = new List<(long, DateTime, string, int)>();
+        var list = new List<(long, DateTime, string, int, string?)>();
         using var r = cmd.ExecuteReader();
-        while (r.Read()) list.Add((r.GetInt64(0), DateTime.Parse(r.GetString(1)), r.GetString(2), r.GetInt32(3)));
+        while (r.Read()) list.Add((r.GetInt64(0), DateTime.Parse(r.GetString(1)), r.GetString(2), r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4)));
         return list;
     }
 

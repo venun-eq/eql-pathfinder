@@ -23,6 +23,8 @@ public sealed record ClientSession(DateTime Started, IReadOnlyList<WorldEntry> E
     public IReadOnlyList<ClientEvent> Swaps { get; init; } = [];
     /// <summary>Classes changed inside a loadout this run: an arrival in the same zone with no reset and no zoning lines before it.</summary>
     public IReadOnlyList<ClientEvent> ClassChanges { get; init; } = [];
+    /// <summary>The time of the last line read: dbg.txt is written in chunks and can end minutes before the slot files' last write.</summary>
+    public DateTime Reach { get; init; }
 
     /// <summary>When this character's classes changed inside a loadout this run.</summary>
     public IReadOnlyList<DateTime> ClassChangesOf(string player, string server) => Of(ClassChanges, player, server);
@@ -65,6 +67,7 @@ public sealed class ClientDebugLog(string path)
     private readonly List<ClientEvent> _swaps = [], _changes = [];
     private bool _reset, _zoning;   // a reset, or a zoning or death line, since the last arrival
     private DateTime? _entryAt;   // when a character first arrived in the world
+    private DateTime _reach;
 
     /// <summary>Reads what's new since the last call. Null when there's no dbg.txt (or it can't be read yet).</summary>
     public ClientSession? Read()
@@ -86,11 +89,17 @@ public sealed class ClientDebugLog(string path)
                 _changes.Clear();
                 _reset = _zoning = false;
                 _entryAt = null;
+                _reach = first;
                 _session = new ClientSession(first, []);
             }
             bool changed = false;
-            _offset = LogReader.ReadFrom(Path, _offset, line => changed |= Take(line));
+            _offset = LogReader.ReadFrom(Path, _offset, line =>
+            {
+                if (LogLine.TryParseTime(line, out var lt) && lt > _reach) _reach = lt;
+                changed |= Take(line);
+            });
             if (changed) _session = _session with { Entries = _entries.ToArray(), Swaps = _swaps.ToArray(), ClassChanges = _changes.ToArray() };
+            if (_session.Reach != _reach) _session = _session with { Reach = _reach };
             _length = info.Length;
             _written = info.LastWriteTimeUtc;
             return _session;

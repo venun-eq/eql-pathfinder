@@ -391,6 +391,7 @@ public partial class WelcomeWindow : Window
                     // Deferred: closing this window inside WebView2's own callback isn't allowed.
                     Dispatcher.BeginInvoke(() => { Close(); _app.ChangeCharacter(); });
                     break;
+                default: AppSettings.LogUnhandled("tour message", m.GetProperty("type").GetString()); break;
             }
         }
         catch (Exception ex) { AppSettings.LogError("welcome message", ex); }

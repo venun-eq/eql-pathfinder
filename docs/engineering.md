@@ -5,6 +5,8 @@ before code and reviews by it afterwards. docs/code-map.md says where things are
 
 ## Modeling
 
+0. **XP belongs to a class, and a segment is how a trio is known.** `Tracker.Xp.cs` has the one place each class's XP changes (the step: XP, ding, full bar, reincarnation) and the one formula for a trio's place (`Tracker.TrioPlace`: the lowest). A segment runs between two entries into a swap zone, or starts at a loadout row, a level that jumps or the log's first line; a /who names its trio and replays what was read since (`EngineState.Segment`, `SegmentTrios`). A page asks `TrioState()` for sure, best effort or unknown and never works a lowest out itself.
+
 1. **Store and share facts. Work numbers out when they're shown.** A crawl's kills, rewards, pauses and end are
    facts. Its levels an hour is worked out. The community job once took each app's worked-out numbers, so a math fix
    reached only crawls that were sent again. A shared unit's hash is its facts and schema alone, or every math
@@ -21,13 +23,18 @@ before code and reviews by it afterwards. docs/code-map.md says where things are
    counts and uploads no shares.
 6. **Old logs are read again when what's read from them changes:** raise `EngineState.CurrentVersion` (the fight
    meter has its own), and the release note says `reread: true`. A test holds it: `RereadGuardTests` keeps each
-   version beside a hash of what its reader makes of the fixture, and fails when one moves without the other.
+   version beside a hash of what its reader makes of the fixture, and fails when one moves without the other. A re-read replaces what's stored only when the logs still hold all of it
+   (`LogCoverage`); otherwise the store stays as it was read.
 7. **A limit is a fuse.** It has its reason written beside it, and it doesn't count what costs nothing: the daily
    upload limit skips identical re-sends.
 8. **One quantity, one formula.** Active time, a rate an hour, T5-eq and "too early to say" each have one function, and
    the pages, the overlay and the community job all call it. A second copy, in C# or in a page script, drifts at the
    next rule change. The calculation audit (11-18) found five copies of the 6-minute gate. Not yet true everywhere:
-   docs/specs/calc-audit.md lists what's owed.
+   docs/specs/calc-audit.md lists what's owed. It holds inside the engine as well as between pages: each number or
+   fact has one owner, one engine member, and the rest of the engine reads it from there (12-02: of five reports from
+   one day of the user's play, #46 to #50, four were two answers that were both the engine's own, outside what
+   `tools/modelcheck.mjs` reads). A spec's "Readers" line names the owner and every reader, and each reader gets the
+   test rule 14 asks of a view (docs/quality.md, "Cases that have bitten").
 9. **Every rate on a visit divides by its active time,** DPS included (the user, 11-18). Owed: docs/specs/one-rate.md.
 10. **A verdict compares with what came before it.** A visit's usual is made of earlier visits only, so its verdict
     doesn't change once it's over (the user, 11-18, over "every other visit"). Owed: docs/specs/usual-from-earlier.md.
@@ -48,7 +55,8 @@ before code and reviews by it afterwards. docs/code-map.md says where things are
     meter read one answer per question from the engine: the route ahead (legs, token stops, hours, T5-eq,
     projection), the level, the time to go. The engine works each one out in one place, from one set of inputs,
     cached by those inputs, and every page, the page data and the overlay read that same object, so two views can't
-    show two values. A view picks which parts to draw, formats and lays them out; it re-solves nothing, sums nothing
+    show two values. A view draws the parts the engine sends and decides only how: it formats and lays them out,
+    re-solves nothing, sums nothing
     and keeps no copy of its own. A feature that needs a number the model lacks adds it to the model. A test holds
     each answer: every surface that shows it reads the same value (the user, 11-25, over reports #31-#33: "Home, Ask,
     Plan are just views into the data… it should be impossible for views to get to different values"). Owed:
@@ -90,6 +98,11 @@ For each that the change touches, the spec's "## Decisions" gets a line or two w
   `ActiveTime`, T5-eq in `Valuation`). It is null when a visit is not a finished crawl and has under `Rates.MinKills` kills, and
   null is "—", never 0. A page draws the number it is sent and divides nothing; a new rate calls `Rates`, and a test in
   `RateRuleTests` says so (docs/specs/one-rate.md).
+- **What a spell guess may count as evidence (TrioInference):** class casts only, twice or more in a visit. An item's click
+  casts the same "You begin casting" line, so the spells items give (`TrioInference.Clickies`: Bramblecoat from the Spiky
+  Splintmail exaltation) count as none; add one there when a guess shows a class the player doesn't have. A guess that
+  names only some of a trio's classes ("partial") makes no relevel (Journeys.Build), and the trio a reincarnation in the log
+  gave stands over a guess until the next /who (user, 12-01).
 - **Comments say why,** with the case that taught it: "0.9.37 shipped core.js setting `planLocal` after plan.js was
   gone".
 - **Test names are sentences** about what the player gets.

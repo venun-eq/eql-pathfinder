@@ -25,7 +25,6 @@ web/js/campaign.js :: const have = goal.reduce((a, x) => a + Math.min(x.now, x.g
 web/js/campaign.js :: if (!goal.length) line = `${rows.reduce((a, x) => a + x.now, 0)} of ${rows.lengt :: a sum over rows in the view: the engine should answer it (page-logic-to-engine)
 web/js/campaign.js :: return at.some(n => n == null) ? "not all in this plan" : `all by run ${campRunN :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
 web/js/campaign.js :: const campClearLook = () => Date.now() - campClearAt < 4000 ? ["btn danger", "Cl :: the page's clock: a UI timer or an age worked out from a time
-web/js/campaign.js :: const xp = !xs.length ? "" : Math.min(...xs) === Math.max(...xs) ? xpPct(xs[0]) :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
 web/js/campaign.js :: const last = Math.max(before, ...donePlan.flatMap(L => L.runs.map(x => campRunNo :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
 web/js/campaign.js :: const xpw = Math.min(...xs) === Math.max(...xs) ? xpWords(xs[0]) : `${xpPct(Math :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
 web/js/campaign.js :: const sub = [Math.min(...ns) === Math.max(...ns) ? `run ${ns[0]}` : `runs ${Math :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
@@ -43,7 +42,7 @@ web/js/core.js :: if (m < 60) return `${m} min`; :: chart, tooltip or loop layou
 web/js/core.js :: return Number(h.toFixed(1)) < 100 ? `${h.toFixed(1)} h` : `${Math.round(h).toLoc :: formatting: the digit count of an hour value, a cut-off on the displayed number (one time form, core.js)
 web/js/core.js :: const farmNum = v => v == null || isNaN(v) ? "" : v < 0.05 ? "under 0.1" : v < 0 :: a cut-off the view applies to a number: the engine should send the word or flag
 web/js/crawls.js :: const barPct = v => v.capBar > 0 && v.capBar < 0.5 ? "<1" : String(Math.round(v. :: a cut-off the view applies to a number: the engine should send the word or flag
-web/js/crawls.js :: { k: "idleMinutes", t: "Idle", f: v => v.idleMinutes >= 0.5 ? fmt(v.idleMinutes) :: a cut-off the view applies to a number: the engine should send the word or flag
+web/js/crawls.js :: { g: "Fighting", k: "idleMinutes", t: "Idle", tip: "Gaps past 3 minutes with no kill (away, a long med). Left out of Active and every rate." :: a cut-off the view applies to a number: the engine should send the word or flag
 web/js/crawls.js :: const hiddenShort = $("#hideShort").checked ? (data.history ?? []).filter(v => v :: a count of rows in the view: the engine should answer it (page-logic-to-engine)
 web/js/home.js :: const range = others.length > 1 ? ` Your other ${others.length} relevels: ${fmt( :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
 web/js/home.js :: const kp = l.runs.find(v => v.stopPace)?.stopPace, ks = kp?.speed, pl = l.runs.f :: a count of rows in the view: the engine should answer it (page-logic-to-engine)
@@ -80,8 +79,6 @@ web/js/race.js :: const span = Math.max(0, (to ?? j.level) - from), total = out.
 web/js/race.js :: const bg = !x.open && x.d != null && x.d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 :: a cut-off the view applies to a number: whether a bar is hatched (D1 to D3) is the engine's word to send
 web/js/race.js :: const bg = o.dashed ? "transparent" : (d != null && d < 4 ? `repeating-linear-gradient(1 :: a cut-off the view applies to a number: whether a bar is hatched (D1 to D3) is the engine's word to send
 web/js/race.js :: if (w < 120) return; :: chart, tooltip or loop layout, not data
-web/js/race.js :: const maxH = Math.max(race.maxHours, ...[cfg.you, cfg.proj].filter(c => c?.lengt :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
-web/js/race.js :: const step = maxH > 14 ? 4 : maxH > 6 ? 2 : 1, xMax = Math.ceil(maxH / step) * s :: chart, tooltip or loop layout, not data
 web/js/race.js :: const c = p.pace == null ? "var(--faint)" : p.pace < 0.97 ? "var(--warn)" : p.pa :: a cut-off the view applies to a number: the engine should send the word or flag
 web/js/race.js :: plural(p.deaths, "death"), p.groupedShare >= 0.3 ? `${fmt(p.groupedShare * 100, :: a cut-off the view applies to a number: the engine should send the word or flag
 web/js/race.js :: const maxL = Math.max(1, ...detours.map(l => l.hours)); :: max/min over rows: a chart scale is layout, a pick or a total belongs to the engine
@@ -117,7 +114,7 @@ web/js/upgrade.js :: const sum = a => (a ?? []).reduce((s, n) => s + n, 0); :: a
 web/js/upgrade.js :: rows.push(`<tr><td class="l">${r >= 6 ? `<b>${TIERS[r]}</b>` : TIERS[r]}</td> :: a cut-off the view applies to a number: the engine should send the word or flag
 OverlayWindow.xaml.cs :: Note.Visibility = Note.Inlines.OfType<Run>().Any(r => r.Text.Length > 0) ? Visib :: text or chrome assembly, not data
 OverlayWindow.xaml.cs :: FootLeft.Inlines.Add(new Run($"★ {drops.Sum(d => d.Count)} ") { Foreground = Gol :: overlay sums the drop counts itself
-OverlayWindow.xaml.cs :: FootLeft.Inlines.Add(new Run("above T5: " + string.Join(", ", drops.Take(3).Sele :: a pass over rows in the overlay: show what the engine's answer holds
+OverlayWindow.xaml.cs :: FootLeft.Inlines.Add(new Run("above Major: " + string.Join(", ", drops.Take(3). :: a pass over rows in the overlay: show what the engine's answer holds
 OverlayWindow.xaml.cs :: Note.Text = compact ? "" : Rates.Early(c.Completed, c.Kills) ? NoRateNote(c, tru :: overlay decides too early from Rates itself, not from the answer (overlay-rows)
 OverlayWindow.xaml.cs :: string BarPct() => last.CapBar is > 0 and < 0.5 ? "<1" : last.CapBar.ToString("0 :: overlay draws a bar from a threshold on its numbers
 OverlayWindow.xaml.cs :: "early" => ($"No verdict: the rate starts at {Rates.MinKills} kills, and this cr :: overlay words the early cut-off from Rates.MinKills (overlay-rows)
@@ -130,3 +127,5 @@ OverlayWindow.xaml.cs :: double fill = top > 0 ? (now ?? 0) / top : 0, tick = us
 OverlayWindow.xaml.cs :: foreach (var (text, brush) in parts.Where(p => p.text.Length > 0)) :: text or chrome assembly, not data
 MeterWindow.cs :: private static Brush PctBrush(double p) => p >= 0.9 ? Good : p >= 0.75 ? Amber : :: a cut-off the view applies to a number: the meter's color bands for the share of the pace, the engine should send the band
 OverlayChrome.cs :: public static Kind Get(string id) => All.First(k => k.Id == id); :: text or chrome assembly, not data
+web/js/crawls.js :: if (t.trioKey === j.trioKey && new Date(t.start).getTime() - 60000 <= at :: a cut-off the view applies to a number: a visit's relevel is joined to its History row by the time window of the trio's line (relevel-history); the engine should hand the header to the journey (docs/debt.md)
+web/js/crawls.js :: const mine = rows.filter(v => { const k = stretches[v.stretch]?.relevel; return :: a cut-off the view applies to a number: the same time-window join for the reincarnation line (relevel-history); the engine should say which journey it sits before (docs/debt.md)

@@ -27,7 +27,7 @@ Plan → Campaign plans every reincarnation you mean to do.
 | `reread` | `true` when this version re-reads players' logs once (a raised `EngineState.CurrentVersion`, or the fight meter's version). `ship.ps1` then ends the text "- After this update, Pathfinder re-reads your logs once. It takes a few minutes, and History fills back in when it's done."; otherwise it adds nothing, and a "- No re-read." line in a note is dropped |
 | `job` | `true` when the NAS community job needs the new command-line build (a change to what the shared numbers are made from: `Engine/Community`, `AskData`, `ShareUnits`, `CommunityJob`). `ship.ps1` publishes it to the NAS and runs it once |
 | `hotfix` | `true` for a fix that can't wait a day: the release goes to everyone at once as a regular version, with the texts of the betas still waiting, which are not promoted after it. Leave it out otherwise: a release goes to the beta first, and to everyone 24 hours later unless a bug report or an error spike holds it |
-| `bump` | `minor` for a big feature (0.9.x → 0.10.0); otherwise leave it out |
+| `bump` | `minor` for a big feature (0.9.x → 0.10.0); `major` for a new first number (0.17.x → 1.0.0); an unknown value refuses the note; otherwise leave it out |
 
 Each release reaches the beta (`<version>-beta.1`) first. Its kept note in `docs/releases/` has `channel: beta`, and the
 promoted note (`channel: stable` with `from:`) carries the same text. A note is written the same way for either.

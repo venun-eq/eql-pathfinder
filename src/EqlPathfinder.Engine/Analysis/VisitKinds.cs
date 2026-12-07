@@ -3,7 +3,7 @@ namespace EqlPathfinder.Engine.Analysis;
 /// <summary>
 /// Classifies how a visit is judged based on what was actually played (never a configured goal):
 /// raids by boss kill; grouped play, farmed difficulties, incomplete instances, and cap-level visits
-/// by T5-eq an hour; the rest by levels an hour.
+/// by Major-eq an hour; the rest by levels an hour.
 /// </summary>
 public static class VisitKinds
 {
@@ -28,6 +28,6 @@ public static class VisitKinds
         return Leveling;
     }
 
-    /// <summary>Farming and grouped visits are judged by T5-eq an hour.</summary>
+    /// <summary>Farming and grouped visits are judged by Major-eq an hour.</summary>
     public static bool ByMotes(string kind) => kind is Farming or Grouped;
 }

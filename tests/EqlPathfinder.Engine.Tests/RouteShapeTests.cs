@@ -10,10 +10,10 @@ public class RouteShapeTests
 {
     // ---- the route's cells (plain inputs, as RouteModelTests builds them)
 
-    /// <summary>A place at levels from..to-1, the same minutes a level and T5-eq an hour at each, well visited.</summary>
-    private static IEnumerable<RouteCell> At(string place, int difficulty, double minutes, double t5PerHour, int from, int to)
+    /// <summary>A place at levels from..to-1, the same minutes a level and Major-eq an hour at each, well visited.</summary>
+    private static IEnumerable<RouteCell> At(string place, int difficulty, double minutes, double t5PerHour, int from, int to, double? clearMinutes = null)
     {
-        for (int L = from; L < to; L++) yield return new RouteCell(L, difficulty, place, minutes / 60, t5PerHour, 5, 0, 1);
+        for (int L = from; L < to; L++) yield return new RouteCell(L, difficulty, place, minutes / 60, t5PerHour, 5, 0, 1) { ClearHours = clearMinutes / 60, ClearLevels = clearMinutes == null ? null : 0.5 };
     }
 
     private static RouteModel Model(params IEnumerable<RouteCell>[] places) => new(places.SelectMany(p => p).ToList());
@@ -28,21 +28,24 @@ public class RouteShapeTests
         Assert.Equal(RoutePrefs.Balanced, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.Balanced }, 3));
         Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.Fastest }, 0));
         Assert.Equal(RoutePrefs.Row, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.Row, SwitchLevel = 45 }, 3));
-        Assert.Equal(RoutePrefs.LikeYouPlay, RouteShape.InForce(null, 3));                 // nothing saved: the default
-        Assert.Equal(RoutePrefs.Balanced, RouteShape.InForce(null, 0));                    // no finished relevel: Balanced
-        Assert.Equal(RoutePrefs.Balanced, RouteShape.InForce(new RoutePrefs(), 0));
-        Assert.Equal(RoutePrefs.LikeYouPlay, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.Row }, 3)); // a row with no level
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(null, 3));                     // nothing saved: the quickest is the default
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(null, 0));
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(new RoutePrefs(), 0));
+        Assert.Equal(RoutePrefs.LikeYouPlay, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.LikeYouPlay }, 3)); // picked: kept
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.LikeYouPlay }, 0));     // no finished relevel: Fastest
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(new RoutePrefs { Choice = RoutePrefs.Row }, 3)); // a row with no level
     }
 
     [Fact]
-    public void AChoiceFromALaterAppReadsBackAsLikeYouPlayAndKeepsItsPins()
+    public void AChoiceFromALaterAppReadsBackAsFastestAndKeepsItsPins()
     {
         // routes-explore adds a fourth word, See the world. Leaving the beta or going back a version must read it, not throw.
         // AppSettings writes settings.json with default options (WriteIndented only), so this reads it the same way.
         const string later = """{ "Choice": "exploreMore", "SwitchLevel": null, "Pins": [ { "Place": "Kedge Keep", "Difficulty": 0 } ], "FitToken": false, "Explore": 2 }""";
         var prefs = JsonSerializer.Deserialize<RoutePrefs>(later, new JsonSerializerOptions { WriteIndented = true })!;
-        Assert.Equal(RoutePrefs.LikeYouPlay, RouteShape.InForce(prefs, 3));
-        Assert.Equal(RoutePrefs.Balanced, RouteShape.InForce(prefs, 0));
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(prefs, 3));
+        Assert.Equal(RoutePrefs.Fastest, RouteShape.InForce(prefs, 0));
+        Assert.Equal(RoutePrefs.Fastest, RoutePrefs.SavedWord(prefs));
         Assert.Equal(new RoutePin("Kedge Keep", 0), Assert.Single(prefs.Pins));
         Assert.False(prefs.FitToken);
     }
@@ -219,7 +222,7 @@ public class RouteShapeTests
     [Fact]
     public void BalancedHoldsADifficultyWhenASwitchWouldNotPayForItsMoves()
     {
-        // Balanced prices an hour at 2 x 50 = 100 T5-eq, so a 5 min move is 8.3 T5-eq. D4: 30 min a level at 100 T5-eq/h (score 0 a level).
+        // Balanced prices an hour at 2 x 50 = 100 Major-eq, so a 5 min move is 8.3 Major-eq. D4: 30 min a level at 100 Major-eq/h (score 0 a level).
         // D2 is 18 min a level: at 90/h it scores -3.8 (loses), at 110/h +1.8 (one level), at 150/h +12 (four levels).
         static RouteAsk Ask() => new(RouteChoice.Balanced, 50, 10, 20) { MinutesPerMove = 5 };
         var small = Model(At("A D4", 4, 30, 100, 10, 20), At("A D2", 2, 18, 90, 10, 14), At("A D2", 2, 18, 110, 14, 15), At("A D2", 2, 18, 90, 15, 20));
@@ -249,8 +252,8 @@ public class RouteShapeTests
     [Fact]
     public void TheTokenSwitchFitsTheCheapestMissingPlacesAndSaysItsPrice()
     {
-        var model = Model(At("Plane of Hate D0", 0, 6, 5, 1, 50), At("Kedge Keep D0", 0, 7, 3, 12, 19),
-            At("Permafrost D0", 0, 8, 3, 12, 19), At("Plane of Fear D0", 0, 9, 3, 12, 19));
+        var model = Model(At("Plane of Hate D0", 0, 6, 5, 1, 50), At("Kedge Keep D0", 0, 7, 3, 12, 19, 4),
+            At("Permafrost D0", 0, 8, 3, 12, 19, 5), At("Plane of Fear D0", 0, 9, 3, 12, 19, 6));
         var ask = Fastest() with { TokenPlaces = ["Kedge Keep", "Permafrost", "Plane of Fear"], TokenStillNeeded = 2 };
         var route = model.Shape(ask);
         Assert.Equal(["Kedge Keep", "Permafrost"], route.TokenPlaces.Order());      // +1 and +2 min; Fear's +3 is left out
@@ -411,7 +414,7 @@ public class RouteWordsTests
     {
         var (threshold, words) = RouteShape.BalancedPrice(50);
         Assert.Equal(100, threshold);
-        Assert.Equal("twice the 50 T5-eq/h a trio farming motes usually earns", words);
+        Assert.Equal("twice the 50 Major-eq/h a trio farming motes usually earns", words);
     }
 
     [Fact]
@@ -424,7 +427,7 @@ public class RouteWordsTests
     }
 
     private static List<RouteStep> Steps(int from, int to, Func<int, int> difficulty) =>
-        Enumerable.Range(from, to - from).Select(L => new RouteStep(L, new RouteCell(L, difficulty(L), $"Befallen D{difficulty(L)}", 0.1, 60, 5, 0, 1), 0.1, 6)).ToList();
+        Enumerable.Range(from, to - from).Select(L => new RouteStep(L, new RouteCell(L, difficulty(L), $"Befallen D{difficulty(L)}", 0.1, 60, 5, 0, 1) { ClearHours = 0.5, ClearLevels = 0.5 }, 0.1, 6)).ToList();
 
     [Fact]
     public void RouteWordsReadEveryLevelNotTheLastD4()
@@ -482,7 +485,7 @@ public class RouteWordsTests
     [Fact]
     public void TheCardNamesTheMissingPlacesWithNoNumbersWhenFewerHaveThemThanTheTokenNeeds()
     {
-        var cells = new[] { new RouteCell(10, 4, "Kedge Keep D4", 0.1, 60, 5, 0, 1), new RouteCell(11, 4, "Plane of Fear D4", 0.1, 60, 5, 0, 1), new RouteCell(30, 4, "Plane of Sky D4", 0.1, 60, 5, 0, 1) };
+        var cells = new[] { new RouteCell(10, 4, "Kedge Keep D4", 0.1, 60, 5, 0, 1) { ClearHours = 0.5, ClearLevels = 0.5 }, new RouteCell(11, 4, "Plane of Fear D4", 0.1, 60, 5, 0, 1) { ClearHours = 0.5, ClearLevels = 0.5 }, new RouteCell(30, 4, "Plane of Sky D4", 0.1, 60, 5, 0, 1) { ClearHours = 0.5, ClearLevels = 0.5 } };
         string[] missing = ["Kedge Keep", "Plane of Fear", "Plane of Sky", "Plane of Hate", "Nagafen's Lair"];
         // From 1 to 20 only Kedge and Fear have numbers: 2 of the 4 the token needs, so the other three are named.
         Assert.Equal(["Plane of Sky", "Plane of Hate", "Nagafen's Lair"], ReincToken.NoNumbers(missing, cells, 1, 20, 4));

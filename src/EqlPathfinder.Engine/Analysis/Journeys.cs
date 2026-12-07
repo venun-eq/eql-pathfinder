@@ -16,6 +16,8 @@ public sealed record JourneyLeg(string BaseZone, int? Difficulty, int? LevelFrom
     /// <summary>Kills in the leg, and whether a crawl in it was finished: the rule for having a rate (<see cref="Rates"/>).</summary>
     public int Kills { get; init; }
     public bool Finished { get; init; }
+    /// <summary>Played in a group (<see cref="PlayFacts.IsGrouped"/>): the relevel's usual races grouped apart from solo.</summary>
+    public bool Grouped { get; init; }
     public double? LevelsPerHour => Rates.PerHour(Levels, ActiveMinutes, Finished, Kills);
     public double? T5PerHour => Rates.PerHour(T5, ActiveMinutes, Finished, Kills);
 }
@@ -68,7 +70,18 @@ public sealed record Journey(
     public int? LoadoutLevel { get; init; }
 
     /// <summary>The furthest it is known to have reached: the visits, the loadout and the curve's last point, whichever is highest (the race reads this one, a fraction in it).</summary>
-    public double ReachedLevel => Math.Max(Math.Max(LevelNow, LoadoutLevel ?? 0), Curve.Count > 0 ? Curve[^1].Level : 0);
+    public double ReachedLevel
+    {
+        get
+        {
+            double reached = Math.Max(Math.Max(LevelNow, LoadoutLevel ?? 0), Curve.Count > 0 ? Curve[^1].Level : 0);
+            // The place inside the level is the one answer for the fraction (chest counted): the curve's own reading of it stands aside within the same level.
+            return Place is { } p && Math.Floor(reached) <= p.Whole ? p.Level : reached;
+        }
+    }
+
+    /// <summary>Where the loadout stands inside its level, a Reward Chest's estimate counted (docs/specs/chest-xp-in-the-level.md); set only on the relevel on, the owner is <see cref="Tracker.PlaceInLevel"/>.</summary>
+    public LevelPlace? Place { get; init; }
 
     /// <summary>The one whole level every page shows for this relevel (docs/specs/level-one-answer.md).</summary>
     public int Level => (int)Math.Floor(ReachedLevel);
@@ -76,10 +89,10 @@ public sealed record Journey(
     /// <summary>Played for motes: farmed difficulties hold over half its hours (<see cref="DifficultyMix.Farmed(Journey, IReadOnlyCollection{int})"/>).</summary>
     public bool Farmed { get; init; }
 
-    /// <summary>T5-eq per active hour over the whole relevel.</summary>
+    /// <summary>Major-eq per active hour over the whole relevel.</summary>
     public double T5PerHour => ActiveHours > 0 ? T5 / ActiveHours : 0;
 
-    /// <summary>The median T5-eq/h of your other finished relevels of the same kind (<see cref="Mostly"/>); null with fewer than two.</summary>
+    /// <summary>The median Major-eq/h of your other finished relevels of the same kind (<see cref="Mostly"/>); null with fewer than two.</summary>
     public double? TypicalOfKind { get; init; }
 
     /// <summary>The ids of this relevel's crawl visits (<see cref="Stretches.VisitsOf"/>), for the pages to pick their rows by; set when History is sent.</summary>
@@ -95,6 +108,14 @@ public sealed record Journey(
     /// <summary>The classes (abbreviated) that level in this relevel: those reincarnated in its burst; none for the race's own leveling on three classes at the cap.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<string> Members { get; init; } = [];
+
+    /// <summary>The highest level this relevel's own visits and hunts ended at, never below <see cref="LevelFrom"/>: what its own trio's play reached, where <see cref="LevelNow"/> also takes its classes' levels from other trios. What a shared summary says.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int PlayedTo { get; init; }
+
+    /// <summary>One of this relevel's own visits ended at the cap of its day: its own play finished the climb (<see cref="Done"/> is also true when its classes finished on another trio).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool PlayedDone { get; init; }
 
     /// <summary>This loadout's play split by design rule 30 (<see cref="RelevelLevelings"/>): one <see cref="Leveling"/> for each stretch in which the same members earned. Engine only for now.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -133,7 +154,7 @@ public static class Journeys
         return oldestFirst.Select(j => seen.TryGetValue(j.Reincarnated, out int n) ? n : seen[j.Reincarnated] = seen.Count + 1).ToArray();
     }
 
-    /// <summary>Each relevel with the median T5-eq/h of your other finished relevels of its kind, when there are two or more.</summary>
+    /// <summary>Each relevel with the median Major-eq/h of your other finished relevels of its kind, when there are two or more.</summary>
     public static List<Journey> WithTypicals(IReadOnlyList<Journey> all) => all.Select(j =>
     {
         var like = all.Where(x => !ReferenceEquals(x, j) && x.Done && x.ActiveHours > 0 && x.Mostly == j.Mostly).Select(x => x.T5PerHour).ToList();
@@ -159,7 +180,7 @@ public static class Journeys
         // A relevel starts at the latest reincarnation of its classes before the crawl, so reincarnating one of
         // them again later starts a new relevel and leaves the finished one in place.
         // Crawls, and any other instance you killed something in (a "- Solo" task, a "- Group" instance).
-        var byRelevel = visits.Where(v => Counts(v, o) && who.GetValueOrDefault(v.Id).Trio != null)
+        var byRelevel = visits.Where(v => Counts(v, o) && who.GetValueOrDefault(v.Id).Trio != null && facts.Trio(v.Id).Source != "partial")   // a spell guess makes no relevel of its own
             .GroupBy(v => ClassNames.TrioKey(who[v.Id].Trio!))
             .SelectMany(g => g.GroupBy(v => StartOf(roster, g.Key.Split('/'), who[v.Id].Race, v.Start)).Where(x => x.Key != null)
                 .Select(x => (Key: g.Key, Since: x.Key!.Value, Visits: x.ToList())));
@@ -212,8 +233,11 @@ public static class Journeys
                 members.Select(ClassLevel).DefaultIfEmpty(0).Min());
             // Done: a visit ended at or above the cap of its own day, or every class is at the cap of its day. Later play never reopens it.
             int? doneAt = list.Where(v => v.LevelEnd is { } e && e >= o.CapOn(v.Start, e)).Select(v => (int?)o.CapOn(v.Start, v.LevelEnd)).FirstOrDefault();
+            // its own play reached the cap (a crawl, or an open-world hunt ending at its day's cap), before the classes' levels from other trios count
+            bool playedDone = doneAt != null || hunts.Any(f => f.LevelEnd is { } he && he >= o.CapOn(f.Start, he));
             if (doneAt == null && members.All(i => ClassCap(i) != null)) doneAt = members.Max(i => ClassCap(i));
             bool done = doneAt != null;
+            int playedTo = Math.Max(from, list.Select(v => v.LevelEnd ?? 0).Concat(hunts.Select(f => f.LevelEnd ?? f.Level ?? 0)).DefaultIfEmpty(0).Max());
             int capNow = doneAt ?? Math.Min(now, o.MaxCap);
             // Use the trio's reincarnation rank at the time of play (highest class rank in the trio, not the race).
             int rank = roster.TrioRank(classes, since);
@@ -233,7 +257,7 @@ public static class Journeys
                 list.Sum(v => v.Kills) + hunts.Sum(f => f.Kills), list.Sum(v => v.Deaths), stats.Sum(s => s.T5), stats.Sum(s => s.LevelsGained) + hunts.Sum(f => f.Levels), rank,
                 Legs(list, stats, hunts), null, null, null, Curve(list, stats, hunts, from, capNow, done, o),
                 null, fieldMin / 60, fieldLv, instMin / 60, instLv)
-            { RankAtLevel = L => roster.TrioRankAt(classes, L, o.BaseCap, since), CrawlIds = list.Select(v => v.Id).ToList(), Members = members.Where(i => roster.Classes.ContainsValue(i)).Select(i => ClassNames.Abbrev(i.Name)).ToList() }, list, hunts, stats));
+            { PlayedTo = playedTo, PlayedDone = playedDone, RankAtLevel = L => roster.TrioRankAt(classes, L, o.BaseCap, since), CrawlIds = list.Select(v => v.Id).ToList(), Members = members.Where(i => roster.Classes.ContainsValue(i)).Select(i => ClassNames.Abbrev(i.Name)).ToList() }, list, hunts, stats));
         }
         RelevelLevelings.Apply(built, who, roster, o);
         // Estimate the rest of the way for trios still leveling, from the finished ones.
@@ -342,7 +366,7 @@ public static class Journeys
     /// Open-world stretches by the trio of the nearest crawl in time (within 3 hours). Kills don't name the
     /// loadout, but you rarely swap trios between a crawl and the hunting next to it.
     /// </summary>
-    private static Dictionary<string, List<FieldStretch>> FieldByTrio(IReadOnlyList<Visit> visits,
+    internal static Dictionary<string, List<FieldStretch>> FieldByTrio(IReadOnlyList<Visit> visits,
         IReadOnlyDictionary<string, (string? Trio, string? Race)> who, IReadOnlyList<FieldStretch>? field, TrackerOptions o)
     {
         var result = new Dictionary<string, List<FieldStretch>>();
@@ -394,11 +418,11 @@ public static class Journeys
     /// The relevel's route in time order: crawls, other instances, and open-world hunting, each its own leg, however
     /// small (a ding between two crawls shows as the open-world leg it happened in). Back-to-back stays in one place join.
     /// </summary>
-    internal static List<JourneyLeg> Legs(List<Visit> list, List<VisitStats> stats, List<FieldStretch> hunts)
+    internal static List<JourneyLeg> Legs(List<Visit> list, List<VisitStats> stats, List<FieldStretch> hunts, Func<Visit, bool>? grouped = null)
     {
         var parts = list.Select((v, i) => (Time: v.Start, Leg: new JourneyLeg(v.BaseZone.Length == 0 ? "Unknown zone" : v.BaseZone, v.Difficulty, v.LevelStart, v.LevelEnd, 1,
                 stats[i].ActiveMinutes, stats[i].LevelsGained, stats[i].T5, v.OpenWorld ? "open world" : v.Difficulty != null ? "crawl" : "instance")
-        { Kills = v.Kills, Finished = v.Completed }))
+        { Kills = v.Kills, Finished = v.Completed, Grouped = grouped?.Invoke(v) ?? false }))
             .Concat(hunts.Select(f => (Time: f.Start, Leg: new JourneyLeg(f.Zone ?? "Open world", null, f.Level, f.LevelEnd ?? f.Level, 1,
                 f.Minutes, f.Levels, 0, "open world")
             { Kills = f.Kills })))
@@ -406,7 +430,7 @@ public static class Journeys
         var legs = new List<JourneyLeg>();
         foreach (var leg in parts)
         {
-            if (legs.Count > 0 && legs[^1] is var p && p.Kind == leg.Kind && p.BaseZone == leg.BaseZone && p.Difficulty == leg.Difficulty)
+            if (legs.Count > 0 && legs[^1] is var p && p.Kind == leg.Kind && p.BaseZone == leg.BaseZone && p.Difficulty == leg.Difficulty && p.Grouped == leg.Grouped)
                 legs[^1] = p with
                 {
                     LevelTo = leg.LevelTo ?? p.LevelTo,

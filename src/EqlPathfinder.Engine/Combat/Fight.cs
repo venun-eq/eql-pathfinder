@@ -83,7 +83,7 @@ public sealed class Fight
     /// <summary>
     /// The stretches of actual fighting, as [first second, last second] from <see cref="Start"/>: a swing, a hit, a resist
     /// or damage taken within <see cref="ActiveGapSeconds"/> of the last one continues a stretch. A pause (feign death,
-    /// a mez, a root rot wait) falls between stretches: it counts toward the kill time but not the active time.
+    /// a mez, a root rot wait) falls between stretches: it counts toward the kill time but not the fighting time.
     /// </summary>
     [JsonPropertyName("b")] public List<int[]> Bursts { get; set; } = [];
     /// <summary>When the mob last died, until another of its name is hit (not saved).</summary>
@@ -93,7 +93,7 @@ public sealed class Fight
 
     /// <summary>Kill time: from the first hostile action to the last, pauses included.</summary>
     [JsonIgnore] public double Seconds => Math.Max(1, (End - Start).TotalSeconds + 1);
-    /// <summary>Active time: the seconds spent actually fighting, pauses left out.</summary>
+    /// <summary>Fighting time (the option's saved value is "active"): the seconds spent actually fighting, pauses left out.</summary>
     [JsonIgnore] public double ActiveSeconds => Bursts.Count == 0 ? Seconds : Bursts.Sum(b => b[1] - b[0] + 1);
 
     /// <summary>"active" or "kill" (anything else is active).</summary>
@@ -103,9 +103,14 @@ public sealed class Fight
     public void Touch(DateTime t)
     {
         if (t > End) End = t;
-        int at = Math.Max(0, (int)(t - Start).TotalSeconds);
-        if (Bursts.Count > 0 && at - Bursts[^1][1] <= ActiveGapSeconds) { if (at > Bursts[^1][1]) Bursts[^1][1] = at; }
-        else Bursts.Add([at, at]);
+        Touch(Bursts, Math.Max(0, (int)(t - Start).TotalSeconds));
+    }
+
+    /// <summary>One action at second <paramref name="at"/> from a fight's start: continues the last stretch when within <see cref="ActiveGapSeconds"/> of its end, else starts a new one. The crawl tracker's fighting clock calls it too (<see cref="FightClock"/>).</summary>
+    public static void Touch(List<int[]> stretches, int at)
+    {
+        if (stretches.Count > 0 && at - stretches[^1][1] <= ActiveGapSeconds) { if (at > stretches[^1][1]) stretches[^1][1] = at; }
+        else stretches.Add([at, at]);
     }
     [JsonIgnore] public long Damage => Fighters.Values.Sum(f => f.Total.Damage);
     [JsonIgnore] public long MyDamage => Fighters.Values.Where(f => f.Mine).Sum(f => f.Total.Damage);

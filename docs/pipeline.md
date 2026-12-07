@@ -7,7 +7,7 @@ How features get from a session to players without anyone driving it. The rules 
 feature.ps1 start   →  worktree + branch feature/<name>
    (the roles, docs/roles.md: spec and failing tests → build → reviews; add docs/releases/next/<name>.md)
 feature.ps1 finish  →  the roles' steps are all there → merge main in → check.ps1 in a clean copy → fast-forward main
-ship.ps1 (hourly)   →  the oldest soaked beta to everyone (unless held), then the waiting notes as <next>-beta.1:
+ship.ps1 (hourly)   →  the newest soaked beta the gate lets through to everyone, with the texts of the older ones (unless held), then the waiting notes as <next>-beta.1:
                        version + notes → release.ps1 (build, test, sign, publish) → commit → checks → ntfy
 ```
 
@@ -35,51 +35,76 @@ Every hourly release goes to the beta channel first. Copies with Join the beta o
 (`releases.beta.json`) and the regular one, and take the newer. Everyone else reads the regular feed only
 (`releases.win.json`).
 
-- **The beta release:** waiting notes become `<next>-beta.1` (patch + 1, or minor + 1, of the highest version shipped on
+- **The beta release:** waiting notes become `<next>-beta.1` (patch + 1, minor + 1, or major + 1, of the highest version shipped on
   either channel; the `.csproj` holds it). It's built, tested, signed and published to the beta feed and
   `EQLPathfinder-beta-Setup.exe`. The regular feed, the installer and What's new stay as they are. Its note is kept in
   `docs/releases/<version>.md` with `channel: beta`, `shipped:` (the run's start, UTC) and `job: true` when a note asked:
   that front matter is the beta's whole record, in git. The website shows regular releases only.
-- **The promotion:** the first hourly run 24 hours after a beta shipped sends that beta's code to the regular channel under
-  the regular number (0.1.2-beta.1 becomes 0.1.2), with the beta's text. Its note is `channel: stable` with
-  `from: <beta>`. One promotion a run, the oldest first, before the run's own beta release; after a long hold the backlog
-  goes out one an hour. What's new shows it, and homelab-updates says how many beta copies ran the build ("0" when none
-  did: it's promoted on time all the same). A beta copy moves from 0.1.2-beta.1 to 0.1.2 and sees the same notes again.
+- **The promotion is a collected release.** At most one release to everyone a day: the first hourly run inside the
+  window (opens 14:00 UTC, lasts 8 hours; constants in ship.ps1, `EQLP_SHIP_WINDOW_HOUR` and `EQLP_SHIP_WINDOW_HOURS`
+  override them) with no release to everyone since it opened, whether hourly, `-Promote` or hotfix. It sends the code of
+  the newest beta that has had its 24 hours and that the gate lets through to the regular channel under that beta's
+  number (0.1.3-beta.1 becomes 0.1.3). Its text is every older pending beta's text, joined whole: a major's first, then
+  oldest first, the re-read line once (`Get-CollectedText`; the hotfix joins with the same `Join-ReleaseTexts`). Its note
+  is `channel: stable` with `from: <that beta>`, `passes: <the older betas, oldest first>`, `shipped:` (the run's start)
+  and `job: true` when any carried beta asked. The passed betas keep `channel: beta`, never go out on their own, and the
+  website lists the release once. homelab-updates says how many beta copies ran the build ("0" when none did) and
+  which betas it collects. A hold that clears after the window waits for the next morning. A beta copy moves from
+  0.1.3-beta.1 to 0.1.3 and sees the same notes again. The choice of window, candidate and text is in
+  `pipeline-common.ps1` (`Test-ShipWindowOpen`, `Get-CollectedRelease`, `Get-CollectedText`), which touch no git, D1 or
+  network. `ship.ps1 -DryRun` names the release, the betas it passes and its text.
 - **Kept folders:** a promotion doesn't build. It packs `artifacts\publish-<beta version>` again
   (`release.ps1 -FromBuild`), the files the beta copies ran, so nothing may delete those folders. For a note with
-  `job: true` the beta release also keeps `artifacts\nas-cli-<beta version>`, and the promotion deploys that. A folder
-  gone stops the promotion with an alert naming it.
+  `job: true` the beta release also keeps `artifacts\nas-cli-<beta version>`, and the promotion deploys the one of the
+  newest carried beta that asked (a later beta without `job: true` changed nothing the job needs). A folder gone stops
+  the promotion with an alert naming it.
 - **The NAS job** (`job: true`) runs at the promotion, from the promoted code, because regular copies read the community
   numbers too.
-- **The gate** reads production (`Get-BetaSignals`: D1 through `npx cf d1 query`, from `site\`) before each promotion.
-  It's worked out again every run and stores nothing. Each hold alerts on homelab-alerts once a day, naming the build and
+- **The gate** reads production (`Get-BetaSignals`: D1 through `npx cf d1 query`, from `site\`) only in a run that may
+  release, so a few queries a day. It's worked out again every run and stores nothing. Each hold alerts on homelab-alerts once a day, naming the build and
   the report's id, never its text:
   - **a new bug report:** any `feedback` row with `kind = 'bug'`, `status = 'new'` and `app` = a beta not yet promoted
-    holds every promotion. Once it's triaged (its status is no longer `new`), the builds go out at the next run;
+    (passed, the candidate or newer) holds the day's release. Once it's triaged (its status is no longer `new`), the
+    release goes out at the next run in a window;
   - **an error spike:** an error signature (kind and type) that no regular version reported in the last
-    14 days, on at least 2 of the beta's copies and at least a quarter of them, holds that beta and every later one;
+    14 days, on at least 2 of the beta's copies and at least a quarter of them, holds that beta and every later one
+    (read from the oldest soaked beta up, stopping at the first spike): the release is the newest beta below it;
   - **unreadable:** D1 doesn't answer or the Cloudflare login has lapsed: nothing is promoted, and one alert names the
     soaked builds.
 
   A report from a regular version holds nothing. The gate sees only beta copies that send reports and usage.
+  `read`, `planned`, `done` and `wontdo` all release the hold; a report of another kind (idea, confusing) holds nothing.
+  Triage each bug report the day it arrives (the `app-feedback` skill): mark it `planned` once it has a queue row or a
+  session, and leave it `new` only for a regression that should keep that beta from everyone. With the hold clear, each
+  run in a window releases the newest soaked beta; `ship.ps1 -Promote <version>` sends a named beta to everyone past a
+  hold or the window.
 - **`hotfix: true`** in a note (docs/releases/next/README.md) sends that release to the regular channel at once, as the
-  next regular version, and beta copies take it too. Main holds the waiting betas' code, so their texts go with it,
-  oldest first, and none of them is promoted after it.
+  next regular version, and beta copies take it too. Main holds the waiting betas' code, so their texts go with it
+  (joined as a collected release's are), and none of them is promoted after it. It counts as the day's release.
 - **`-Promote <version>`** is the rollback and the way past a hold. Velopack never moves a copy to an older version, so a
   rollback sends the old code out again under a new number: `.\tools\ship.ps1 -Promote 0.10.61` packs that build's kept
   files as the next regular version, above everything shipped on either channel. A beta not yet promoted goes out under
   its own number instead. It runs by hand behind the same lock, skips the 24 hours and the gate, and **runs while
   shipping is paused**, since pausing and then rolling back is the likely order. The NAS job is left as it is (by hand:
   `eqlp-prev` on the NAS). Promoting a stable build that has no beta records `from: <that build>`: harmless.
-- **Pausing** holds promotions and hotfixes as well as releases. After `-Resume`, a beta that has had its 24 hours goes
-  out. A lapsed login holds promotions too.
+  `-Promote` of a waiting beta is a collected release by hand: the same function, so the texts of the older betas it
+  passes, the re-read line once, `passes:` and `job: true` when any asked (the NAS job is deployed as the hourly
+  promotion does). Only betas above the highest regular version count as waiting (`Get-PendingBetas`), so the older ones
+  are never promoted after it; their notes stay `channel: beta`. `-Promote` of an older build (a rollback) carries its
+  own text only and leaves the NAS job as it is. The website's What's new lists regular releases, so each release is
+  one entry. The app's What's new shows one release's text: the version that copy updates to (`Updates.cs`, the feed's
+  note for the target release); showing every text since a copy's version is another row.
+- **Pausing** holds promotions and hotfixes as well as releases. `-Resume` lifts the pause and runs a release in the same call, so a beta is built at once when notes wait. After `-Resume`, the first run in a window sends one
+  collected release: every beta that waited, as the newest soaked one with the texts of the rest, not one an hour. A
+  lapsed login holds promotions too, but `-Promote` by hand goes ahead.
+  Sending every waiting beta to everyone at once, by hand: the `lead` skill, "Sending everything to everyone by hand".
 - **Taking it back:** reverting ship.ps1 goes back to straight regular releases; the `.csproj` is already above every beta.
 
 ## Versions and notes
 
-- **Version:** patch + 1 by default, or minor + 1 if any waiting note says `bump: minor`. A hotfix and a promotion take
+- **Version:** patch + 1 by default, minor + 1 if any waiting note says `bump: minor`, or major + 1 (1.0.0) for `bump: major`. A hotfix and a promotion take
   regular numbers (above); the hourly release is `<that>-beta.1`.
-- **Text:** `Format-ReleaseText` joins the player's notes' texts (a `bump: minor` note first); the first note's opening sentence is the headline. Notes with `player: false` give no text; a release of only those reads "Small fixes and improvements."
+- **Text:** `Format-ReleaseText` joins the player's notes' texts (a `bump: major` note first, then `bump: minor`); the first note's opening sentence is the headline. Notes with `player: false` give no text; a release of only those reads "Small fixes and improvements."
 - **Re-read:** when any note says `reread: true`, the text ends "- After this update, Pathfinder re-reads your logs once. ..." (in the last list, else after a blank line). Otherwise nothing is added, and a "- No re-read." line in a note is dropped.
 - **Afterwards:**
   - `docs/releases/<version>.md` is written (it feeds the website's What's new);
@@ -89,7 +114,7 @@ Every hourly release goes to the beta channel first. Copies with Join the beta o
 ## Logins it relies on
 
 `ship.ps1` checks every login on each hourly run. Using a login keeps it from lapsing. If one fails, you get a
-homelab-alerts notification (at most once a day), and nothing ships until it's fixed.
+homelab-alerts notification (at most once a day from the hourly run; a run by hand alerts every time), and nothing ships until it's fixed.
 Each login check has a hard time limit, 60 s by default (`EQLP_SHIP_LOGIN_SECONDS`, 1-600, sets it): one that never
 answers is ended with its child processes and counts as lapsed, and the alert says it "didn't answer". The hourly
 run also waits up to 30 minutes for a finish's lock before it looks for notes.

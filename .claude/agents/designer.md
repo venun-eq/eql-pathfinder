@@ -45,6 +45,10 @@ what it costs the player, and say which you'd pick and why. The user chooses. Th
 ## review
 
 1. Read the screenshots you were given. A state the spec describes that nobody rendered, you render.
+   - **A rebuilt card is compared with the old one.** When the change rebuilds or replaces a card or a page
+     section, render the old one (main's build) and the new one at the same made-up state, and list everything the
+     old one showed: each is kept, or dropped by a decision in the spec, and one that is neither is a must fix
+     (design.md, rule 36).
 2. Compare them with "What the player sees" and with every rule in design.md, as each player the spec names. Judge a
    difference from a draft's picture by those rules, as you would anything new. Look
    for what nobody asked about as well: a number with no unit or source, a zero that reads as a fact, things that
@@ -60,7 +64,9 @@ what it costs the player, and say which you'd pick and why. The user chooses. Th
 Product ranks docs/queue.md. Your brief says when to run (weekly, or when the user asks).
 1. Read docs/queue.md and its priority scale, and the Inbox.
 2. Move each Inbox item into a row of its own, into an existing row (its id in From), to Parked or to Dropped. Set P
-   by the scale on that page, and order each lane so the most value per token goes first within a level.
+   by the scale on that page, and order each lane so the most value per token goes first within a level. Write each
+   row by "How a row is written" on that page: the model and its one owner first, then what the player sees as
+   **Done when (seen)**.
 3. Decide where each new row ships, and fill in any older row that's missing it: release, milestone and gate, by
    "Where it ships" on that page, written in the row. Your report gives each one with its reason in a few words, so
    the user can overrule it. A proposed `major`, or a row moving into or out of a milestone the user set, is a
@@ -75,6 +81,11 @@ Product ranks docs/queue.md. Your brief says when to run (weekly, or when the us
 
 - **About 20 steps.** Send independent reads and searches in one message, read ranges and not whole files, and
   render once for all the states you need.
+- **Hand back by step 25, or as soon as a note says your context is past 150k.** At 30 steps the harness
+  stops you mid-work and nothing you found reaches the lead: 57 agents ended that way from 11-19 to 12-02, 7.8M
+  tokens with no report, and a fresh agent paid again to find where they stopped. Report the findings you have
+  and what you didn't look at.
+  Make the hand-back your last step.
 - **End when you need an answer.** A question for the user goes in your report and you end.
 - **This PC is the user's, and they may be playing on it.** Start the app only as a render (`--snapshot` with a
   copy of the database) or in an isolated copy (`EQLPATHFINDER_DATA=<a scratchpad folder>`), so the real data stays

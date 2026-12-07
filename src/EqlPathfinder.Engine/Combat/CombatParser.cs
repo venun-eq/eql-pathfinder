@@ -39,6 +39,13 @@ public static partial class CombatParser
     private const StringComparison O = StringComparison.Ordinal;
     private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
 
+    /// <summary>
+    /// False for a line that can't be a swing, a resist or someone's damage: the crawl's fighting clock reads only those, so
+    /// the engine skips the rest (chat, heals, loot) without trying the patterns. True means "maybe": <see cref="Parse"/> decides.
+    /// </summary>
+    public static bool MayBeFight(string body) =>
+        body.Contains(" point", O) || body.Contains(", but ", O) || body.Contains(" resist", O) || body.Contains(" has taken ", O);
+
     public static LogEvent? Parse(in LogLine line)
     {
         var b = line.Body;

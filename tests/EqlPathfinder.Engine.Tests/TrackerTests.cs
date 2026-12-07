@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EqlPathfinder.Engine.Model;
+using EqlPathfinder.Engine.Sharing;
 using EqlPathfinder.Engine.Tracking;
 
 namespace EqlPathfinder.Engine.Tests;
@@ -30,6 +31,89 @@ public class TrackerTests
     }
 
     private static string L(string hms, string body) => $"[Sat Nov 14 {hms} 2026] {body}";
+
+    /// <summary>No /who in the log: a chest is still sized from the XP read since the ding, and goes out as it did before each class had its own place (per-character-xp).</summary>
+    [Fact]
+    public void ChestWithNoWhoInTheLogIsSharedSizedNotUnknown()
+    {
+        var (e, s) = Run(
+            L("10:00:00", "You have gained a level! Welcome to level 20!"),
+            L("10:00:10", "You have entered Befallen 4 (Refined)."),
+            L("10:01:00", "You gain experience! (30.000%)"),
+            L("10:01:00", "You have slain a ghoul!"),
+            L("10:10:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+            L("10:10:00", "You gained reward experience from the Dungeon Crawl!"),
+            L("10:11:00", "You have entered Befallen."),
+            L("10:20:00", "You gain experience! (10.000%)"),
+            L("10:20:00", "You have slain a ghoul!"),
+            L("10:20:00", "You have gained a level! Welcome to level 21!"));
+        var o = new TrackerOptions();
+        var shared = Assert.Single(ShareBuilder.Build("1.0.0", "oggok", "Venun_oggok", new byte[16], s.Closed, [], s.Kills, s.Levels, e.State, o).Crawls);
+        var row = Assert.Single(shared.Rewards);
+        Assert.EndsWith(",60,0,0,0]", row.Json);   // Share 60, not Sizing, not Estimated, not Unknown
+        Assert.Equal(30, Assert.Single(s.Closed).Rewards.Single().BarStart!.Value, 3);   // the cap bar's start in History
+    }
+
+    private static (double Share, double? BarStart, string Json) SizedChestAtTheNextDing(bool throughASwapZone)
+    {
+        var lines = new List<string>
+        {
+            L("10:00:00", "You have gained a level! Welcome to level 20!"),
+            L("10:00:10", "You have entered Befallen 4 (Refined)."),
+            L("10:01:00", "You gain experience! (30.000%)"),
+            L("10:01:00", "You have slain a ghoul!"),
+        };
+        if (throughASwapZone) { lines.Add(L("10:05:00", "You have entered New Sebilis Expedition.")); lines.Add(L("10:06:00", "You have entered Befallen 4 (Refined).")); }
+        lines.Add(L("10:10:00", "You gain experience! (20.000%)"));
+        lines.Add(L("10:10:00", "You have slain a ghoul!"));
+        lines.Add(L("10:10:00", "You have completed the Dungeon Crawl and earned reward loot!"));
+        lines.Add(L("10:10:00", "You gained reward experience from the Dungeon Crawl!"));
+        lines.Add(L("10:11:00", "You have entered Befallen."));
+        lines.Add(L("10:20:00", "You gain experience! (10.000%)"));
+        lines.Add(L("10:20:00", "You have slain a ghoul!"));
+        lines.Add(L("10:20:00", "You have gained a level! Welcome to level 21!"));
+        var (e, s) = Run(lines.ToArray());
+        var shared = Assert.Single(ShareBuilder.Build("1.0.0", "oggok", "Venun_oggok", new byte[16], s.Closed, [], s.Kills, s.Levels, e.State, new TrackerOptions()).Crawls);
+        var r = Assert.Single(Assert.Single(s.Closed).Rewards);
+        var json = Assert.Single(shared.Rewards).Json;
+        return (r.Share, r.BarStart, json);
+    }
+
+    [Fact]
+    public void ASwapZoneBetweenAKillAndTheChestKeepsTheXpSinceTheDingForSizing()
+    {
+        var without = SizedChestAtTheNextDing(false);
+        var through = SizedChestAtTheNextDing(true);
+        Assert.Equal(40, without.Share, 3);
+        Assert.Equal(without.Share, through.Share, 3);
+        Assert.Equal(without.BarStart, through.BarStart);
+        Assert.Equal(without.Json, through.Json);   // what is sent to the pool
+    }
+
+    [Fact]
+    public void AChestsLeftoverPastADingCountsInTheNextLevelsChestWhileNoTrioIsNamed()
+    {
+        // Level 20: kills 95, the chest's fifth (19) overshoots by 14, which starts level 21. Level 21: kills 90 and a chest of 18 make the next ding, 8 past the end plus that leftover.
+        var (e, _) = Run(
+            L("10:00:00", "You have gained a level! Welcome to level 20!"),
+            L("10:00:10", "You have entered Befallen 4 (Refined)."),
+            L("10:01:00", "You gain experience! (80.000%)"),
+            L("10:01:00", "You have slain a ghoul!"),
+            L("10:10:00", "You gain experience! (15.000%)"),
+            L("10:10:00", "You have slain a ghoul!"),
+            L("10:10:00", "You have completed the Dungeon Crawl and earned reward loot!"),
+            L("10:10:00", "You gained reward experience from the Dungeon Crawl!"),
+            L("10:10:01", "You have gained a level! Welcome to level 21!"),
+            L("10:11:00", "You have entered Befallen 4 (Refined)."),
+            L("10:20:00", "You gain experience! (90.000%)"),
+            L("10:20:00", "You have slain a ghoul!"),
+            L("10:20:30", "You have completed the Dungeon Crawl and earned reward loot!"),
+            L("10:20:30", "You gained reward experience from the Dungeon Crawl!"),
+            L("10:20:31", "You have gained a level! Welcome to level 22!"));
+        var dings = e.State.Segment!.Steps.Where(x => x.Kind == "ding").ToList();
+        double leftover = 14 * XpBars.Bar(20) / XpBars.Bar(21);
+        Assert.Equal((8 + leftover) * XpBars.Bar(21) / XpBars.Bar(22), dings[^1].Percent, 2);
+    }
 
     [Fact]
     public void CrawlRewardIsSizedAtTheNextDing()
@@ -404,7 +488,7 @@ public class TrackerTests
     [Fact]
     public void ASessionHasNoRateUntilAFinishedCrawlOrEightKills()
     {
-        // Two minutes in a crawl for a task's boss and one fragment read as 124.6 T5-eq an hour on Home (a report in 0.10.3).
+        // Two minutes in a crawl for a task's boss and one fragment read as 124.6 Major-eq an hour on Home (a report in 0.10.3).
         string[] boss =
         [
             L("16:06:59", "You have entered The Ruins of Old Paineel - Solo 4 (Refined)."),
@@ -414,7 +498,7 @@ public class TrackerTests
         var o = new TrackerOptions();
         var one = Session(Run(boss), At(16, 10));
         Assert.True(one.Early);
-        Assert.True(one.T5 > 3, $"{one.T5} T5-eq");   // a Major fragment, 3.56 T5-eq at the recommended value
+        Assert.True(one.T5 > 3, $"{one.T5} Major-eq");   // a Major fragment, 3.56 Major-eq at the recommended value
         Assert.Null(one.T5PerHourCrawl);
         Assert.Null(one.T5PerHourWall);
         Assert.Null(one.LevelsPerHourCrawl);

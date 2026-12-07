@@ -23,7 +23,8 @@ public sealed record RaceSplit(int Level, double? You, bool Projected, double? B
 /// chart's gap, at the curve's last point (<see cref="CurveLevel"/>, <see cref="CurveHours"/>).
 /// </summary>
 public sealed record RaceNow(int Journey, double Level, double? BestAt, double? TypicalAt, double? BestOwn, double? Ahead,
-    double CurveLevel, double CurveHours, double? CurveBestAt, double? Gap, IReadOnlyList<double?> SplitMinutes, IReadOnlyList<RaceSplit> Splits)
+    double CurveLevel, double CurveHours, double? CurveBestAt, double? Gap, IReadOnlyList<double?> SplitMinutes, IReadOnlyList<RaceSplit> Splits,
+    bool LevelEstimated = false, int ChestPercent = 0)
 {
     /// <summary>"ahead", "behind" or "even" (<see cref="Rates.Way"/>) for <see cref="Ahead"/>, which is hours.</summary>
     public string? Way => Rates.Way(Ahead * 60);
@@ -176,7 +177,7 @@ public static class JourneyRace
             return new RaceSplit(L, you, !reached, b, you != null && b != null ? you - b : null);
         }).ToList();
         return new RaceNow(index, lv, bestAt, typAt, bestOwn, bestAt != null ? bestAt - act.ActiveHours : null, last.Level, last.Hours, curveBest,
-            curveBest != null ? curveBest - last.Hours : null, SplitMinutes(act.Curve, marks), splits);
+            curveBest != null ? curveBest - last.Hours : null, SplitMinutes(act.Curve, marks), splits, act.Place is { Estimated: true }, act.Place?.ChestPercent ?? 0);
     }
 
     /// <summary>The minutes each stretch took (from the last level reached); a level never reached has none and leaves the clock where it was.</summary>

@@ -29,11 +29,12 @@ const NOTICES = [
   },
   {   // the beta's routes: asked once of whoever hasn't chosen (the tour asks new players; it marks this seen when it did)
     id: "how-you-level",
-    when: () => data?.route?.neverChose === true,
+    when: s => data?.route?.neverChose === true && !s.routesForEveryone,   // at 1.0 the card under Where to level says it instead (renderHomeRelease)
     icon: '<path d="M4 19l5-7 4 4 7-11"/><path d="M15 5h5v5"/>',
     get title() { return data?.settings?.routesForEveryone ? "New: your route" : "New in the beta: your route"; },
-    get text() { return data?.settings?.routesForEveryone ? "Pathfinder now plans each relevel as a route and compares each stretch of levels with your usual there. How do you like to relevel?" : "Home now compares each stretch of levels with your usual at the same difficulty. How do you like to relevel?"; },
-    buttons: [["likeYouPlay", "Like I play", true], ["mostMotes", "Most motes"], ["balanced", "Balanced"], ["fastest", "Fastest"], ["later", "Later"]],
+    get text() { return data?.settings?.routesForEveryone ? "Pathfinder now plans each relevel as a route and compares each stretch of levels with your usual there. Until you pick, your route is Fastest. How do you like to relevel?" : "Home now compares each stretch of levels with your usual at the same difficulty. Until you pick, your route is Fastest. How do you like to relevel?"; },
+    // Like I play shows with a finished relevel, and what it costs over Fastest (the engine's words)
+    get buttons() { const l = data?.route?.like; return [["fastest", "Fastest", true], ["balanced", "Balanced"], ["mostMotes", "Most motes"], ...(l ? [["likeYouPlay", l.price ? `Like I play · ${l.price}` : "Like I play"]] : []), ["later", "Later"]]; },
   },
 ];
 
@@ -61,6 +62,36 @@ function renderHomeNotice() {
     <div class="nt"><b>${esc(v.title)}</b><div class="muted">${esc(v.text)}</div></div>
     <div class="nb">${v.buttons.map(([a, label, primary]) => `<button class="btn${primary ? " primary" : ""}" data-notice="${a}">${esc(label)}</button>`).join("")}</div>`;
 }
+
+/**
+ * The 1.0 card (docs/specs/release-1-0.md): under Where to level, once, the first time Home draws a route. whereToLevel (home.js)
+ * sets homeWhere when it draws a place, so at the cap, past 50, with no route yet or on an unplayed copy nothing is drawn or marked seen.
+ * A player who answered the beta notice, or whose tour asked How you level, has it seen already and never gets it.
+ */
+function renderHomeRelease() {
+  const el = $("#homeRelease"), s = data?.settings, seen = id => (s?.noticesSeen ?? []).includes(id);
+  if (!el) return;
+  const on = !!(s?.routesForEveryone && homeWhere && data.route && !seen("routes-for-everyone") && !seen("how-you-level"));
+  el.hidden = !on;
+  if (!on) { el.dataset.key = ""; return; }
+  const r = data.route, route = r.neverChose ? "Your route is Fastest until you pick another way." : `Your route: ${r.name}.`;
+  const text = `Where to level, above, is your route: each place, its difficulty and its hours, from your play and players who share.${homeWhere.played ? " How it's going compares each stretch of levels with your usual there." : ""} ${route}`;
+  if (el.dataset.key === text) return;   // already drawn: don't redraw under the pointer
+  el.dataset.key = text;
+  el.innerHTML = `
+    <svg class="ni" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19l5-7 4 4 7-11"/><path d="M15 5h5v5"/></svg>
+    <div class="nt"><b>New in 1.0: your route</b><div class="muted">${esc(text)}</div></div>
+    <div class="nb"><button class="btn" data-release="pick">Pick another way</button><button class="btn primary" data-release="ok">OK</button></div>`;
+}
+
+$("#homeRelease").addEventListener("click", e => {
+  const b = e.target.closest("[data-release]");
+  if (!b) return;
+  post("notice", { id: "routes-for-everyone", action: "ok" });
+  data.settings.noticesSeen = [...(data.settings.noticesSeen ?? []), "routes-for-everyone"];
+  renderHomeRelease();
+  if (b.dataset.release === "pick") { show("settings"); document.querySelector('[aria-label="How you level"]')?.scrollIntoView({ block: "center" }); }   // the home of this choice (rule 19)
+});
 
 $("#homeNotice").addEventListener("click", e => {
   const b = e.target.closest("[data-notice]");

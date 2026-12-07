@@ -19,16 +19,18 @@
      a hard time limit, 60 s (environment EQLP_SHIP_LOGIN_SECONDS, 1-600, sets it): one that never answers is ended
      with its child processes and counts as lapsed. The hourly run waits up to 30 minutes for a finish's lock, and
      when it ends without releasing while a note has waited over 2 hours, it sends a "waiting" alert (not while paused).
-  2. Version: patch + 1, or minor + 1 when a note says bump: minor, as <that>-beta.1: the hourly release goes to the
+  2. Version: patch + 1, minor + 1 when a note says bump: minor, or major + 1 for bump: major, as <that>-beta.1: the hourly release goes to the
      beta channel only (releases.beta.json, EQLPathfinder-beta-Setup.exe); regular copies, the website and What's new
      stay as they are. The note is kept with channel: beta, shipped: <this run's start> and job: true when asked.
      A note with hotfix: true goes to the regular channel at once instead, as that version, carrying the texts of
      the betas still waiting (they are not promoted after it).
-     Before the beta of a run, the oldest beta that has had 24 hours (from the run that shipped it, UTC) is
-     promoted: its own published files (artifacts\publish-<beta>) are packed again as the regular version, signed and
-     published, with its text and the NAS job when it asked. A new bug report (status new) from any beta not yet
-     promoted, an error spike on the beta, an unreadable gate (D1 or the login) or -Pause holds it; a hold alerts once
-     a day. -Promote <version> does the same by hand, skipping the 24 hours and the gate, also while paused.
+     Before the beta of a run, at most once a day (the first run in a window from 14:00 UTC, 8 hours), the newest
+     beta that has had 24 hours (from the run that shipped it, UTC) and that the gate lets through goes to everyone:
+     its own published files (artifacts\publish-<beta>) are packed again as the regular version, signed and published,
+     with the texts of every beta it passes and the NAS job when any asked (docs\specs\collected-releases.md). A new
+     bug report (status new) from any beta not yet released, an unreadable gate (D1 or the login) or -Pause holds it;
+     an error spike holds its beta and every later one; a hold alerts once a day. -Promote <version> does the same by
+     hand, skipping the window, the 24 hours and the gate, also while paused.
   3. Notes: the player's notes' texts, the first one's opening sentence leading; a last line only when the update
      re-reads players' logs (Format-ReleaseText).
   4. tools\release.ps1 builds, tests, signs and publishes; the notes go to docs\releases\<version>.md and the waiting
@@ -187,7 +189,7 @@ if ($lapsed) { Send-Alert "logins" "EQL Pathfinder: shipping needs a login" ($la
 # regular installer and What's new alone, and its NAS job is kept built (artifacts\nas-cli-<version>) for the promotion.
 # A promotion ($From: the beta whose published files are packed again under the regular $Version, with its text) leaves
 # the .csproj alone, builds nothing and deploys the NAS job the beta kept. $Extra goes into the notice.
-function Invoke-ShipRelease([string]$Version, [bool]$Beta, $Notes, [string]$Text, [string]$Titles, [string]$Shipped, [bool]$Job = $false, [string]$From = "", [string]$Extra = "", [bool]$WriteVersion = $false) {
+function Invoke-ShipRelease([string]$Version, [bool]$Beta, $Notes, [string]$Text, [string]$Titles, [string]$Shipped, [bool]$Job = $false, [string]$From = "", [string]$Extra = "", [bool]$WriteVersion = $false, [string]$Passes = "", [string]$JobFrom = "") {
     $proj = Join-Path $root "src\EqlPathfinder.App\EqlPathfinder.App.csproj"
     $job = $Job
     $noteFile = Join-Path $root "docs\releases\$Version.md"
@@ -197,8 +199,8 @@ function Invoke-ShipRelease([string]$Version, [bool]$Beta, $Notes, [string]$Text
         # A promotion above every version shipped moves the .csproj up with it; one under its beta's own number leaves it.
         if ($WriteVersion) { [IO.File]::WriteAllText($proj, [regex]::Replace([IO.File]::ReadAllText($proj), "<Version>[^<]*</Version>", "<Version>$Version</Version>")) }
         if ($Beta) { & (Join-Path $PSScriptRoot "release.ps1") $Version -Notes $Text -Beta -Shipped $Shipped -Job:$job }
-        elseif ($From) { & (Join-Path $PSScriptRoot "release.ps1") $Version -Notes $Text -FromBuild (Join-Path $root "artifacts\publish-$From") -From $From }
-        else { & (Join-Path $PSScriptRoot "release.ps1") $Version -Notes $Text }
+        elseif ($From) { & (Join-Path $PSScriptRoot "release.ps1") $Version -Notes $Text -FromBuild (Join-Path $root "artifacts\publish-$From") -From $From -Passes $Passes -Shipped $Shipped -Job:$job }
+        else { & (Join-Path $PSScriptRoot "release.ps1") $Version -Notes $Text -Shipped $Shipped -Job:$job }
     }
     catch {
         $failure = $_
@@ -225,7 +227,7 @@ function Invoke-ShipRelease([string]$Version, [bool]$Beta, $Notes, [string]$Text
     }
     if ($job) {
         $nas = $env:EQLP_NAS_LOGIN; $dir = "/share/CACHEDEV1_DATA/AppData/scheduler"
-        $out = if ($Beta) { Join-Path $root "artifacts\nas-cli-$Version" } elseif ($From) { Join-Path $root "artifacts\nas-cli-$From" } else { Join-Path $root "out\nas-cli" }
+        $out = if ($Beta) { Join-Path $root "artifacts\nas-cli-$Version" } elseif ($From) { Join-Path $root "artifacts\nas-cli-$(if ($JobFrom) { $JobFrom } else { $From })" } else { Join-Path $root "out\nas-cli" }
         if ($From) { $global:LASTEXITCODE = $(if (Test-Path -LiteralPath $out) { 0 } else { 1 }) }
         else {
             & dotnet publish (Join-Path $root "src\EqlPathfinder.Cli") -c Release -r linux-musl-x64 --self-contained -p:PublishSingleFile=true `
@@ -292,9 +294,18 @@ try {
             $number = "$($cur.Major).$($cur.Minor).$($cur.Build + 1)"; $from = $source
         }
         Write-Host "Promote: $Promote -> $number to the regular channel, from $dir"
+        $passed = @(); $ct = $null
+        if ($isPending) {
+            $pend = @(Get-PendingBetas $root)
+            $passed = @(Get-PassedBetas $pend $Promote)
+            $ct = Get-CollectedText (@($passed) + @($pend | Where-Object { $_.Version -eq $Promote }))
+            Write-Host "Collects: $(if ($passed) { ($passed.Version -join ', ') } else { 'nothing older' })`n---- notes ----`n$($ct.Text)`n---------------"
+            if ($ct.Job -and -not (Test-Path -LiteralPath (Join-Path $root "artifacts\nas-cli-$($ct.JobFrom)"))) { throw "-Promote ${Promote}: the NAS job's program artifacts\nas-cli-$($ct.JobFrom) isn't there." }
+        }
         if ($DryRun) { Write-Host "Dry run: nothing changed."; return }
-        $extra = if ($isPending) { "`nSent out by hand past a hold: $Promote went to everyone as $number. The NAS community job was left as it is." } else { "`nRolled back by hand: the same code as $Promote. The NAS community job was left as it is (to roll it back: eqlp-prev on the NAS)." }
-        Invoke-ShipRelease $number $false $null $rec.Body "promoted from $Promote" "" $false $from $extra (-not $isPending)
+        $extra = if ($isPending) { "`nSent out by hand past a hold: $Promote went to everyone as $number$(if ($passed) { ", with the texts of $($passed.Version -join ', ')" })." } else { "`nRolled back by hand: the same code as $Promote. The NAS community job was left as it is (to roll it back: eqlp-prev on the NAS)." }
+        if ($isPending) { Invoke-ShipRelease $number $false $null $ct.Text "promoted from $Promote" $shipped $ct.Job $from $extra $false ($passed.Version -join ",") $ct.JobFrom }
+        else { Invoke-ShipRelease $number $false $null $rec.Body "promoted from $Promote" $shipped $false $from $extra $true }
         return
     }
     $notes = @(Get-PendingNotes $root)
@@ -306,63 +317,82 @@ try {
     # betas still waiting are in main already: their texts go with it, oldest first, and none is promoted after it.
     if ($notes.Hotfix -contains $true) {
         $cur = [version]([regex]::Match([IO.File]::ReadAllText((Join-Path $root "src\EqlPathfinder.App\EqlPathfinder.App.csproj")), "<Version>([^<]*)</Version>").Groups[1].Value -replace '-.*', '')
-        $number = if ($notes.Minor -contains $true) { "$($cur.Major).$($cur.Minor + 1).0" } else { "$($cur.Major).$($cur.Minor).$($cur.Build + 1)" }
-        $reLine = '(?m)^(- )?After this update, Pathfinder re-reads your logs once\..*$'
-        $parts = @(Format-ReleaseText $notes) + @($pending | ForEach-Object Body)
-        $reread = [bool](@($parts | Where-Object { $_ -match $reLine }).Count)
-        $text = (($parts | ForEach-Object { ([regex]::Replace($_, $reLine, '')).Trim() } | Where-Object { $_ }) -join "`n`n")
-        if ($reread) { $text += "$(if (($text -split "`n")[-1] -match '^- ') { "`n" } else { "`n`n" })- After this update, Pathfinder re-reads your logs once. It takes a few minutes, and History fills back in when it's done." }
+        $number = if ($notes.Major -contains $true) { "$($cur.Major + 1).0.0" } elseif ($notes.Minor -contains $true) { "$($cur.Major).$($cur.Minor + 1).0" } else { "$($cur.Major).$($cur.Minor).$($cur.Build + 1)" }
+        $text = (Join-ReleaseTexts (@(Format-ReleaseText $notes) + @($pending | ForEach-Object Body))).Text
         $titles = ($notes | ForEach-Object Title) -join "; "
         $carried = @($pending | ForEach-Object Version)
         $extra = "`nA hotfix: it went to everyone at once$(if ($carried) { ", with the betas still waiting ($($carried -join ', ')), which are not promoted after it" })."
         Write-Host "Hotfix: version $number to the regular channel at once$(if ($carried) { ", carrying $($carried -join ', ')" })"
         Write-Host "---- notes ----`n$text`n---------------"
         if ($DryRun) { Write-Host "Dry run: nothing changed."; return }
-        Invoke-ShipRelease $number $false $notes $text $titles "" (($notes.Job -contains $true) -or ($pending.Job -contains $true)) "" $extra
+        Invoke-ShipRelease $number $false $notes $text $titles $shipped (($notes.Job -contains $true) -or ($pending.Job -contains $true)) "" $extra
         return
     }
 
-    # Promotion: the oldest beta that has soaked 24 hours (counted from the run that shipped it, in UTC) and that the gate
-    # lets through goes to the regular channel, with its own files and text, before this run's beta release. One a run:
-    # after a long hold the backlog goes out one an hour. The gate reads production: a new bug report from any beta not
-    # promoted yet holds every promotion, an error spike holds that beta and the later ones, and with production unreadable
-    # nothing goes (docs\specs\beta-channel.md, Decisions 3 and 4). A hold alerts once a day, and says why, never the text.
+    # Promotion (docs\specs\collected-releases.md): at most one release to everyone a day, at the first run in the window
+    # (Decision 1). It is the newest beta that has had its 24 hours and that the gate lets through, with its own files
+    # and code, and the texts of every beta it passes. The gate reads production only then: a new bug report from any beta
+    # not released yet holds the day's release; an error spike holds that beta and every later one, so the newest below it
+    # goes; with production unreadable nothing goes (Decisions 3 and 4). A hold alerts once a day, and says why, never the text.
     $runStart = [datetime]::Parse($shipped, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-    $soaked = @($pending | Where-Object { ($runStart - [datetime]::Parse($_.Shipped, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)).TotalHours -ge 24 })
+    $windowHour = if ("$env:EQLP_SHIP_WINDOW_HOUR" -match '^\d{1,2}$' -and [int]$env:EQLP_SHIP_WINDOW_HOUR -lt 24) { [int]$env:EQLP_SHIP_WINDOW_HOUR } else { 14 }
+    $windowHours = if ("$env:EQLP_SHIP_WINDOW_HOURS" -match '^\d{1,2}$' -and [int]$env:EQLP_SHIP_WINDOW_HOURS -in 1..24) { [int]$env:EQLP_SHIP_WINDOW_HOURS } else { 8 }
+    $soaked = @(Get-SoakedBetas $pending $runStart)
     $holdAlert = { param([string]$Kind, [string]$Title, [string]$Message) if ($DryRun) { Write-Host "Held: $Title - $Message" } else { Send-Alert $Kind $Title $Message } }
-    $toPromote = $null; $copies = 0
+    $toPromote = $null; $copies = 0; $passed = @(); $collected = $null
     if ($soaked) {
         $head = $soaked[0]
-        try {
-            $reports = @()
-            foreach ($b in $pending) {
-                $ids = @((Get-BetaSignals $b.Version -ReportsOnly).Reports | Where-Object { $_ })
-                if ($ids) { $reports += "report $($ids -join ', ') on $($b.Version)" }
+        $stableShipped = @(Get-ReleaseRecords $root | Where-Object { $_.Channel -eq "stable" } | ForEach-Object Shipped)
+        if (-not (Test-ShipWindowOpen $runStart $stableShipped $windowHour $windowHours)) {
+            Write-Host "$($soaked.Version -join ', ') wait for the next window ($windowHour`:00 UTC, $windowHours hours, one release to everyone a day)."
+        }
+        else {
+            $signals = @{}; $reports = @()
+            try {
+                foreach ($b in $pending) {
+                    $ids = @((Get-BetaSignals $b.Version -ReportsOnly).Reports | Where-Object { $_ })
+                    if ($ids) { $reports += "report $($ids -join ', ') on $($b.Version)" }
+                }
+                if (-not $reports) {
+                    foreach ($b in $soaked) {
+                        $signals[$b.Version] = Get-BetaSignals $b.Version
+                        if ($signals[$b.Version].ErrorSpike) { break }
+                    }
+                }
             }
-            $signals = if ($reports) { $null } else { Get-BetaSignals $head.Version }
+            catch {
+                & $holdAlert "gate-unreadable" "EQL Pathfinder: promotions wait, the reports couldn't be read" "Held for that reason: $($soaked.Version -join ', '). They go out once the reports can be read again. $($_.Exception.Message)"
+                $reports = $null
+            }
+            if ($null -eq $reports) { }
+            elseif ($reports) { & $holdAlert "hold-$($head.Version)" "EQL Pathfinder $($head.Version) held: a new bug report" "$($pending.Version -join ', ') wait for triage: $($reports -join '; '). They go out at the next run after each report's status is no longer new." }
+            else {
+                $collected = Get-CollectedRelease $pending $runStart $signals
+                if (-not $collected.Candidate) { & $holdAlert "hold-$($collected.Blocked.Version)" "EQL Pathfinder $($collected.Blocked.Version) held: an error spike" "$($collected.Spike) in $($collected.Blocked.Version). It and every later beta wait." }
+                else {
+                    $toPromote = $collected.Candidate; $passed = @($collected.Passes); $copies = $collected.Copies
+                    if ($collected.Blocked) { & $holdAlert "hold-$($collected.Blocked.Version)" "EQL Pathfinder $($collected.Blocked.Version) held: an error spike" "$($collected.Spike) in $($collected.Blocked.Version). It and every later beta wait; $($toPromote.Version) goes out today without them." }
+                }
+            }
         }
-        catch {
-            & $holdAlert "gate-unreadable" "EQL Pathfinder: promotions wait, the reports couldn't be read" "Held for that reason: $($soaked.Version -join ', '). They go out once the reports can be read again. $($_.Exception.Message)"
-            $reports = $null; $signals = $null
-        }
-        if ($null -eq $reports) { }
-        elseif ($reports) { & $holdAlert "hold-$($head.Version)" "EQL Pathfinder $($head.Version) held: a new bug report" "$($soaked.Version -join ', ') wait for triage: $($reports -join '; '). They go out at the next run after each report's status is no longer new." }
-        elseif ($signals.ErrorSpike) { & $holdAlert "hold-$($head.Version)" "EQL Pathfinder $($head.Version) held: an error spike" "$($signals.ErrorSpike) in $($head.Version). It and every later beta wait." }
-        else { $toPromote = $head; $copies = [int]$signals.Copies }
     }
     $promoteFailed = $null
     if ($toPromote) {
         $number = $toPromote.Version -replace '-.*', ''
+        $ct = Get-CollectedText (@($passed) + @($toPromote))
         $dir = Join-Path $root "artifacts\publish-$($toPromote.Version)"
-        $nasDir = Join-Path $root "artifacts\nas-cli-$($toPromote.Version)"
+        $nasDir = if ($ct.Job) { Join-Path $root "artifacts\nas-cli-$($ct.JobFrom)" } else { "" }
         $extra = "`nThe same code as $($toPromote.Version), which $copies beta cop$(if ($copies -eq 1) { 'y' } else { 'ies' }) ran for 24 hours."
-        Write-Host "Promotion: $($toPromote.Version) -> $number to the regular channel ($copies beta cop$(if ($copies -eq 1) { 'y' } else { 'ies' }) ran it)$(if ($toPromote.Job) { '; NAS job from ' + $nasDir })"
-        if (-not (Test-Path -LiteralPath $dir) -or ($toPromote.Job -and -not (Test-Path -LiteralPath $nasDir))) {
+        if ($passed) { $extra += "`nIt collects $($passed.Version -join ', '): their texts are in What's new." }
+        if ($collected.Blocked) { $extra += "`n$($collected.Blocked.Version) and later wait: $($collected.Spike)." }
+        Write-Host "Promotion: $($toPromote.Version) -> $number to the regular channel ($copies beta cop$(if ($copies -eq 1) { 'y' } else { 'ies' }) ran it); passes $(if ($passed) { $passed.Version -join ', ' } else { 'no other beta' })$(if ($ct.Job) { '; NAS job from ' + $nasDir })"
+        Write-Host "---- notes ----`n$($ct.Text)`n---------------"
+        if (-not (Test-Path -LiteralPath $dir) -or ($ct.Job -and -not (Test-Path -LiteralPath $nasDir))) {
             $gone = if (-not (Test-Path -LiteralPath $dir)) { $dir } else { $nasDir }
             & $holdAlert "hold-$($toPromote.Version)" "EQL Pathfinder $($toPromote.Version) can't go to everyone: its files are gone" "$gone isn't there, so $number can't be packed from the beta's own build. Nothing was changed."
         }
         elseif (-not $DryRun) {
-            try { Invoke-ShipRelease $number $false $null $toPromote.Body "promoted from $($toPromote.Version)" "" $false $toPromote.Version $extra }
+            try { Invoke-ShipRelease $number $false $null $ct.Text "promoted from $($toPromote.Version)" $shipped $ct.Job $toPromote.Version $extra $false ($passed.Version -join ",") $ct.JobFrom }
             catch { $promoteFailed = $_ }
         }
     }
@@ -374,7 +404,7 @@ try {
     $proj = Join-Path $root "src\EqlPathfinder.App\EqlPathfinder.App.csproj"
     $current = [regex]::Match([IO.File]::ReadAllText($proj), "<Version>([^<]*)</Version>").Groups[1].Value
     $v = [version]($current -replace '-.*', '')
-    $number = if ($notes.Minor -contains $true) { "$($v.Major).$($v.Minor + 1).0" } else { "$($v.Major).$($v.Minor).$($v.Build + 1)" }
+    $number = if ($notes.Major -contains $true) { "$($v.Major + 1).0.0" } elseif ($notes.Minor -contains $true) { "$($v.Major).$($v.Minor + 1).0" } else { "$($v.Major).$($v.Minor).$($v.Build + 1)" }
     $version = "$number-beta.1"
 
     $titles = ($notes | ForEach-Object Title) -join "; "

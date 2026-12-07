@@ -57,6 +57,21 @@ public class LoadoutStoreTests
     }
 
     [Fact]
+    public void HowARowsTimeWasKnownIsKeptAndAnOlderRowHasNone()
+    {
+        var (dir, _) = Folder([]);
+        try
+        {
+            using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
+            store.AddLoadoutEvent("Venun_oggok", T("12:00:00"), "swap", 6);
+            store.AddLoadoutEvent("Venun_oggok", T("12:01:00"), "swap", 1, "file");
+            store.AddLoadoutEvent("Venun_oggok", T("12:01:00"), "swap", 1, "dbg");   // a repeat keeps its first mark
+            Assert.Equal([null, "file"], store.LoadoutEventsAfter("Venun_oggok", 0).Select(r => r.Timed));
+        }
+        finally { Clean(dir); }
+    }
+
+    [Fact]
     public void TheEventsSurviveAResetAndARepeatIsKeptOnce()
     {
         var (dir, _) = Folder([]);
@@ -176,9 +191,7 @@ public class LoadoutStoreTests
             using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(T("12:25:00")));
             await svc.ImportHistoryAsync();
             if (swapAt is { } at) store.AddLoadoutEvent("Venun_oggok", at, "swap", 3);   // a slot not met
-            svc.Start();
-            await svc.Query(s => 0);
-            return await svc.Query(s => s.BuildSnapshot());
+            return await svc.StartAndFirstSnapshot();   // after the first step has taken the swap: never a query's race with it
         }
         finally { Clean(dir); }
     }

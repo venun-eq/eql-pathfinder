@@ -13,6 +13,9 @@ description: Query or change EQL Pathfinder's live database (Cloudflare D1), whi
   ..\tools\private.ps1; npx cf d1 query $env:EQLP_D1_PRODUCTION --sql "SELECT ..."
   ```
 
+  `cf d1 query` has no `--file`, and `--sql` runs only the **first** statement: send one statement per call and
+  check `changes`. Give a long statement on one line: a multi-line one sent as `--sql "$(cat file.sql)"` came back
+  `incomplete input: SQLITE_ERROR` (12-04), though it ran in a local SQLite.
   The output is JSON, and the rows are under `results`. If it says you're not signed in, ask the user to run
   `npx cf auth login` in `server/`.
 - **Tables:** the schema is `server/migrations/*.sql`.

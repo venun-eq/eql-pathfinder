@@ -204,3 +204,47 @@ public sealed class HomeStateTests
 
     private sealed class Sink : ITrackerSink { public void OnVisitClosed(Visit v) { } }
 }
+
+/// <summary>Home follows the engine's trioNow (docs/specs/per-character-xp.md, "What the player sees"): an unknown trio below the cap asks for a /who.</summary>
+public sealed class HomeWithTrioTests
+{
+    static HomeNow Leveling() => new("leveling", 30, 50, null, [], 1);
+    static TrioNow Now(string state, bool classChanged = false) => new(state, null, null, false, false, 0, 0) { ClassChanged = classChanged };
+
+    [Fact]
+    public void A_sure_or_best_effort_trio_leaves_Home_as_it_is()
+    {
+        var h = Leveling();
+        Assert.Same(h, HomeState.WithTrio(h, Now("sure")));
+        Assert.Same(h, HomeState.WithTrio(h, Now("bestEffort")));
+    }
+
+    [Fact]
+    public void An_unknown_trio_below_the_cap_is_swapped_and_after_a_class_change_classes()
+    {
+        Assert.Equal("swapped", HomeState.WithTrio(Leveling(), Now("unknown")).Mode);
+        var c = HomeState.WithTrio(Leveling(), Now("unknown", true));
+        Assert.Equal("classes", c.Mode);
+        Assert.Null(c.Now);
+    }
+
+    [Fact]
+    public void An_unknown_trio_keeps_the_loadouts_own_mode_and_parks_the_relevel_it_was_on()
+    {
+        var row = new HomeRelevel("WAR/CLR/RNG", "CLR/RNG/WAR", "Kerran", new DateTime(2026, 11, 1), 7, 30, 0);
+        var h = HomeState.WithTrio(new HomeNow("newloadout", 30, 50, row, [], 1), Now("unknown"));
+        Assert.Equal("newloadout", h.Mode);   // already asking: no change, the loadout's own card
+        var l = HomeState.WithTrio(Leveling() with { Now = row }, Now("unknown"));
+        Assert.Equal("swapped", l.Mode);
+        Assert.Contains(l.Parked, p => p.TrioKey == "CLR/RNG/WAR");
+    }
+
+    [Fact]
+    public void Farming_and_no_level_stay_whatever_the_trio()
+    {
+        var f = new HomeNow("farming", 50, 50, null, [], 1);
+        Assert.Same(f, HomeState.WithTrio(f, Now("unknown")));
+        var n = new HomeNow("nolevel", null, 50, null, [], 1);
+        Assert.Same(n, HomeState.WithTrio(n, Now("unknown")));
+    }
+}

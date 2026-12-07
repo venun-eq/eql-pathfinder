@@ -12,9 +12,14 @@ public class TheTestsFixedClockGuardTests
     private static string TestsDir([CallerFilePath] string here = "") => Path.GetDirectoryName(here)!;
 
     [Fact]
-    public void EveryTrackerServiceInTheTestsIsBuiltWithAClock()
+    public void EveryTrackerServiceInTheTestsIsBuiltWithAClock() => Scan("new TrackerService(", 20);
+
+    [Fact]
+    public void EveryFightMeterServiceInTheTestsIsBuiltWithAClock() => Scan("new FightMeterService(", 2);
+
+    private static void Scan(string key, int atLeast)
     {
-        const string key = "new TrackerService(";
+        var name = key["new ".Length..^1];
         var bare = new List<string>();
         int seen = 0;
         foreach (var file in Directory.EnumerateFiles(TestsDir(), "*.cs", SearchOption.AllDirectories))
@@ -32,7 +37,7 @@ public class TheTestsFixedClockGuardTests
                     bare.Add($"{Path.GetFileName(file)}:{text[..at].Count(c => c == '\n') + 1}");
             }
         }
-        Assert.True(seen > 20, $"the scan found only {seen} TrackerService calls: is it reading the test sources?");
-        Assert.True(bare.Count == 0, "TrackerService built without a FixedClock (it reads the real day): " + string.Join(", ", bare));
+        Assert.True(seen > atLeast, $"the scan found only {seen} {name} calls: is it reading the test sources?");
+        Assert.True(bare.Count == 0, name + " built without a FixedClock (it reads the real day): " + string.Join(", ", bare));
     }
 }

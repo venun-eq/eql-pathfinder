@@ -56,6 +56,13 @@ public class RouteAnswerTests
         foreach (var p in typeof(RouteInputs).GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.SetMethod != null))
         {
             var changed = baseline with { };
+            if (p.Name is nameof(RouteInputs.OwnHunts) or nameof(RouteInputs.SharedHunts)) continue;   // left out on purpose, as Crawls: CellsRevision stands for them
+            if (p.Name == nameof(RouteInputs.Crawls))
+            {
+                p.SetValue(changed, new List<CrawlFact> { new("Kedge Keep", 2, 35, 35, true, false, 1, 1, null, DateTime.UnixEpoch) });
+                Assert.Equal(baseline.Key, changed.Key);   // left out on purpose: CellsRevision stands for it
+                continue;
+            }
             if (p.Name == nameof(RouteInputs.Cells))
             {
                 p.SetValue(changed, new List<RouteCell> { new(35, 2, "Kedge Keep D2", 1, 1, 1, 1, 1) });
@@ -69,10 +76,10 @@ public class RouteAnswerTests
     }
 
     [Theory]
-    [InlineData(14 / 60.0, -29.0, "+14 min · −29 T5-eq for the token")]
-    [InlineData(-5 / 60.0, -29.0, "5 min quicker · −29 T5-eq with the token")]
-    [InlineData(0.0, -29.0, "−29 T5-eq for the token")]
-    [InlineData(0.1 / 60, 12.0, "+12 T5-eq for the token")]
+    [InlineData(14 / 60.0, -29.0, "+14 min · −29 Major-eq for the token")]
+    [InlineData(-5 / 60.0, -29.0, "5 min quicker · −29 Major-eq with the token")]
+    [InlineData(0.0, -29.0, "−29 Major-eq for the token")]
+    [InlineData(0.1 / 60, 12.0, "+12 Major-eq for the token")]
     [InlineData(1 + 5 / 60.0, 0.2, "+1.1 h for the token")]
     [InlineData(27 / 60.0, 0.4, "+27 min for the token")]
     [InlineData(0.2 / 60, 0.3, null)]
@@ -90,7 +97,7 @@ public class RouteAnswerTests
     public void AFourthChoiceIsAnEntryInTheList()
     {
         // The words the cards, the check and the names read all come from the one list.
-        Assert.Equal(["mostMotes", "balanced", "fastest"], RouteStrategies.Cards.Select(s => s.Word));
+        Assert.Equal(["fastest", "balanced", "mostMotes"], RouteStrategies.Cards.Select(s => s.Word));
         foreach (var s in RouteStrategies.All) Assert.True(RoutePrefs.KnownChoice(s.Word));
         Assert.False(RoutePrefs.KnownChoice("nope"));
     }

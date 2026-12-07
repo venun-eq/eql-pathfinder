@@ -11,7 +11,7 @@ public class TrackerServiceTests
     /// <summary>
     /// The Reward Chest's loot lands a second after "You have completed the Dungeon Crawl", while you're still inside. The
     /// overlay's "done" card has to count it then, not when you zone out: on 11-17 a Nagafen's Lair D4 crawl read
-    /// 4 T5-eq/h (one mote) with 4 Major fragments from the chest already looted.
+    /// 4 Major-eq/h (one mote) with 4 Major fragments from the chest already looted.
     /// </summary>
     [Fact]
     public async Task ChestLootAfterCompletionReachesTheDoneCard()
@@ -167,7 +167,7 @@ public class TrackerServiceTests
 
     /// <summary>
     /// A stop is judged whole (docs/specs/judge-by-play.md): consecutive farmed visits at one place and difficulty share one
-    /// StopFarm, judged from their summed T5-eq against the usual, not by the first visit; another place, another difficulty
+    /// StopFarm, judged from their summed Major-eq against the usual, not by the first visit; another place, another difficulty
     /// or a leveling visit starts a new stop; a raid is a raid and has none.
     /// </summary>
     [Fact]

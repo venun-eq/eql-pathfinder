@@ -37,8 +37,8 @@ publishes it with the `cf` CLI (`npx cf auth login` once).
 The screenshots come from the app's own snapshot tool run over a demo copy of a real log, so they show real play under a
 made-up character name ("Kestrel"). To redo them:
 
-1. Make the demo game folder: a folder with `dbstr_us.txt` and `spells_us.txt` copied from the game folder, and a `Logs`
-   folder holding copies of the logs with the character's name replaced everywhere, in the file names too.
+1. Make the demo game folder with `.claude/skills/app-screenshots/demo-logs.mjs` (the skill's "Demo data" has the
+   steps and the checks).
 2. Run the snapshot tool over it twice, each time with a fresh database and its own output folder:
 
    - **Full logs:**

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>How am I doing? Comparing a relevel: three options</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#11161c; --panel:#19202a; --panel2:#212a35; --inset:#161c24; --line:#29323d; --line2:#252e38; --chipline:#2f3945;
+    --text:#ece7da; --soft:#c9cfd6; --muted:#a9b1ba; --faint:#8d959e; --gold:#f0c860; --good:#8fd18f; --warn:#e8907e; --blue:#5b9cf0; --gray:#5d6772; --share:#c49cf0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 24px; margin: 0 0 6px; } h2 { font-size: 19px; margin: 34px 0 8px; } h3 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 6px 0; color: var(--soft); max-width: 860px; }
+  .lead { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.pick { border-color: var(--gold); }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+  .pickTag { color: var(--gold); }
+  .dim { color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .verdict { font-size: 15px; font-weight: 600; } .good { color: var(--good); } .warn { color: var(--warn); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--soft); margin-top: 8px; }
+  .legend i { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .chips { display: flex; gap: 6px; margin: 8px 0 4px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--chipline); border-radius: 14px; padding: 2px 10px; font-size: 12px; color: var(--soft); background: var(--panel2); }
+  .chip.on { border-color: var(--gold); color: var(--text); }
+  .chip.off { opacity: .55; text-decoration: line-through; }
+  .link { color: var(--blue); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 10px; }
+  th { text-align: left; color: var(--faint); font-weight: 600; border-bottom: 1px solid var(--line2); padding: 4px 6px; }
+  td { border-bottom: 1px solid var(--line2); padding: 5px 6px; color: var(--soft); vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  ul.tr { margin: 8px 0 0; padding-left: 18px; color: var(--soft); font-size: 13px; } ul.tr li { margin: 3px 0; }
+  .plus { color: var(--good); } .minus { color: var(--warn); }
+  .map { display: grid; grid-template-columns: 1.3fr repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 12.5px; }
+  .map > div { background: var(--panel); padding: 8px 10px; color: var(--soft); } .map .h { color: var(--faint); font-weight: 600; background: var(--panel2); }
+  img.before { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+  .note { border-left: 3px solid var(--gray); padding: 4px 12px; color: var(--muted); font-size: 13px; margin: 10px 0; }
+  .needs { color: var(--share); font-size: 11.5px; }
+</style></head>
+<body><main>
+<h1>How am I doing? Comparing a relevel</h1>
+<p class="lead">Three ways to answer four questions: against all my relevels, against my relevels at a comparable difficulty, against players who share, and why.
+Sketches in the app's colours with made-up numbers. Nothing here is built. Marks in <span class="needs">purple</span> need the data analyst's numbers.</p>
+
+<h2>Before: what a player sees on Home today</h2>
+<div class="grid">
+  <div class="card"><span class="tag">Home → The race to 50 (routes, everyone since 1.0)</span>
+    <div id="before"></div>
+    <div class="legend"><span><i style="background:var(--gold)"></i>You · dashed = projected</span><span><i style="background:var(--blue)"></i>Your usual at the same difficulties</span><span class="good">1.8 h ahead of your usual at 41</span></div>
+  </div>
+  <div class="card"><h3>Why it confuses</h3>
+    <ul class="tr">
+      <li>The blue line stops at 20 with no word why. Your usual is built per level <b>at the exact difficulty played</b>, and nobody has D4 numbers at 20–21, so the line ends at the first gap.</li>
+      <li>The verdict "1.8 h ahead at 41" skips the gaps, so the words cover more levels than the line does.</li>
+      <li>"Your usual" is hard to say in one sentence: the best place at each level, your visits mixed with players who share, re-figured to your XP. It's an estimate of a route, not a relevel anyone played.</li>
+      <li>Your other relevels, the comparison the chart used to draw before 1.0, are on History only. Players who share are folded into "usual" and can't be seen on their own.</li>
+      <li>Nothing says why you are ahead or behind.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px"><span class="tag">Today's Home as the app draws it (the app's own render of a made-up relevel, 25 to 38 so far)</span>
+  <img class="before" src="before-home.png" alt="Home's race today: You in gold, your usual in blue ending where you are, your best played this way grey dotted">
+  <p class="dim">Also true today: the blue line covers only levels already played, so it never runs ahead of you to 50, and it ends at the first level with no usual at the exact difficulty (the player's report: at 20, while they were at 41).</p></div>
+
+<h2>The three options</h2>
+<div class="grid">
+
+<div class="card"><span class="tag">Option A · fix the line</span><h3>Home keeps one line, and it never stops without saying why</h3>
+  <div id="optA"></div>
+  <div class="legend"><span><i style="background:var(--gold)"></i>You · dashed = projected</span><span><i style="background:var(--blue)"></i>Your usual at D4</span><span><i style="background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 7px)"></i>at D3 where D4 has none</span><span class="good">1.8 h ahead of your usual at 41</span></div>
+  <p class="dim">Your usual is your best place at each level, at the difficulty you played. Where D4 has no numbers (20–29) it uses D3, the nearest difficulty you farm. (i)</p>
+  <ul class="tr">
+    <li><b>Answers:</b> question 2 only, better than today. Questions 1, 3 and "why" stay unanswered.</li>
+    <li><b>Costs the player:</b> nothing new to learn. "Usual" stays hard to explain.</li>
+    <li><b>Size:</b> small (engine fallback in <code>UsualCurve</code> and <code>Judge</code>, the marks on the chart).</li>
+  </ul>
+</div>
+
+<div class="card"><span class="tag">Option B · choose what you race</span><h3>Home's chart gets three chips, and the line and verdict follow the pick</h3>
+  <div class="chips"><span class="chip">All my relevels</span><span class="chip on">My relevels at D3–D4</span><span class="chip">Players who share</span></div>
+  <div id="optB"></div>
+  <div class="legend"><span><i style="background:var(--gold)"></i>You</span><span><i style="background:var(--blue)"></i>Typical: your relevels at D4 (D3 at 20–29)</span><span><i style="background:#3a4450;height:8px"></i>Middle half</span><span class="good">1.4 h ahead of your typical at 41</span><span class="dim">(the "All my relevels" chip: 0.9 h behind)</span></div>
+  <ul class="tr">
+    <li><b>Answers:</b> questions 1 to 3, one at a time. "Why" still unanswered.</li>
+    <li><b>Costs the player:</b> a choice before an answer. The verdict changes with a click (ahead on one, behind on another), so it stops being the one number Home stands behind (rule 33: ahead or behind is always against your usual).</li>
+    <li><b>Size:</b> standard; three baselines in the engine, and rule 33 rewritten.</li>
+  </ul>
+</div>
+
+<div class="card pick"><span class="tag pickTag">Option C · Home judges, History explains · recommended</span><h3>One verdict on Home with its biggest reason; every comparison and the reasons on History</h3>
+  <div id="optC"></div>
+  <div class="legend"><span><i style="background:var(--gold)"></i>You · dashed = projected</span><span><i style="background:var(--blue)"></i>Your usual: your relevels at D4</span><span><i style="background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 7px)"></i>D3 at 20–29</span><span class="good">1.8 h ahead of your usual at 41</span></div>
+  <div style="margin-top:10px; font-size:13px; color:var(--soft)"><b class="good">Most of it at 10–20:</b> 48 min against your usual 2.0 h, from more XP a kill at Sebilis D4. <b class="warn">Behind at 30–38:</b> kills 15% slower than your usual there. <span class="link">Why, level by level →</span></div>
+  <p class="dim">Your usual: the middle of your relevels that played these levels at D4, at your +30% XP to level. Players who share fill in where you have under 3. (i)</p>
+  <ul class="tr">
+    <li><b>Answers:</b> Home says how you're doing and the biggest why, in two lines. The link opens History → Relevels on this relevel with every comparison (below).</li>
+    <li><b>Costs the player:</b> one click for more than the verdict. "Usual" becomes simple: your relevels like this one.</li>
+    <li><b>Size:</b> three branches (the line, History's comparisons, the reasons). <span class="needs">The reasons need the analyst's drivers.</span></li>
+  </ul>
+</div>
+
+<div class="card pick"><span class="tag pickTag">Option C · History → Relevels, the same relevel</span><h3>Every comparison, switched on and off in the legend, and where the time went</h3>
+  <div class="chips"><span class="chip on">Your relevels at D4 (your usual)</span><span class="chip on">All your relevels</span><span class="chip on">Players who share at D3–D4</span><span class="chip">Your best this way</span></div>
+  <div id="optCH"></div>
+  <table>
+    <tr><th>Levels</th><th>Played at</th><th class="n">You</th><th class="n">Your usual</th><th class="n">All yours</th><th class="n">Who share</th><th>What made the difference</th></tr>
+    <tr><td>1–10</td><td>D4 Guk</td><td class="n">42 min</td><td class="n">40 min</td><td class="n">31 min</td><td class="n">34 min</td><td class="dim">About your usual</td></tr>
+    <tr><td>10–20</td><td>D4 Sebilis</td><td class="n plus">48 min</td><td class="n">2.0 h</td><td class="n">1.1 h</td><td class="n">1.2 h</td><td><span class="plus">More XP a kill:</span> Sebilis D4, where your usual is Guk D4</td></tr>
+    <tr><td>20–30</td><td>D4 Sebilis</td><td class="n plus">1.2 h</td><td class="n">2.1 h<sup>D3</sup></td><td class="n">1.0 h</td><td class="n">1.1 h</td><td><span class="plus">Kills 20% faster</span> than your usual (your usual here is D3: no relevel of yours played D4 at 20–29)</td></tr>
+    <tr><td>30–38</td><td>D4 Kedge</td><td class="n minus">1.6 h</td><td class="n">1.3 h</td><td class="n">0.9 h</td><td class="n">0.8 h</td><td><span class="minus">Kills 15% slower</span> than your usual there. Who share mostly play Sebilis D2 here <span class="needs">(needs data)</span></td></tr>
+    <tr><td>38–41</td><td>D4 Kedge</td><td class="n">22 min</td><td class="n">25 min</td><td class="n">18 min</td><td class="n">·</td><td class="dim">Under 3 who share at 38–41</td></tr>
+    <tr><td><b>1→41</b></td><td></td><td class="n"><b>4.7 h</b></td><td class="n"><b>6.5 h</b></td><td class="n"><b>3.8 h</b></td><td class="n">·</td><td></td></tr>
+  </table>
+  <p class="dim">You: active hours. Every column is re-figured to this relevel's +30% XP to level. All yours: every relevel at these levels, any difficulty (a D0 one levels faster and loots less). Who share: the middle of their relevels at D3–D4, from 41 players <span class="needs">(needs data)</span>. <span class="link">Ask where to level at 30–38 →</span></p>
+</div>
+</div>
+
+<h2>Where each question lives (option C)</h2>
+<div class="map">
+  <div class="h">Question</div><div class="h">Home</div><div class="h">History → Relevels</div><div class="h">Ask</div><div class="h">Overlay</div>
+  <div>How am I doing?</div><div>The verdict against your usual, and the line</div><div>The same verdict on the relevel's row</div><div>·</div><div>Each crawl against your usual there (as today)</div>
+  <div>Against all my relevels</div><div>·</div><div>"All your relevels" line and column</div><div>·</div><div>·</div>
+  <div>Against my relevels at a comparable difficulty</div><div>This is your usual: the line and verdict</div><div>The usual line and column, the fallback difficulty marked</div><div>·</div><div>·</div>
+  <div>Against players who share</div><div>·</div><div>Their line and column (hours, no ahead/behind)</div><div>Their places, by level</div><div>·</div>
+  <div>Why</div><div>The biggest reason, one line, and the link</div><div>"What made the difference", row by row</div><div>"Where to level at 30–38", from a row's link</div><div>Kill speed against your usual (as today)</div>
+</div>
+<p class="dim">The path: Home's verdict → "Why, level by level" → History's row for those levels → "Ask where to level at 30–38" → the route Home follows.</p>
+
+<h2>The Routes switch</h2>
+<div class="card"><p><b>One chart, no setting.</b> The routes-off chart (best solid, middle half, typical dashed) is the rollback for 1.0, not a second product: a setting would split players into two Homes, two sets of words and twice the shots to check, for a choice most players can't judge. Option C brings what that chart did well (your other relevels, the middle half, your best) back on History, where there's room. Keep the switch as a code rollback until option C ships, then retire the routes-off path (a docs/debt.md row).</p></div>
+</main>
+<script>
+// A chart sketch: level (1..50) against active hours, in Home's race style.
+function chart(id, o) {
+  const W = 600, H = 270, L = 38, R = 14, T = 12, B = 30, maxH = o.maxH ?? 8;
+  const X = h => L + (W - L - R) * h / maxH, Y = l => T + (H - T - B) * (1 - (l - 1) / 49);
+  const path = pts => pts.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(" ");
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--inset);border-radius:8px">`;
+  for (const l of [10, 20, 30, 40, 50]) s += `<line x1="${L}" x2="${W - R}" y1="${Y(l)}" y2="${Y(l)}" stroke="#252e38"/><text x="${L - 6}" y="${Y(l) + 4}" fill="#8d959e" font-size="11" text-anchor="end">${l}</text>`;
+  for (let h = 0; h <= maxH; h += 2) s += `<text x="${X(h)}" y="${H - 10}" fill="#8d959e" font-size="11" text-anchor="middle">${h} h</text>`;
+  if (o.band) s += `<path d="${path(o.band.lo)} ${path([...o.band.hi].reverse()).replace("M", "L")} Z" fill="#3a4450" opacity=".55"/>`;
+  for (const ln of o.lines ?? []) s += `<path d="${path(ln.pts)}" fill="none" stroke="${ln.c}" stroke-width="${ln.w ?? 2.2}" ${ln.dash ? `stroke-dasharray="${ln.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`;
+  for (const m of o.marks ?? []) s += `<text x="${X(m[0])}" y="${Y(m[1])}" fill="${m[3] ?? "#a9b1ba"}" font-size="11" text-anchor="${m[4] ?? "start"}">${m[2]}</text>`;
+  if (o.shade) s += `<rect x="${L}" y="${Y(o.shade[1])}" width="${W - L - R}" height="${Y(o.shade[0]) - Y(o.shade[1])}" fill="${o.shade[2]}" opacity=".08"/>`;
+  document.getElementById(id).innerHTML = s + "</svg>";
+}
+const you = [[0, 1], [0.6, 10], [0.9, 15], [1.4, 20], [2.0, 25], [2.6, 30], [3.4, 35], [4.2, 38], [4.7, 41]];
+const proj = [[4.7, 41], [5.5, 44], [6.4, 47], [7.4, 50]];
+const before = [[0, 1], [0.67, 10], [1.4, 15], [2.2, 20]];
+const usual = [[0, 1], [0.67, 10], [1.7, 15], [2.67, 20]];
+const usualD3 = [[2.67, 20], [3.7, 25], [4.77, 30]];
+const usualRest = [[4.77, 30], [5.6, 35], [6.07, 38], [6.49, 41], [7.3, 44], [8.2, 47], [9.0, 50]];
+const G = "#f0c860", BL = "#5b9cf0";
+const youLines = [{ pts: you, c: G, w: 2.6 }, { pts: proj, c: G, dash: "5 4" }];
+chart("before", { lines: [{ pts: before, c: BL }, ...youLines], marks: [[2.3, 19.2, "line ends at 20", "#8d959e"], [4.75, 41.6, "41", G]] });
+chart("optA", { maxH: 10, lines: [{ pts: usual, c: BL }, { pts: usualD3, c: BL, dash: "4 3" }, { pts: usualRest, c: BL }, ...youLines],
+  marks: [[3.9, 22, "D3: no D4 numbers at 20–29", "#8fb8f5"], [4.75, 41.6, "41", G]] });
+chart("optB", { maxH: 10, band: { lo: [[0, 1], [0.5, 10], [1.8, 20], [3.4, 30], [5.0, 41]], hi: [[0, 1], [0.9, 10], [3.0, 20], [5.2, 30], [7.3, 41]] },
+  lines: [{ pts: [[0, 1], [0.7, 10], [2.4, 20], [4.3, 30], [6.1, 41], [7.6, 50]], c: BL }, ...youLines], marks: [[4.75, 41.6, "41", G]] });
+chart("optC", { maxH: 10, lines: [{ pts: usual, c: BL }, { pts: usualD3, c: BL, dash: "4 3" }, { pts: usualRest, c: BL }, ...youLines],
+  shade: [30, 38, "#e8907e"], marks: [[0.95, 30, "slower 30–38", "#e8907e"], [4.75, 41.6, "41", G]] });
+chart("optCH", { maxH: 10, lines: [{ pts: usual, c: BL }, { pts: usualD3, c: BL, dash: "4 3" }, { pts: usualRest.slice(0, 4), c: BL },
+  { pts: [[0, 1], [0.52, 10], [1.62, 20], [2.62, 30], [3.52, 38], [3.82, 41]], c: "#a9b1ba", dash: "2 4", w: 2 },
+  { pts: [[0, 1], [0.57, 10], [1.77, 20], [2.87, 30], [3.67, 38]], c: "#c49cf0", w: 2 }, { pts: you, c: G, w: 2.6 }],
+  marks: [[0.3, 47, "players who share: none past 38", "#c49cf0"], [4.75, 41.6, "41", G]] });
+</script>
+</body></html>

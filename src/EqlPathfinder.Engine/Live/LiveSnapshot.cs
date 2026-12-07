@@ -16,10 +16,10 @@ public sealed record NextStep
     public PlaceCheck? LastPlace { get; init; }
     /// <summary>A faster place that the same check found not clearly faster (the overlay says why nothing is flagged); null when there was none.</summary>
     public string? LastNotClear { get; init; }
-    /// <summary>How the last visit was judged (<see cref="VisitKinds"/>), its T5-eq an hour verdict when by motes, and a raid's boss.</summary>
+    /// <summary>How the last visit was judged (<see cref="VisitKinds"/>), its Major-eq an hour verdict when by motes, and a raid's boss.</summary>
     public string? LastKind { get; init; }
     public FarmPace? LastFarm { get; init; }
-    /// <summary>The last crawl's levels an hour verdict beside its T5-eq/h one, below the cap (<see cref="LevelsToo"/>).</summary>
+    /// <summary>The last crawl's levels an hour verdict beside its Major-eq/h one, below the cap (<see cref="LevelsToo"/>).</summary>
     public LevelsToo? LastLevels { get; init; }
     /// <summary>The places below are the route's own stops (the routes beta): the heading says so.</summary>
     public bool OnRoute { get; init; }
@@ -45,12 +45,24 @@ public sealed record LiveSnapshot(
     /// <summary>The next cap's expansion is one the player has not bought (kunark-owned-words), by name: the done card says "if you buy" for the bar.</summary>
     public string? CapNotOwned { get; init; }
 
+    /// <summary>A Reward Chest's estimate is in <see cref="LevelPercent"/> (and so in the minutes): the overlay marks them with "≈" until a ding sizes the chest.</summary>
+    public bool LevelEstimated { get; init; }
+
+    /// <summary>At the cap, <see cref="LevelPercent"/> is what the log saw, a floor (the ding was before it): pages say "at least", as Home does.</summary>
+    public bool LevelFloor { get; init; }
+
+    /// <summary>What the trio on is (<see cref="Tracking.TrioNow"/>): "unknown" has no <see cref="LevelPercent"/>, and the overlay's level row asks for a /who.</summary>
+    public Tracking.TrioNow? TrioNow { get; init; }
+
     /// <summary>The routes beta's route is in force (the now-answer has one): the overlay says "on route" and judges by the players who share where it has no usual of yours. Never true off the beta.</summary>
     public bool OnRoute { get; init; }
+
+    /// <summary>The route's first two places ahead, for the overlay's words before the first kill (<see cref="OverlayRows.Waiting"/>): empty off the beta, at the cap, on a loadout not known, or with no route.</summary>
+    public IReadOnlyList<NowStop> Ahead { get; init; } = [];
 
     /// <summary>The loadout on is one the app hasn't met, or its classes changed: <see cref="Pace"/> and the done card's verdicts are left empty, as another loadout's usual would judge it.</summary>
     public bool NotKnown => LoadoutOn.IsNotKnown(Loadout);
 
-    /// <summary>The drops above T5 from the crawl on (<see cref="DropBanner.InCrawl"/>); none with no crawl.</summary>
+    /// <summary>The drops above Major from the crawl on (<see cref="DropBanner.InCrawl"/>); none with no crawl.</summary>
     public IReadOnlyList<HighTierDrop> CrawlHighTier => Current == null ? [] : DropBanner.InCrawl(SessionHighTier, Current.Start);
 }

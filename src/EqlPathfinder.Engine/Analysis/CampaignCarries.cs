@@ -7,7 +7,7 @@ public sealed record CarryShare(int Loadout, IReadOnlyList<string> Carries, stri
 
 public static partial class Campaign
 {
-    private static bool ToPlay(CampaignRun r) => r.State is "next" or "planned";
+    private static bool ToPlay(CampaignRun r) => r.ToPlay;
 
     /// <summary>
     /// Each loadout still to play that holds two or more of <paramref name="roles"/>' carries, with the line that says why

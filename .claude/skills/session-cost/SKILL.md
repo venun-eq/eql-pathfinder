@@ -28,7 +28,9 @@ repository and its commits.
 | the context-size table | Where the tokens went. The rows from 200k up are the ones to shrink | 83% at 200k or more, 54% at 400k or more |
 | turns that made one tool call | Steps that could have been batched | 1,500 of 1,981 |
 | sessions | A session marked `agent` is a subagent's own transcript: a role doing its part | The largest conversation was 46% of everything |
-| files read most | Files opened whole and often. docs/code-map.md should cover each | `campaign.js` 22 times |
+| files read most | Files opened whole and often (`whole` counts the reads with no offset or limit). docs/code-map.md should cover each | `campaign.js` 22 times |
+| agents cut off | Agents that never handed back and whose last step was a tool call: stopped at the turn limit or budget with nothing written. The sizes show where |
+| screenshots read | Count and megapixels of PNGs opened with Read (~2.9k tokens each at 1911x1137, kept for every later step) |
 | largest shell outputs | Commands that printed whole files. Search or read a range instead | |
 
 ## One session, agent by agent (`--session`)
@@ -39,6 +41,8 @@ repository and its commits.
 | begins | Its context before it had read anything | 42k |
 | size | Its context at the end. This is the figure the harness reports for an agent, and what a branch's budget adds up (docs/roles.md) | 64k to 379k; about 3M in all |
 | context | Everything it processed: the sum of its context over every step | 0.3M to 22.9M; 102.6M with the lead |
+| cut | `cut` when the agent never handed back and its last step was a tool call | |
+| shots | Screenshots it read, with their megapixels | |
 | re-wrote | Context paid for again at full price, because the conversation was picked up after the cache's five minutes | 1.8M, $18 |
 | price | At API prices, on the model it ran on | $111: qa 40%, engineer 33%, architect 16%, lead 7%, designer 3% |
 

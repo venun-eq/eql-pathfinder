@@ -63,7 +63,7 @@ public class RoutesWordsPageTests(RoutesWordsPages pages) : IClassFixture<Routes
     {
         var hero = Flat(pages.Band.At("shown").Text("homeHero"));
         Assert.Contains("dashed = your route ahead", hero);
-        Assert.Contains("◆ counts toward your next reinc token (5 of 8 places)", hero);
+        Assert.Contains("◆ counts toward your next reincarnation token (5 of 8 places)", hero);
         Assert.DoesNotContain("(5 of 8 places) (", hero);
     }
 
@@ -71,7 +71,7 @@ public class RoutesWordsPageTests(RoutesWordsPages pages) : IClassFixture<Routes
     public void WithoutTheCountTheLegendEndsAtToken()
     {
         var hero = Flat(pages.NoCount.At("shown").Text("homeHero"));
-        Assert.Contains("◆ counts toward your next reinc token", hero);
+        Assert.Contains("◆ counts toward your next reincarnation token", hero);
         Assert.DoesNotContain("places)", hero);
     }
 
@@ -81,7 +81,7 @@ public class RoutesWordsPageTests(RoutesWordsPages pages) : IClassFixture<Routes
     {
         var hero = Flat(pages.Unplayed.At("shown").Text("homeHero"));
         Assert.Contains("Ask: where to level →", hero);   // the not-played-yet hero, not the band's
-        Assert.Contains("◆ counts toward your next reinc token (5 of 8 places)", hero);
+        Assert.Contains("◆ counts toward your next reincarnation token (5 of 8 places)", hero);
     }
 
     [Fact]
@@ -97,9 +97,9 @@ public class RoutesWordsPageTests(RoutesWordsPages pages) : IClassFixture<Routes
     {
         var side = Flat(pages.Band.At("shown").Text("homeSide"));
         Assert.Contains("Hours at each stretch against your usual there, at the difficulty you played it; faded, your route ahead.", side);
-        Assert.Matches(@"\d+–\d+( shared)? ≈ \d+\.\d · ", side);
+        Assert.Matches(@"\d+–\d+( shared)?( · [≈\d to]+ runs?)? ≈ \d+\.\d · ", side);   // a joined box counts its runs (the engine's sum) before the hours
         Assert.DoesNotContain("Usual (h) ≈", side);
-        Assert.DoesNotMatch(@"\d+–\d+ · ≈ ", side);
+        Assert.DoesNotMatch(@"\d+–\d+( shared)?( · [≈\d to]+ runs?)? · ≈ \d+\.\d", side);   // no hours in the usual column (a run count may sit between)
     }
 
     [Fact]

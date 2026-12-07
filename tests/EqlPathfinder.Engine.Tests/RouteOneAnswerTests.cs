@@ -68,6 +68,12 @@ public class RouteOneAnswerTests
             if (motes > 0) L($"You looted {motes} Mote of Major Potential from Reward Chest and stored it in your currency");
             at += 2;
         }
+        // A short first one (35 and 36): with the two below it, three relevels have played 35 at D2, so the race has a usual there (typical-like-for-like needs 3).
+        at = -60;   // before the others, so their minutes and the last relevel's are as they were
+        Reinc(["Rogue", "Bard", "Necromancer"], "ROG/BRD/NEC", 35, "Kedge Keep");
+        Crawl("Kedge Keep", 2, 35, 17, 3);
+        Crawl("Kedge Keep", 2, 36, 17, 3);
+        at = 0;
         Reinc(["Warrior", "Cleric", "Paladin"], "WAR/CLR/PAL", 35, "Kedge Keep");
         for (int lv = 35; lv < 44; lv++) Crawl("Kedge Keep", 2, lv, 16, 3);
         for (int lv = 44; lv < 46; lv++) Crawl("Kedge Keep", 3, lv, 22, 6);
@@ -83,7 +89,7 @@ public class RouteOneAnswerTests
         Crawl("Kedge Keep", 2, 35, 16, 3, firstOfRound: true);
         L("You have entered The Lake of Ill Omen.");   // out of the crawl, so its visit is closed and Home judges it
         L("[36 RNG/ENC/BST] Venun (Ogre) ZONE: The Lake of Ill Omen");
-        foreach (var extra in after) { at += 1; L(extra); }
+        foreach (var extra in after) { if (!extra.StartsWith('~')) at += 1; L(extra.TrimStart('~')); }   // a line starting with ~ shares the minute of the one before (a kill and its XP line)
         File.WriteAllLines(log, lines);
         try
         {
@@ -101,7 +107,7 @@ public class RouteOneAnswerTests
 
     private static double Num(JsonNode? n) => n?.GetValue<double>() ?? double.NaN;
 
-    /// <summary>A stop as the player reads it: the place and difficulty, its levels, a token run or a leg, and its T5-eq to one place.</summary>
+    /// <summary>A stop as the player reads it: the place and difficulty, its levels, a token run or a leg, and its Major-eq to one place.</summary>
     private static string Stop(string place, int difficulty, int from, int to, bool run, double t5) =>
         $"{RouteShape.BaseName(place)} D{difficulty} {from}-{to}{(run ? " run" : "")} · {t5:0.0}";
 
@@ -122,7 +128,7 @@ public class RouteOneAnswerTests
 
     /// <summary>
     /// #31-#33: with Balanced used, Home's route ahead is Ask's route: the same stops in the same order (its token runs
-    /// with them), each with the same T5-eq, and the same hours to go.
+    /// with them), each with the same Major-eq, and the same hours to go.
     /// </summary>
     [Fact]
     public Task UsedRouteReadsTheSameEverywhere() => WithTheReportsRelevel(async svc =>
@@ -199,7 +205,7 @@ public class RouteOneAnswerTests
         Assert.Equal((string)route["legs"]![0]!["place"]!, snap.Next!.Options[0].Label);
     });
 
-    /// <summary>The Next line between relevels is the route answer's: its minutes and T5-eq at the next run's XP, and a box's minutes for each box of the strip.</summary>
+    /// <summary>The Next line between relevels is the route answer's: its minutes and Major-eq at the next run's XP, and a box's minutes for each box of the strip.</summary>
     [Fact]
     public Task TheNextLineIsTheRoutesAnswer() => WithTheReportsRelevel(async svc =>
     {
@@ -215,7 +221,7 @@ public class RouteOneAnswerTests
         for (int i = 0; i < strip.Count; i++) Assert.Equal(Num(strip[i]!["hours"]) * 60 * scale, Num(boxes[i]), 6);
     });
 
-    /// <summary>Home's route ahead has no sum of its own: its hours, T5-eq and strip are the route's, and its curve ends where the hours say.</summary>
+    /// <summary>Home's route ahead has no sum of its own: its hours, Major-eq and strip are the route's, and its curve ends where the hours say.</summary>
     [Fact]
     public Task HomesToGoFieldsAreTheAnswersNotSums() => WithTheReportsRelevel(async svc =>
     {

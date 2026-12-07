@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Relevels: stitching classes, and the path end to end</title>
+<style>
+  body { margin: 0; background: #0f1318; color: #e7e9ec; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1360px; margin: 0 auto; padding: 28px 32px 90px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .intro { color: #aab1ba; max-width: 1040px; }
+  .intro b { color: #e7e9ec; }
+  section.choice { background: #171c23; border: 1px solid #262d36; border-radius: 12px; padding: 20px 22px; margin-top: 22px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .why { color: #aab1ba; margin: 0 0 12px; max-width: 1080px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; }
+  label.opt { display: flex; flex-direction: column; border: 1px solid #2c343e; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  label.opt:has(input:checked) { border-color: #d9b46a; background: #2a2417; }
+  label.opt b { font-weight: 650; }
+  .pick { color: #d9b46a; font-size: 12.5px; margin-left: 6px; white-space: nowrap; }
+  .cost { color: #aab1ba; display: block; margin-top: 6px; font-size: 14px; }
+  .cmp { color: #8fb3e0; display: block; margin-top: 6px; font-size: 13.5px; }
+  .cmp::before { content: "Later, against sharers: "; color: #8a929c; }
+  dl.qa { margin: 8px 0 0; font-size: 13.5px; } dl.qa dt { color: #8a929c; margin-top: 6px; } dl.qa dd { margin: 0; color: #c9cfd6; }
+  label.opt img { width: 100%; margin-top: 8px; border: 1px solid #262d36; border-radius: 8px; cursor: zoom-in; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 60px; margin-top: 12px; background: #0f1318; color: #e7e9ec; border: 1px solid #2c343e; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  ul.changes { color: #c9cfd6; margin: 6px 0 0; padding-left: 20px; } ul.changes li { margin-top: 4px; }
+  table.side { border-collapse: collapse; width: 100%; font-size: 13.5px; margin-top: 14px; }
+  table.side th, table.side td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid #262d36; }
+  table.side th { color: #8a929c; font-weight: 500; width: 22%; } table.side thead th { color: #e7e9ec; font-weight: 650; }
+  table.side td { color: #c9cfd6; width: 39%; }
+  .bar { position: sticky; bottom: 0; background: #0f1318ee; border-top: 1px solid #262d36; padding: 12px 32px; display: flex; gap: 12px; align-items: center; justify-content: center; }
+  button { background: #d9b46a; color: #15120a; border: 0; border-radius: 8px; padding: 9px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+  button.plain { background: #232a33; color: #e7e9ec; }
+  #status { color: #aab1ba; }
+  pre#out { display: none; white-space: pre-wrap; background: #171c23; border: 1px solid #262d36; border-radius: 8px; padding: 12px; margin-top: 18px; }
+  .zoom { position: fixed; inset: 0; background: #000d; display: none; align-items: center; justify-content: center; cursor: zoom-out; z-index: 10; }
+  .zoom img { max-width: 96vw; max-height: 96vh; }
+  table.side td { width: auto; }
+  .hand-n { display: inline-block; width: 17px; height: 17px; line-height: 17px; border-radius: 50%; background: #8fb3e0; color: #0d1116; font-size: 11px; font-weight: 700; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Relevels: stitching classes that leveled together, and the path end to end</h1>
+  <p class="intro">Your note on class first: "The separate lines for BRD / HUM,WAR / DRU I find confusing, because they leveled together from 10+ ... We need to play with ideas of how to stitch things together." Three ways to draw it, each in History with the same cases as before: <b>your example</b> (WAR/DRU/BRD takes HUM and BRD 1&rarr;25; CLR/ENC/SHM the SHM 1&rarr;10; SHD/SHM/BRD the SHM 10&rarr;25 while HUM and BRD help at 25, then all three, at 38 now), <b>a member helping</b> (inside it), <b>MNK/SHM/MAG</b> taking three classes 1&rarr;50, and <b>case 34</b> (three 1&rarr;10s on their own trios, then WAR/DRU/BRD 10&rarr;50). Then the path you asked for, from the plan to the route to what History keeps, drawn for my pick. Sketches with made-up numbers in the app's own styles; blue numbers are where you click. My picks are preselected. Click a picture to see it full size; change a pick, add a note, then Save.</p>
+
+  <section class="choice" data-id="stitch">
+    <h2>1. How History draws classes that leveled together</h2>
+    <p class="why">Class first stays: every class keeps its own hours, and each trio keeps its own numbers and its race. The question is how a stretch several classes leveled together is drawn once.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="stitch" value="branch-and-merge" checked> <b>A. Branch and merge: one row, a lane per class until they level together</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">A row holds the classes that ended up leveling side by side in one trio. Each class's start is a thin lane of its own (with its trio), and from the level they leveled together one block carries them all, drawn once. Case 34 is one row: three lanes 1&rarr;10 into WAR/DRU/BRD 10&rarr;50. Your example is one row, HUM, BRD, SHM. A row is taller by a lane per class before they meet (up to 4).</span>
+        <dl class="qa">
+          <dt>How fast was my BRD?</dt><dd>On the row: `BRD 13.8 h +&asymp;7.4`, beside `SHM 9.0 h`. Case 34: `6.5 h each`. No number for the group.</dd>
+          <dt>How fast is WAR/DRU/BRD?</dt><dd>Its block says `together from 10 on WAR/DRU/BRD`, its words `6.1 h`; opened, its line (6.6 levels/h, 12 min ahead) and its race.</dd>
+          <dt>A member helping</dt><dd>A &#9615; on its lane where it waited, and the words line: `HUM and BRD helped at 25 while SHM leveled 10&rarr;25`.</dd>
+          <dt>Why it's my pick</dt><dd>It is your sentence drawn: apart, then together from 10. And the same picture serves the plan (planned, dashed), Home (now) and History (kept): question 2.</dd>
+        </dl>
+        <img src="stitch-a.jpg" data-full="stitch-a.png" alt="A: branch and merge"></label>
+      <label class="opt"><span><input type="radio" name="stitch" value="trio-rows-class-lens"> <b>B. Trio rows, with a class lens</b></span>
+        <span class="cost">Every row is one trio's leveling, drawn once, the classes it leveled under its name. Pick a class above the list (`Show BRD`) and the list becomes that class's: its total since each reincarnation, then only the trios that leveled it. Trio first by default, class first one click away.</span>
+        <dl class="qa">
+          <dt>How fast was my BRD?</dt><dd>One click: `Show BRD`, then `BRD &middot; 1&rarr;38 &middot; 13.8 h`.</dd>
+          <dt>How fast is WAR/DRU/BRD?</dt><dd>A row of its own, at once.</dd>
+          <dt>What it costs</dt><dd>Your first look is trios, which you said aren't what relevels. Case 34 is four rows again.</dd>
+        </dl>
+        <img src="stitch-b.jpg" data-full="stitch-b.png" alt="B: trio rows and the BRD lens"></label>
+      <label class="opt"><span><input type="radio" name="stitch" value="joined-rows"> <b>C. Class rows, joined where they leveled together</b></span>
+        <span class="cost">Each class's start is a row, named by the class and the trio it was on. Where classes went on together, lines at the left meet and one row carries them all, drawn once. Like a branch graph, in the list.</span>
+        <dl class="qa">
+          <dt>How fast was my BRD?</dt><dd>On the joined row: `from 1: BRD 13.8 h`.</dd>
+          <dt>How fast is WAR/DRU/BRD?</dt><dd>The joined row's own hours, `6.1 h`.</dd>
+          <dt>What it costs</dt><dd>Case 34 is still four rows, and a row's hours are its part only, so the class's number sits on another row.</dd>
+        </dl>
+        <img src="stitch-c.jpg" data-full="stitch-c.png" alt="C: class rows joined by lines"></label>
+    </div>
+    <table class="side">
+      <thead><tr><th></th><th>A. Branch and merge</th><th>B. Trio rows, class lens</th><th>C. Joined rows</th></tr></thead>
+      <tr><th>Your example</th><td>1 row, 2 lanes, together from 25</td><td>3 rows; `Show BRD`: 13.8 h over 2</td><td>4 rows, lines join at 25</td></tr>
+      <tr><th>Case 34</th><td>1 row, 3 lanes into one block</td><td>4 rows, 10&rarr;50 once</td><td>4 rows, three join one</td></tr>
+      <tr><th>A member helping</th><td>&#9615; on its lane, words line</td><td>Words line on the trio's row</td><td>Words line on the row it helped</td></tr>
+      <tr><th>MNK/SHM/MAG 1&rarr;50</th><td>1 row, 1 lane</td><td>1 row</td><td>1 row</td></tr>
+      <tr><th>The plan and Home</th><td>The same picture, planned and now</td><td>Trio lines; classes by lens</td><td>Lines are hard to draw small</td></tr>
+    </table>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="part">
+    <h2>2. If A: when classes that leveled together part again</h2>
+    <p class="why">WAR/DRU/BRD takes all three 10&rarr;30, then WAR goes on with another trio and DRU and BRD with a third.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="part" value="lanes-split" checked> <b>A. The lanes split again on the same row</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">One row from their reincarnation to 50: apart, together, apart again. Each class's hours stay on it. A row is never more than four lanes (a race and three classes).</span></label>
+      <label class="opt"><span><input type="radio" name="part" value="new-row"> <b>B. A new row starts where they part</b></span>
+        <span class="cost">Rows stay simple shapes (lanes merge, never split), but a class's hours are on two rows again: what you found confusing.</span></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="path">
+    <h2>3. The path end to end, for A</h2>
+    <p class="why">Your words: "Planning reincarnations, and planning trios, and ask routes, all connect ... without building a complex abstraction over the core game mechanics." One picture of a reincarnation's classes leveling back to 50, on three pages; four links; the game itself is the fifth hand-off.</p>
+    <ul class="changes">
+      <li><span class="hand-n">1</span> <b>Plan, Reincarnations:</b> row 13 shows `HUM 38 &middot; BRD 38 &middot; SHM 38 &middot; ROG 1` and <b>Leveling back to 50 &rarr;</b>, which lands on Plan's Leveling part: the same lanes and blocks as History, played solid, planned dashed (`+&asymp;7.4 h` from Ask's route; a trio never played gets no hours), and the trios to level with from your class roles.</li>
+      <li><span class="hand-n">2</span> <b>Leveling's trio line:</b> <b>Its route &rarr;</b> lands on Ask's route for that trio from its level to 50. To play it, log it in: Home follows the characters on, no click.</li>
+      <li><span class="hand-n">3</span> <b>Home:</b> `Leveling now &middot; on SHD/SHM/BRD` over `HUM, BRD, SHM`, the same picture small, the race of the trio on now (your pick), and today's <b>Your route &middot; Change &rarr;</b> to Ask.</li>
+      <li><span class="hand-n">4</span> <b>Home's In History &rarr;</b> lands on that row in History, opened.</li>
+      <li><span class="hand-n">5</span> <b>History's In your plan &rarr;</b> lands on Plan's Leveling for that reincarnation.</li>
+      <li>On screen only the game's nouns: reincarnation, race, class, level, trio, zone, difficulty, and Ask's route. Every number on the picture comes from one place, so `+&asymp;7.4 h` reads the same on Plan, Home, Ask and History.</li>
+    </ul>
+    <div class="opts" style="margin-top: 12px">
+      <label class="opt"><span><input type="radio" name="path" value="yes" checked> <b>Yes, this path</b><span class="pick">Designer's pick</span></span>
+        <img src="path-flow.jpg" data-full="path-flow.png" alt="The path: Plan's Leveling, Home, Ask, History">
+        <img src="path-plan.jpg" data-full="path-plan.png" alt="Plan: Reincarnations and Leveling, where they meet"></label>
+      <label class="opt"><span><input type="radio" name="path" value="change-it"> <b>Change it</b></span>
+        <span class="cost">Say what in the note: a hand-off missing, one too many, a page in the wrong place.</span></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+  <pre id="out"></pre>
+</main>
+<div class="bar"><button id="save">Save</button><button class="plain" id="copy">Copy as text</button><span id="status"></span></div>
+<div class="zoom" id="zoom"><img alt=""></div>
+<script>
+  const KEY = "eqlpf-relevel-history-stitch";
+  const sections = [...document.querySelectorAll("section.choice")];
+  window.collectChoices = function () {
+    const o = {};
+    for (const s of sections) {
+      const r = s.querySelector("input:checked");
+      o[s.dataset.id] = { pick: r ? r.value : null, note: s.querySelector("textarea").value.trim() };
+    }
+    return o;
+  };
+  function restore() {
+    let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { return; }
+    if (!o) return;
+    for (const s of sections) {
+      const c = o[s.dataset.id]; if (!c) continue;
+      const r = c.pick && s.querySelector(`input[value="${c.pick}"]`); if (r) r.checked = true;
+      s.querySelector("textarea").value = c.note || "";
+    }
+    document.getElementById("status").textContent = "Your saved picks are back.";
+  }
+  function show(o) { const p = document.getElementById("out"); p.textContent = JSON.stringify(o, null, 2); p.style.display = "block"; }
+  function asText(o) {
+    return Object.entries(o).map(([id, c]) => `${id}: ${c.pick ?? "-"}${c.note ? `\n  note: ${c.note}` : ""}`).join("\n");
+  }
+  document.getElementById("save").onclick = async () => {
+    const o = window.collectChoices(), st = document.getElementById("status");
+    if (typeof window.saveChoices === "function") {
+      try { await window.saveChoices(o); st.textContent = "Saved."; } catch (e) { st.textContent = "Save failed: " + e; }
+    } else {
+      try { localStorage.setItem(KEY, JSON.stringify(o)); st.textContent = "Saved in this browser."; } catch { st.textContent = "Couldn't save here: use Copy as text."; }
+    }
+    show(o);
+  };
+  document.getElementById("copy").onclick = async () => {
+    const o = window.collectChoices(), t = asText(o); show(o);
+    try { await navigator.clipboard.writeText(t); document.getElementById("status").textContent = "Copied."; }
+    catch { document.getElementById("status").textContent = "Select the text below and copy it."; }
+  };
+  const z = document.getElementById("zoom");
+  document.querySelectorAll("label.opt img").forEach(i => i.addEventListener("click", e => {
+    e.preventDefault(); z.querySelector("img").src = i.dataset.full || i.src; z.style.display = "flex";
+  }));
+  z.onclick = () => z.style.display = "none";
+  document.addEventListener("keydown", e => { if (e.key === "Escape") z.style.display = "none"; });
+  restore();
+</script>
+</body>
+</html>

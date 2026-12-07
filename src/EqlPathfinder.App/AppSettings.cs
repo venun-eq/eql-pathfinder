@@ -77,13 +77,13 @@ public sealed class AppSettings : EqlPathfinder.Engine.Analysis.IPlannerSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? MeterScope { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? MeterBy { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? MeterMode { get; set; }
-    /// <summary>The farm rate you typed (T5-eq/h), used in manual mode and until the logs have enough farming.</summary>
+    /// <summary>The farm rate you typed (Major-eq/h), used in manual mode and until the logs have enough farming.</summary>
     public double FarmRate { get; set; } = Engine.Tracking.TrackerOptions.DefaultFarmRate;
     /// <summary>best (your best farming zone since the 11-10 patch), usual (median of that farming) or manual.</summary>
     public string FarmRateMode { get; set; } = "best";
     /// <summary>What you optimize for: balanced, speed, motes or rare.</summary>
     public string Goal { get; set; } = "balanced";
-    /// <summary>The difficulties you farm for motes (Settings → How you play). Visits there are judged by T5-eq an hour, the rest as leveling; none is allowed.</summary>
+    /// <summary>The difficulties you farm for motes (Settings → How you play). Visits there are judged by Major-eq an hour, the rest as leveling; none is allowed.</summary>
     public int[] FarmDifficulties { get; set; } = [3, 4];
 
     /// <summary>What Pathfinder shows when it starts: Open (the main window), Minimized (on the taskbar) or Tray (only the tray icon).</summary>
@@ -93,7 +93,7 @@ public sealed class AppSettings : EqlPathfinder.Engine.Analysis.IPlannerSettings
 
     /// <summary>Your next-trio priorities from the Plan page (null = defaults).</summary>
     public EqlPathfinder.Engine.Analysis.PlanPrefs? Plan { get; set; }
-    /// <summary>How the Route page ranks zones: value (cost per level), speed (levels/h) or motes (T5-eq/h).</summary>
+    /// <summary>How the Route page ranks zones: value (cost per level), speed (levels/h) or motes (Major-eq/h).</summary>
     public string RouteMetric { get; set; } = "value";
 
     /// <summary>Overrides the release feed this build came with (a folder or https address). Empty = the built-in one.</summary>
@@ -279,6 +279,22 @@ public sealed class AppSettings : EqlPathfinder.Engine.Analysis.IPlannerSettings
             File.Move(tmp, FilePath, overwrite: true);
         }
         catch (Exception ex) { LogError("saving settings", ex); }
+    }
+
+    private static readonly EqlPathfinder.Engine.Pages.UnhandledPageMessages Unhandled = new();
+
+    /// <summary>A page sent a message type, setting key or action nothing handles, or one whose guard refused it: one line per name to error.log, the name only.</summary>
+    public static void LogUnhandled(string kind, string? name)
+    {
+        string? line;
+        lock (Unhandled) line = Unhandled.Note(kind, name ?? "");
+        if (line == null) return;
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            File.AppendAllText(ErrorLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {line}{Environment.NewLine}");
+        }
+        catch { /* nothing left to do */ }
     }
 
     /// <summary>Writes the error to the local error log, and counts it (scrubbed: what, type, where; docs/usage.md).</summary>

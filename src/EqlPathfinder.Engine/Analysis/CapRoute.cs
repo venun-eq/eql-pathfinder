@@ -2,7 +2,7 @@ using EqlPathfinder.Engine.Tracking;
 
 namespace EqlPathfinder.Engine.Analysis;
 
-/// <summary>One of your visits at the cap: its place with difficulty ("Kedge Keep D0"), active minutes, the percent of the bar it filled at <paramref name="Penalty"/> (the trio's XP multiplier then), and its T5-eq.</summary>
+/// <summary>One of your visits at the cap: its place with difficulty ("Kedge Keep D0"), active minutes, the percent of the bar it filled at <paramref name="Penalty"/> (the trio's XP multiplier then), and its Major-eq.</summary>
 public sealed record CapVisit(string Place, double Minutes, double Bar, double Penalty, double T5)
 {
     /// <summary>The place without its difficulty ("Kedge Keep") and the difficulty: the page never parses <see cref="Place"/>.</summary>
@@ -10,7 +10,7 @@ public sealed record CapVisit(string Place, double Minutes, double Bar, double P
     public int Difficulty { get; init; }
 }
 
-/// <summary>A place's rate at the cap: hours to fill a whole bar at rank 0 (the trio's own is this times its multiplier), T5-eq an hour, and the crawls behind them. Yours only: the shared file has no XP at 50.</summary>
+/// <summary>A place's rate at the cap: hours to fill a whole bar at rank 0 (the trio's own is this times its multiplier), Major-eq an hour, and the crawls behind them. Yours only: the shared file has no XP at 50.</summary>
 public sealed record CapRate(string Place, int Difficulty, int Crawls, double HoursPerBar, double T5PerHour)
 {
     public string Zone { get; init; } = Place;
@@ -69,7 +69,7 @@ public static class CapRoutes
     {
         var pool = rates.Any(r => r.Crawls >= RouteModel.ThinVisits) ? rates.Where(r => r.Crawls >= RouteModel.ThinVisits).ToList() : rates.ToList();
         double v = RouteModel.BalancedTimesFarmRate * farmRate;
-        // The solver's rule for a level, over the bar: Fastest the fewest hours; Most motes the richest farm; Balanced the most T5-eq after charging each hour.
+        // The solver's rule for a level, over the bar: Fastest the fewest hours; Most motes the richest farm; Balanced the most Major-eq after charging each hour.
         var best = choice switch
         {
             RouteChoice.Fastest => pool.OrderBy(r => r.HoursPerBar).ThenByDescending(r => r.T5PerHour),

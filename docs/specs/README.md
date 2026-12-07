@@ -55,6 +55,7 @@ at 6 min." where the rate was. The overlay says the same. Times under an hour re
 | **What the player sees** | `designer` | Only when players see or read something new: each state, and the exact words |
 | **Done when** | its writer | One box per thing a player or a test can observe, each ending with its proof: a test's name, the screenshot that shows it (its file's name, as in `main-home-early.png`: a full path into a scratchpad holds a home folder, and the gate refuses one in a tracked file), or the command whose output does (a self-test, a sample in `tools/check.ps1`). The `engineer` ticks a box when its proof passes |
 | **Edge cases** | its writer | The cases from docs/quality.md that apply, and what happens in each, in a line or two. A case that doesn't apply is left out |
+| **Readers** | its writer | For each number or fact the change shows or changes: the one engine member that owns it, then every place that shows or uses it (pages, the overlay, the meter, other engine code). Each reader gets a test that it reads the owner's value (docs/quality.md, "Cases that have bitten") |
 | **Decisions** | `architect` | Only when the change touches what's stored, what's sent, the server or how updates arrive. Leave the heading out otherwise |
 | **Not doing** | its writer | What was left out on purpose |
 | **Where** | its writer | The files and functions the change lands in, so the engineer doesn't have to search |

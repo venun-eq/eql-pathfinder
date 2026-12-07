@@ -42,8 +42,8 @@ public class NowStripPageTests(NowStripPages pages) : IClassFixture<NowStripPage
     public void ANarrowTokenStopShowsTheDiamondOnTheStrip()
     {
         var hero = pages.Drawn.At("shown").Text("homeHero");
-        Assert.Contains("◆ counts toward your next reinc token", hero);
-        Assert.Contains("◆", hero.Replace("◆ counts toward your next reinc token", ""));
+        Assert.Contains("◆ counts toward your next reincarnation token", hero);
+        Assert.Contains("◆", hero.Replace("◆ counts toward your next reincarnation token", ""));
     }
 
     [Fact]

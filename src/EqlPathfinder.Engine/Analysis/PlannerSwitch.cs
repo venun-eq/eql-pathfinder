@@ -33,6 +33,9 @@ public sealed class NewCampaignPlan
     /// 1 = race goals are separate from priority ranking. Intentionally has no default initializer.
     /// </summary>
     public int? Lists { get; set; }
+    /// <summary>Plan → Leveling's order and changed trios (choices only, docs/specs/trio-edits-engine.md). Absent: Pathfinder's order.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BoardEdits? Leveling { get; set; }
 }
 
 /// <summary>A character's carries, best first, and "One strong slow per trio", kept with its plan.</summary>
@@ -157,6 +160,40 @@ public static class PlannerSwitch
         return true;
     }
 
+    private static bool ValidKey(string? key) =>
+        key != null && key.Split('/') is { Length: 3 } p && p.Distinct().Count() == 3 && p.All(c => ClassNames.Info(c)?.Abbrev == c) && ClassNames.TrioKey(key) == key;
+
+    /// <summary>
+    /// Plan → Leveling's edits kept with the plan; null when none, or when they're from a later app (never a guess at a later shape). What can't be
+    /// trusted (a code that is no class, a key that isn't three classes sorted: the file can be edited by hand) is skipped.
+    /// </summary>
+    public static BoardEdits? LevelingEditsFor(IPlannerSettings s, string? character)
+    {
+        if (Entry(s, character)?.Leveling is not { } e || e.V > BoardEdits.Current || e.V < 1) return null;
+        var order = e.Order?.Where(ValidKey).Distinct().ToList();
+        var trios = (e.Trios ?? []).Where(t => t != null && ClassNames.Info(t.Class ?? "")?.Abbrev == t.Class && ValidKey(t.Trio)).GroupBy(t => t.Class).Select(g => g.First()).ToList();
+        if (order is { Count: < 2 }) order = null;
+        return order == null && trios.Count == 0 ? null : new BoardEdits { Order = order, Trios = trios };
+    }
+
+    /// <summary>
+    /// Keeps Plan → Leveling's edits with the plan; null (Back to Pathfinder's) keeps none, and removes an entry only the edits had made, so the plan is as it was.
+    /// </summary>
+    public static void StoreLevelingEdits(IPlannerSettings s, string character, BoardEdits? edits)
+    {
+        var e = Entry(s, character);
+        if (edits == null)
+        {
+            if (e == null) return;
+            e.Leveling = null;
+            if (e.Plan == null && e.Carries == null && e.OneStrongSlow == null && e.Lists == null)
+                foreach (var k in s.NewCampaigns.Keys.Where(k => Same(k, character)).ToList()) s.NewCampaigns.Remove(k);
+            return;
+        }
+        if (e == null) s.NewCampaigns[character] = e = new NewCampaignPlan { Plan = null };
+        e.Leveling = edits;
+    }
+
     /// <summary>
     /// Builds the plan again around the saved carries and saves it, but only if the carries are still the ones it was built for. When the
     /// stored plan changed meanwhile (a Campaign edit landed, built around the carries before this edit), it builds again from that plan, up to
@@ -200,7 +237,7 @@ public static class PlannerSwitch
 
     /// <summary>What the page needs, for everyone: the carries, whether the card shows and the one-time race list line.</summary>
     public static PlannerInput PageInput(IPlannerSettings s, string? character) =>
-        new(RolesFor(s, character), HasOldPlans(s)) { RaceListEmptied = Read(Entry(s, character)).Emptied ? RaceListEmptiedLine : null };
+        new(RolesFor(s, character), HasOldPlans(s)) { RaceListEmptied = Read(Entry(s, character)).Emptied ? RaceListEmptiedLine : null, Leveling = LevelingEditsFor(s, character) };
 }
 
 /// <summary>What Campaign's page needs, read on the UI thread with the plan.</summary>
@@ -208,6 +245,9 @@ public static class PlannerSwitch
 /// <param name="OldPlans">An old plan is stored somewhere: the page draws "Campaign has a new planner".</param>
 public sealed record PlannerInput(CampaignRoles Roles, bool OldPlans)
 {
+    /// <summary>Plan → Leveling's edits kept with the plan, or null (Pathfinder's order).</summary>
+    public BoardEdits? Leveling { get; init; }
+
     /// <summary>One-time notice shown when a legacy all-races list was cleared on load, or null.</summary>
     public string? RaceListEmptied { get; init; }
 }

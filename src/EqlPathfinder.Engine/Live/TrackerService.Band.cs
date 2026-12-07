@@ -1,4 +1,5 @@
 using EqlPathfinder.Engine.Analysis;
+using EqlPathfinder.Engine.Community;
 using EqlPathfinder.Engine.Model;
 using EqlPathfinder.Engine.Tracking;
 
@@ -18,6 +19,19 @@ public sealed partial class TrackerService
     private static bool OfJourney(Journey j, string? trio, DateTime start) => OfJourney(j.TrioKey, j.Reincarnated, trio, start);
     private static bool OfJourney(string trioKey, DateTime reincarnated, string? trio, DateTime start) => trio != null && ClassNames.TrioKey(trio) == trioKey && start >= reincarnated.AddSeconds(-30);
 
+    /// <summary>
+    /// The one judging of a relevel's crawls (docs/specs/one-relevel-number.md): against your usual from every trio but the relevel's own crawls (<paramref name="mine"/>), blended with
+    /// players who share, at the relevel's XP per level. Home's open relevel and each History row call it, so the two can't say different things.
+    /// </summary>
+    private (BandVerdict Verdict, RouteModel Usual) JudgeAgainstUsual(IReadOnlyList<BandCrawl> crawls, Func<string?, DateTime, bool> mine, Xp xp, CommunityData? community)
+    {
+        var others = AskSegments().Segments.Where(x => !mine(x.Trio, x.Start));
+        var own = Analysis.AskData.From(LevelingSegment.Filter(others, "instances", null), RouteAnalysis.FarmPatch, Now, onlyWithRate: true).PlacesSincePatch;
+        var shared = community?.For("instances", "either", _options.FragmentValue)?.Ask.Places ?? [];
+        var model = new RouteModel(RouteModel.Cells(own, shared), xp, _options.FarmDifficulties.ToHashSet());
+        return (BandCompare.Judge(crawls, model, CapNow), model);
+    }
+
     private BandHome? BandHomeFor(IReadOnlyList<Journey> journeys, HomeNow home, RouteAnswer answer, RoutePrefs? saved)
     {
         if (home.Now?.JourneyIndex is not { } ji || ji >= journeys.Count) return null;
@@ -32,14 +46,10 @@ public sealed partial class TrackerService
                 VisitStats.From(v, v.EndTime, o).ActiveMinutes, v.Start)).ToList();
         if (crawls.Count == 0) return null;
 
-        var others = AskSegments().Segments.Where(x => !Mine(x.Trio, x.Start));
-        var own = Analysis.AskData.From(LevelingSegment.Filter(others, "instances", null), RouteAnalysis.FarmPatch, Now, onlyWithRate: true).PlacesSincePatch;
-        var shared = CommunityForYou()?.For("instances", "either", o.FragmentValue)?.Ask.Places ?? [];
-        var farmed = o.FarmDifficulties.ToHashSet();
-        var model = new RouteModel(RouteModel.Cells(own, shared), new Xp(L => j.XpAt(L)), farmed);
+        var (verdict, model) = JudgeAgainstUsual(crawls, Mine, new Xp(L => j.XpAt(L)), CommunityForYou());
+        var farmed = _options.FarmDifficulties.ToHashSet();
 
         int level = j.Level;
-        var verdict = BandCompare.Judge(crawls, model, CapNow);
         // The route ahead and the difficulty the detector judges play against are the answer's (docs/specs/route-one-answer.md D5): Home sums nothing of its own.
         var byLevel = answer.Route.Plan.Steps.ToDictionary(s => s.Level, s => s.Cell.Difficulty);
         // Behind the level now (off-route-both-ways D1): the choice in force solved from the relevel's first crawl, through the answers' cache; it says what the choice says about those levels.

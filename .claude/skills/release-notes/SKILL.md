@@ -33,14 +33,20 @@ History keeps a reincarnation together when you level one class at a time.
 3. **Name what's on screen exactly as the screen does:** Home, Ask, Campaign, History → Visits, Settings → Updates,
    the overlay, and button text in quotes ("Restart to update").
 4. **A fix starts with "Fixed:"** and says what the player saw go wrong: "Fixed: another player's pet showed up
-   under your name on the damage meter."
-5. **A beta feature says so once,** at the start: "In the routes beta, …".
+   under your name on the damage meter." Write "Fixed:" only for a fault a release to everyone had. A release to
+   everyone collects every beta since the last, so players read texts of betas they never ran: for a fault only a
+   beta had, say what it does now ("Plan → Leveling lists only the trios that still level a class."). Quote button
+   text with "double quotes", never backticks: both What's new pages show backticks as they are.
+5. **A beta feature says so once,** at the start: "In the beta, …". Check its switch in the code first: routes are on
+   for every copy since 1.0.0 (`Released` in `Pages/PageData.cs`), so a note about routes names no beta.
 6. **Present tense, what the player can do:** "Ask shows…", not "Ask will now show…" or "Ask now shows…".
 7. **The `title` is a label of 2 to 5 words** for the commit and the release list. It never appears in the text.
 
-With several notes in one release, `ship.ps1` stacks their bodies, each keeping its own first line. A `bump: minor`
-note's first line leads and becomes the release's headline (the update dialog, What's new and the ntfy alert);
-otherwise the first player note's does. Write every first line as if it were the headline.
+With several notes in one beta, `ship.ps1` stacks their bodies, each keeping its own first line: a `bump: major`
+note's first, then a `bump: minor` one's, then the rest. A release to everyone then collects every beta since the last
+one to everyone: it joins their texts whole, nothing cut and no heading per beta, a major's text first and then every
+other text oldest first, with the re-read line once at the end. The first text's first line is the headline in the
+notice. Write every first line as if it were the headline, and each text so it reads alone beside the others.
 
 ## Leave the release script these lines
 

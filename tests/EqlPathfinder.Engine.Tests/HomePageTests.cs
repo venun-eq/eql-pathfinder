@@ -62,6 +62,7 @@ public sealed class HomePages : IAsyncLifetime
         CountsSet = await PageMessage.WithCountsSet();
 
         var swapped = (await PageMessage.FromFixture()).With("reinc.homeNow.mode", "swapped");
+        swapped["reinc"]!["trioNow"] = JsonNode.Parse("""{"state":"unknown","from":null,"trio":null,"settles":false,"full":false,"held":0,"heldLevel":0,"classChanged":false}""");   // the engine says the trio is not known: the page follows trioNow, not the mode alone
         var noLevel = (await PageMessage.FromFixture()).With("reinc.homeNow.mode", "nolevel");
         var opened = await PageRuns.AtOnce(
             h => h.Open("home", JustStartedMessage.ToJsonString()),
@@ -92,7 +93,7 @@ public class HomePageTests(HomePages pages) : IClassFixture<HomePages>
 
     /// <summary>
     /// One rule for a rate (docs/specs/one-rate.md): the last visit with no rate reads "Too short for a rate yet" with the
-    /// words (the number of kills from the data), and a stop with no rate says so and shows no T5-eq/h or levels/h of its own.
+    /// words (the number of kills from the data), and a stop with no rate says so and shows no Major-eq/h or levels/h of its own.
     /// </summary>
     [Fact]
     public void HomeSaysTooShortForARateWhereTheEngineSendsNone()
@@ -102,7 +103,7 @@ public class HomePageTests(HomePages pages) : IClassFixture<HomePages>
         Assert.Contains($"Too short for a rate yet: the rate starts at {n} kills, or when the crawl is finished.", all);
         var side = pages.NoRate.Text("homeSide");
         Assert.Contains("Too short for a rate yet", side);
-        Assert.DoesNotMatch(@"d T5-eq/h", side);
+        Assert.DoesNotMatch(@"d Major-eq/h", side);
         Assert.DoesNotMatch(@"d levels/h", side);
     }
 
@@ -125,23 +126,23 @@ public class HomePageTests(HomePages pages) : IClassFixture<HomePages>
     }
 
     /// <summary>
-    /// Home's farming card read a two-minute crawl as 124.6 T5-eq an hour (a report in 0.10.3). Until the session has
-    /// a finished crawl or Rates.MinKills kills (the message's <c>early</c>), it shows the T5-eq so far and says when the
+    /// Home's farming card read a two-minute crawl as 124.6 Major-eq an hour (a report in 0.10.3). Until the session has
+    /// a finished crawl or Rates.MinKills kills (the message's <c>early</c>), it shows the Major-eq so far and says when the
     /// rate comes, and the rate itself is nowhere on Home. PageHarnessTests runs this on a copy that forgets to wait.
     /// </summary>
     internal static void WaitsForTheSessionRate(PageRun home, JsonObject message)
     {
         var hero = home.Text("homeHero");
-        Assert.Contains("T5-eq so far this session", hero);
+        Assert.Contains("Major-eq so far this session", hero);
         Assert.Contains(Shown(message, "snapshot.session.t5", "0") + "\n", hero);
         Assert.Contains($"2 min in crawls. The rate starts at {Shown(message, "snapshot.session.rateFromKills", "0")} kills, or when a crawl is finished.", hero);
         Assert.Contains("1 crawl, too soon to say", hero);
-        Assert.DoesNotContain("T5-eq an hour this session", hero);
+        Assert.DoesNotContain("Major-eq an hour this session", hero);
         Assert.DoesNotContain("counting time between crawls", hero);
         var rate = Shown(message, "snapshot.session.t5PerHourCrawl", "0.0");
         Assert.NotEqual("0.0", rate);
         var all = home.Text("page-home");
-        Assert.Contains("T5-eq so far this session", all);
+        Assert.Contains("Major-eq so far this session", all);
         Assert.DoesNotContain(rate, all);
     }
 
@@ -159,7 +160,7 @@ public class HomePageTests(HomePages pages) : IClassFixture<HomePages>
         var rate = Shown(message, "snapshot.session.t5PerHourCrawl", "0.0");
         var wall = Shown(message, "snapshot.session.t5PerHourWall", "0.0");
         Assert.NotEqual(rate, wall);
-        Assert.Contains($"{rate}\nT5-eq an hour this session, in crawls", hero);
+        Assert.Contains($"{rate}\nMajor-eq an hour this session, in crawls", hero);
         Assert.Contains($"{wall} counting time between crawls", hero);
         Assert.Contains($"This session\n{rate} 1 crawl", hero);
         Assert.Single(Regex.Matches(hero, Regex.Escape(wall)));

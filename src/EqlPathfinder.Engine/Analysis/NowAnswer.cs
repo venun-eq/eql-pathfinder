@@ -1,7 +1,19 @@
 namespace EqlPathfinder.Engine.Analysis;
 
 /// <summary>A stop of the route ahead as the overlay's Next reads it: where, and the level it starts at.</summary>
-public sealed record NowStop(string Place, int From, int To = 0, bool Try = false, string? Know = null, string? Price = null);
+public sealed record NowStop(string Place, int From, int To = 0, bool Try = false, string? Know = null, string? Price = null, int? MinutesPerLevel = null, string? Why = null)
+{
+    public CrawlCount? Count { get; init; }
+    public bool Hunt { get; init; }
+    public bool Guess { get; init; }
+    public bool ByOthers { get; init; }
+    /// <summary>The stop's second line from <see cref="StopWords"/> (a hunt: its why); null where it has no count and is no hunt.</summary>
+    public string? SourceLine => Hunt ? Why : StopWords.Source(Count, ByOthers, Why);
+    /// <summary>The stop's hours (travel included): the overlay's "Hunt to 26 · ≈ 25 min".</summary>
+    public double? Hours { get; init; }
+    /// <summary>Runs left on the first stop: the matrix again from where the player stands; null on the rest, a hunt, and where there is none or only per-level numbers.</summary>
+    public CrawlCount? RunsLeft { get; init; }
+}
 
 /// <summary>What <see cref="NowAnswers.Of"/> reads: the journeys and their key (the loadout's level already on the relevel you are on), HomeState's relevel on (one with no crawl yet has no journey) and the route answer (null off the beta).</summary>
 public sealed record NowInputs(string JourneysKey, IReadOnlyList<Journey> Journeys, int Cap, RouteAnswer? Route, HomeRelevel? Relevel = null);
@@ -35,10 +47,11 @@ public static class NowAnswers
     {
         int at = OnIndex(i.Journeys);
         var route = i.Route;
-        bool hours = route != null && route.Strip.Count > 0;
+        bool hours = route != null && route.Strip.Count > 0 && route.ReachesTo > route.From;   // no numbers at the first level ahead: no hours, never "to 24"
         return new NowAnswer(KeyOf(i), at >= 0 ? at : null, LevelOn(i.Journeys, i.Relevel, null), route,
-            hours ? route!.Hours : null, hours ? i.Cap : null, hours ? "on your route" : null,
-            route?.Stops.Take(2).Select(s => new NowStop(s.Place, s.From, s.To, s.Try, s.Know, s.Price)).ToList() ?? [], route?.Try);
+            hours ? route!.HoursToReach : null, hours ? route.ReachesTo : null, hours ? "on your route" : null,
+            route?.First.Select((b, i) => new NowStop(b.Place, b.From, b.To, b.Try, b.Know, route.Stops.FirstOrDefault(s => s.From == b.From && s.Place == b.Place)?.Price, b.MinutesPerLevel, b.Why?.Short)
+            { Count = b.Count, Hunt = b.Hunt, Guess = b.Guess, ByOthers = b.ByOthers, Hours = b.Hours, RunsLeft = b.RunsLeft }).ToList() ?? [], route?.Try);
     }
 
     private static int OnIndex(IReadOnlyList<Journey> journeys)

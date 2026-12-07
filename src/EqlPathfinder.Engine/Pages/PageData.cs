@@ -81,6 +81,8 @@ public sealed record PageSettings
     /// with: the page stops showing its unsaved copy at this number, whether or not the plan changed. 0 before any.
     /// </summary>
     public required int CampaignAnswered { get; init; }
+    /// <summary>The same for Plan → Leveling's edits (▲ ▼, Back, Save): the board stops fading at this number, and a late answer clears "wasn't saved".</summary>
+    public required int LevelingAnswered { get; init; }
 }
 
 /// <summary>One of Settings' fragment values: how high mote-fed gear goes, and the value that makes.</summary>
@@ -107,8 +109,22 @@ public sealed record PageOverlay
 /// </summary>
 public static class RouteSwitch
 {
-    /// <summary>Routes for everyone (1.0). False until release-1-0 flips it.</summary>
-    public static bool ForEveryone => false;
+    /// <summary>Routes for everyone (1.0, release-1-0). Taking 1.0 back is this one line set to false.</summary>
+    private const bool Released = true;
+
+    private static readonly AsyncLocal<bool?> Tried = new();
+
+    public static bool ForEveryone => Tried.Value ?? Released;
+
+    /// <summary>For a test: the switch as given, for this test's own flow only, until the result is disposed.</summary>
+    public static IDisposable Try(bool forEveryone)
+    {
+        var before = Tried.Value;
+        Tried.Value = forEveryone;
+        return new Undo(() => Tried.Value = before);
+    }
+
+    private sealed class Undo(Action undo) : IDisposable { public void Dispose() => undo(); }
 
     public static bool On(bool beta) => On(beta, ForEveryone);
 

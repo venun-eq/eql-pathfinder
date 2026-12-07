@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Comparing a relevel: the mixed-difficulty cases, the window, and History's progress</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#11161c; --panel:#19202a; --panel2:#212a35; --inset:#161c24; --line:#29323d; --line2:#252e38; --chipline:#2f3945;
+    --text:#ece7da; --soft:#c9cfd6; --muted:#a9b1ba; --faint:#8d959e; --gold:#f0c860; --good:#8fd18f; --warn:#e8907e; --blue:#5b9cf0; --gray:#5d6772; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 24px; margin: 0 0 6px; } h2 { font-size: 19px; margin: 36px 0 8px; } h3 { font-size: 15px; margin: 0 0 4px; }
+  p { margin: 6px 0; color: var(--soft); max-width: 900px; }
+  .lead { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.pick { border-color: var(--gold); }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px; }
+  .pickTag { color: var(--gold); }
+  .home h3 { font-size: 17px; } .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 4px; }
+  .dim { color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--soft); margin: 6px 0 8px; }
+  .legend i { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .legend i.dot { background: none; border-top: 2px dotted #a9b1ba; height: 0; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .link { color: var(--gold); }
+  .reasons { font-size: 12.5px; margin-top: 8px; color: var(--soft); } .reasons div { margin: 2px 0; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 8px; } .info { display:inline-block; width:15px; height:15px; border:1px solid var(--faint); border-radius:50%; font-size:10px; text-align:center; line-height:13px; color:var(--soft); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 10px; }
+  th { text-align: left; color: var(--faint); font-weight: 600; border-bottom: 1px solid var(--line2); padding: 4px 6px; }
+  td { border-bottom: 1px solid var(--line2); padding: 5px 6px; color: var(--soft); vertical-align: top; }
+  ul.tr { margin: 6px 0 0; padding-left: 18px; color: var(--soft); font-size: 13px; } ul.tr li { margin: 3px 0; }
+  .note { border-left: 3px solid var(--gray); padding: 4px 12px; color: var(--muted); font-size: 13px; margin: 10px 0; }
+  .chips { display: flex; gap: 6px; margin: 8px 0 4px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--chipline); border-radius: 14px; padding: 2px 10px; font-size: 12px; color: var(--soft); background: var(--panel2); }
+  .chip.on { border-color: var(--gold); color: var(--text); }
+</style></head>
+<body><main>
+<h1>Comparing a relevel: the mixed-difficulty cases</h1>
+<p class="lead">Option C's Home, checked against the ways players really relevel. Sketches in the app's colours; the numbers are made up and
+worked out from one set of per-level times (below), so each verdict is the gap between the lines it sits beside. Nothing here is built.</p>
+
+<h2>What changed in the model, and why</h2>
+<div class="card"><ul class="tr">
+  <li><b>Option C's legend named one difficulty</b> ("Your usual: your relevels at D4"). A relevel that goes D4 to 25 and D0 after has two, so the
+    legend goes back to today's words, <i>Your usual at the same difficulties</i>, and the line itself says which difficulty each stretch races
+    (a small label where the difficulty changes). The relevel's own stretches are in the sub-line: <i>D4 1–25 · D0 25–41</i> (rule 18).</li>
+  <li><b>Three kinds, not five difficulties:</b> fast (D0, D1 and D2 together), D3, D4. The analyst found D0–D2 within noise of each other (D1 1.09,
+    D2 1.06 times D0), and an exact-D1 line has holes at most levels. Matched exactly, case 1's D1 relevel and case 4's first D2 stretch would flick
+    between solid and fallback every few levels. As one kind, D1 and D2 always have a line and there is no fallback to draw or explain.</li>
+  <li><b>D3 stands alone.</b> It sits between fast and D4 (1.43 times D0 in the one band with data) and has no relevels on the analyst's PC.
+    Borrowing D4 would call a D3 relevel ahead, borrowing D0–D2 would call it behind. With under 3 relevels, D3 gets no usual, said on the chart,
+    and the time line under the chart puts its hours beside both neighbours as plain facts.</li>
+  <li><b>A break in the line no longer ends it.</b> Where a level has no usual, the blue line stops, a label says why, and it starts again after the
+    break at the same distance from you. Those levels count for neither ahead nor behind, and the verdict says which levels it left out.
+    Today's line ends at the first such level and the verdict silently skips it.</li>
+  <li><b>The reason line has two parts:</b> how fast you killed against your usual (that is what moves the verdict, so it takes the verdict's
+    colour), then, for a D3 or D4 stretch, its hours beside your fast relevels' hours at the same levels: the time the motes cost, said as a plain
+    fact with no ahead, behind or colour (rules 21, 22, 33). Against a like-for-like usual, the difficulty mix can't make you ahead or behind; it is
+    why this relevel takes longer than your others, which is the question players ask next.</li>
+  <li><b>No players-who-share line</b> anywhere here (a separate risky row). Under 3 of your own relevels: a break, never a borrowed line.</li>
+</ul></div>
+
+<h2>The cases, as Home draws them</h2>
+<p>Every case is the regular (16 relevels since the 11-10 patch, mostly D4 early on and fast lately) at +20% XP to level, unless it says otherwise.
+Your usual at a level is the middle of your last 10 relevels since the patch that played that level the same kind of way (the window, below).</p>
+<div class="grid" id="cases"></div>
+
+<h2>Case 1 in full: one difficulty all the way, at each difficulty</h2>
+<div class="card"><table>
+  <tr><th>Played</th><th>The blue line</th><th>Legend</th><th>On the chart</th><th>Reason line</th></tr>
+  <tr><td>D0 1→38</td><td>Your fast relevels at every level</td><td>Your usual at the same difficulties · verdict at 38</td><td><i>D0–D2</i> at the start</td><td>Kill speed, at most two ranges; nothing when every range is within 10%</td></tr>
+  <tr><td>D1 1→38</td><td>The same line as D0 (drawn above)</td><td>The same</td><td>The same</td><td>The same</td></tr>
+  <tr><td>D2 1→38</td><td>The same line as D0</td><td>The same</td><td>The same</td><td>The same</td></tr>
+  <tr><td>D3 1→30</td><td>None: no relevel of yours played D3 at these levels (drawn above)</td><td>You · dashed = projected, and no verdict</td><td><i>No usual: none of your relevels played D3 at 1–30</i></td><td>Grey: D3's hours beside your fast and your D4 relevels' at 1–30</td></tr>
+  <tr><td>D4 1→38</td><td>Your D4 relevels at every level</td><td>Your usual at the same difficulties · verdict at 38</td><td><i>D4</i> at the start</td><td>Kill speed (coloured), then D4's hours beside your fast relevels' (grey)</td></tr>
+</table>
+<p class="dim">With the old exact-difficulty match, the analyst's PC had a D1 line at 22 of 49 levels and a D2 line at 9. As one kind, D0–D2 has one at 47 (from level 3: level 1–2 are D4 or the open world for every relevel).</p></div>
+
+<h2>Other states the cases run into</h2>
+<div class="card"><table>
+  <tr><th>State</th><th>What Home shows</th></tr>
+  <tr><td>Case 2 for a D4 regular whose first fast stretch this is (under 3 of their relevels played D0–D2 past 25)</td><td>Blue to 25, then a break: <i>No usual past 25: under 3 of your relevels played D0–D2 at 25–41</i>. Verdict <i>12 min behind your usual at 25 · 25–41 not counted</i>; the time line still gives D4 1–25 beside nothing (no fast usual there either), so it is left out.</td></tr>
+  <tr><td>Casual: 2 relevels since the patch</td><td>No blue line, no verdict. Under the chart: <i>Your usual starts once 3 of your relevels since the 11-10 patch have played these levels the same way (you have 2).</i> Best played this way stays as today.</td></tr>
+  <tr><td>Log starts before the patch, every relevel from before it</td><td>No blue line: <i>No relevel since the 11-10 patch has played these levels yet.</i> The best played this way stays (the analyst's wording).</td></tr>
+  <tr><td>New, log just turned on</td><td>As today: <i>Nobody has numbers for these levels and difficulties yet</i>, rewritten without "nobody" since no players-who-share line: <i>Your usual starts once 3 of your relevels have played these levels the same way.</i></td></tr>
+  <tr><td>Grouped play</td><td>Grouped levels race your grouped relevels, solo race solo (relevel-race-by-levels' rule, built into the typical now). A grouped stretch with under 3 is a break like D3's: <i>No usual at 30–35: under 3 of your relevels played them grouped.</i></td></tr>
+  <tr><td>Waiting</td><td>Fades (staleIf), never blanks.</td></tr>
+</table></div>
+
+<h2>The window: which of your relevels make "your usual"</h2>
+<div class="grid">
+<div class="card"><table>
+  <tr><th>Option</th><th>The regular (16 since the patch, 25 days)</th><th>Casual (a relevel every 2 weeks)</th><th>Back after a month away</th><th>In one sentence</th></tr>
+  <tr><td>(a) Since the 11-10 patch</td><td>All 16; in March, months of slower play still in it</td><td>2 after a month, a usual from the 3rd</td><td>Unchanged</td><td>"since the 11-10 patch"</td></tr>
+  <tr><td>(b) The last 30 days</td><td>About 16</td><td>1–2: no usual, ever</td><td>Nothing: no usual until 3 more</td><td>"in the last 30 days"</td></tr>
+  <tr><td><b>(c) The last 10 since the patch</b>, per level and kind, from before this relevel started</td><td>The 10 latest at each level: follows the player as they get better</td><td>All of theirs, as (a)</td><td>Unchanged</td><td>"your last 10 relevels since the 11-10 patch"</td></tr>
+  <tr><td>(d) Every relevel, recent ones weighted more</td><td>All</td><td>All</td><td>Unchanged</td><td>Can't be said in one</td></tr>
+</table>
+<p class="dim">The count is per level and kind: at 40–46 the analyst's PC has 7 fast relevels since the patch and 5 at D4, so "the last 10" is all of them today and starts dropping the oldest once the player passes 10 there.</p></div>
+<div class="card pick"><span class="tag pickTag">Recommended for Home: (c)</span>
+<ul class="tr">
+  <li><b>It never runs dry.</b> A count, not a date, so the casual player and the one back from a break keep the usual they had. (b) leaves the casual player with no usual at all.</li>
+  <li><b>It follows the player.</b> The 2.5 → 2.2 → 1.25 story keeps going after the patch; a fixed cut (a) would hold every slow week since 11-10 in the usual forever.</li>
+  <li><b>The patch stays a floor,</b> as the farm rate's (one cut, one set of words), for the player with few relevels.</li>
+  <li><b>"From before this relevel started"</b> means a verdict never changes later: a relevel History shows as ahead stays ahead, judged against what was usual when it was played. Home's relevel and History's are the same answer.</li>
+  <li>Ten: a middle of ten is steady against one run's ±13%, and recent enough to move within two or three weeks of regular play. It is one constant to tune.</li>
+</ul></div>
+</div>
+
+<h2>History: all of it, and how you've improved</h2>
+<div class="grid">
+<div class="card pick"><span class="tag pickTag">Recommended · History → Relevels, above the list</span>
+  <h3>How you've improved</h3>
+  <p class="sub">Each relevel's time at its own levels and difficulties, against your usual now at the same ones, re-figured to no XP penalty</p>
+  <div id="progress"></div>
+  <div class="legend"><span><i style="background:#a9b1ba;height:8px;width:8px;border-radius:50%"></i>One relevel</span><span><i style="background:#ece7da"></i>The month's middle</span><span><i style="background:var(--blue)"></i>1× = your usual now</span></div>
+  <div class="reasons"><div>In August your levels took 2.5 times as long as they take now; since the 11-10 patch, about your usual.</div></div>
+  <div class="foot">Every relevel is listed below, before the patch too. Each is raced against your usual when it was played: before the patch, against the relevels before it.
+    Grouped levels count against grouped, solo against solo; a relevel with no level that has a usual now (D3 only, so far) has no dot. <span class="info">i</span></div>
+  <table><tr><th>Relevel</th><th>Played</th><th>Hours</th><th>Against your usual then</th></tr>
+    <tr><td>PAL/ROG/BER · 1→50</td><td>D4 1–25 · D0 25–50</td><td>6.8 h</td><td class="good">22 min ahead</td></tr>
+    <tr><td colspan="4" class="dim" style="text-align:center">Before the 11-10 patch: each relevel below raced the relevels before it</td></tr>
+    <tr><td>WAR/CLR/ROG · 18→43</td><td>D4 18–30 · D1 30–43</td><td>7.9 h</td><td class="warn">40 min behind</td></tr></table>
+</div>
+<div class="card"><span class="tag">Considered · a date range on History</span>
+  <div class="chips"><span class="chip">Last 30 days</span><span class="chip">Since the 11-10 patch</span><span class="chip on">All</span></div>
+  <ul class="tr">
+    <li>Narrows the list. It must not move any usual or verdict (one engine answer per number), so a chip that changes the list but not the race beside it reads as a second baseline the player can pick.</li>
+    <li>The list is already newest first, and the progress chart's months say what a range would. Not recommended now; easy to add later as a list filter if History gets long.</li>
+  </ul>
+  <span class="tag" style="margin-top:12px">Considered · hours to 50, by relevel over time</span>
+  <ul class="tr">
+    <li>The user's first idea, and the clearest when every relevel goes 1→50. But every relevel before the patch on the analyst's PC was partial (9 to 43 levels), and a D4 relevel's hours would sit above a D0 one's: the chart would show the difficulty mix, not progress.</li>
+    <li>The ratio above is the same idea made fair: each relevel against today's usual at its own levels and kinds. Hours to 50 stay in the list.</li>
+  </ul>
+</div>
+</div>
+
+<h2>One engine answer per number</h2>
+<div class="card"><table>
+  <tr><th>Number on screen</th><th>Engine answer</th><th>Branch</th></tr>
+  <tr><td>The blue line at each level, its kind, its breaks</td><td><code>LevelRaces</code>' typical, rebuilt: per level {minutes, kind, relevels counted}, or none under 3 (new rule: kinds, solo/grouped, the last 10 since the patch from before the relevel started) → <code>reinc.levelRaceHome</code></td><td>1 typical-like-for-like</td></tr>
+  <tr><td>Home's verdict and "not counted" levels</td><td><code>LevelRaces.HomeRace</code>: you minus the typical over the levels that have one, worded by <code>Rates.Way</code></td><td>1</td></tr>
+  <tr><td>The faint line ahead of you to 50</td><td>The same typical, at the route's difficulties ahead (<code>LevelRaces.Between</code>)</td><td>1</td></tr>
+  <tr><td>Reason: kills faster or slower</td><td>New: a relevel's kill speed by range against its usual, D4 visits below the cap judged as leveling for this (the analyst's open question 2)</td><td>2 History</td></tr>
+  <tr><td>Reason: a D3 or D4 stretch's hours beside your fast relevels'</td><td>New: the stretch's hours, and the fast (and D4) typical over the same levels from the answer above</td><td>2</td></tr>
+  <tr><td>History's progress dots and months</td><td>New: <code>RelevelProgress</code>, each relevel's rank-0 minutes ÷ the typical now at its levels and kinds; a month's middle</td><td>2</td></tr>
+  <tr><td>History's verdict on an old relevel</td><td>The same typical as Home, from before that relevel started, in its own era</td><td>1</td></tr>
+</table></div>
+
+<script>
+// Per-level minutes at rank 0 (made up from the analyst's medians since the patch), then +20% XP to level.
+const RANK = 1.2;
+const FAST = l => l < 10 ? 2.6 : l < 20 ? 3.1 : l < 30 ? 4.8 : l < 40 ? 7.3 : l < 46 ? 11.8 : 19.5;
+const D4U = l => l < 10 ? 2.5 : l < 20 ? 4.8 : l < 30 ? 8.5 : l < 40 ? 12.3 : l < 46 ? 16.7 : 30;
+const kindOf = d => d === "D4" ? "D4" : d === "D3" ? "D3" : "fast";
+const KL = { fast: "D0–D2", D4: "D4", D3: "D3" };
+const usualMin = (k, l, c) => (c.empty || []).some(e => e[0] === k && l >= e[1] && l < e[2]) ? null : k === "fast" ? FAST(l) * RANK : k === "D4" ? D4U(l) * RANK : null;
+const playedMin = (d, l) => { const k = kindOf(d); return (k === "fast" ? FAST(l) : k === "D4" ? D4U(l) : FAST(l) * 1.43) * RANK; };
+const tw = m => { m = Math.abs(m); return m < 0.5 ? "under 1 min" : m < 60 ? Math.round(m) + " min" : (m / 60).toFixed(1) + " h"; };
+const at = (st, l) => st.find(s => l >= s[0] && l < s[1]) ?? st[st.length - 1];
+function runs(levels, key) { const r = []; for (const v of levels) { const last = r[r.length - 1];
+  if (last && last.key === v[key]) { last.to = v.l + 1; last.items.push(v); } else r.push({ key: v[key], from: v.l, to: v.l + 1, items: [v] }); } return r; }
+function model(c) {
+  let yc = 0, bc = 0, seg = null; const you = [[0, 1]], blue = [], levels = [];
+  for (let l = 1; l < c.now; l++) {
+    const s = at(c.st, l), k = kindOf(s[2]), u = usualMin(k, l, c), y = playedMin(s[2], l) * (s[3] ?? 1);
+    levels.push({ l, d: s[2], k, u, y });
+    const b0 = bc; bc += u ?? y; yc += y;
+    if (u != null) { if (!seg || seg.k !== k) { seg = { k, pts: [[b0 / 60, l]] }; blue.push(seg); } seg.pts.push([bc / 60, l + 1]); } else seg = null;
+    you.push([yc / 60, l + 1]);
+  }
+  const proj = [[yc / 60, c.now]], ahead = []; let pc = yc, ac = bc, aseg = null;
+  for (let l = c.now; l < 50; l++) { const k = kindOf(c.ahead), u = usualMin(k, l, c), y = playedMin(c.ahead, l);
+    pc += u ?? y; if (u != null) { if (!aseg) { aseg = { pts: [[ac / 60, l]] }; ahead.push(aseg); } ac += u; aseg.pts.push([ac / 60, l + 1]); } else { ac += y; aseg = null; }
+    proj.push([pc / 60, l + 1]); }
+  return { levels, you, blue, proj, ahead, v: yc - bc, yc, pc };
+}
+function words(c, m) {
+  const bands = runs(m.levels, "d").map(r => `${r.key} ${r.from}–${r.to}`).join(" · ") + " so far";
+  const gaps = runs(m.levels.map(v => ({ ...v, g: v.u == null })), "g").filter(r => r.key);
+  const hasUsual = m.levels.some(v => v.u != null);
+  let verdict = "";
+  if (hasUsual) { const w = Math.abs(m.v) < 0.5 ? `Even with your usual at ${c.now}` : `${tw(m.v)} ${m.v < 0 ? "ahead of" : "behind"} your usual at ${c.now}`;
+    verdict = `<span class="${Math.abs(m.v) < 0.5 ? "" : m.v < 0 ? "good" : "warn"}">${w}</span>` + (gaps.length ? ` <span class="dim">· ${gaps.map(g => g.from + "–" + g.to).join(", ")} not counted</span>` : ""); }
+  // kill-speed reasons: kind runs cut at every 10 levels, the two biggest of 10% or more, neighbours of one sign merged
+  const pieces = []; for (const r of runs(m.levels, "d")) for (const v of r.items) { const p = pieces[pieces.length - 1];
+    if (v.u == null) continue; if (p && p.d === r.key && Math.floor(v.l / 10) === p.dec && p.to === v.l) { p.to++; p.U += v.u; p.Y += v.y; }
+    else pieces.push({ d: r.key, dec: Math.floor(v.l / 10), from: v.l, to: v.l + 1, U: v.u, Y: v.y }); }
+  let cand = pieces.filter(p => Math.abs(p.Y - p.U) >= 0.1 * p.U);
+  for (let i = cand.length - 1; i > 0; i--) { const a = cand[i - 1], b = cand[i]; if (a.to === b.from && a.d === b.d && Math.sign(a.Y - a.U) === Math.sign(b.Y - b.U)) { a.to = b.to; a.U += b.U; a.Y += b.Y; cand.splice(i, 1); } }
+  cand = cand.sort((a, b) => Math.abs(b.Y - b.U) - Math.abs(a.Y - a.U)).slice(0, 2).sort((a, b) => a.from - b.from);
+  const rs = cand.map(p => { const ahead = p.Y < p.U, kill = Math.round(Math.abs(p.U / p.Y - 1) * 100);
+    return `<div class="${ahead ? "good" : "warn"}">${ahead ? "Ahead" : "Behind"} at ${p.from}–${p.to}: kills ${kill}% ${ahead ? "faster" : "slower"} than your usual there.</div>`; });
+  for (const r of runs(m.levels, "k").filter(r => r.key !== "fast")) { const Y = r.items.reduce((s, v) => s + v.y, 0);
+    const F = r.items.reduce((s, v) => s + FAST(v.l) * RANK, 0), D = r.items.reduce((s, v) => s + D4U(v.l) * RANK, 0);
+    if (Y - F >= 0.1 * F) rs.push(`<div>${KL[r.key]} at ${r.from}–${r.to} took ${tw(Y)}; your fast relevels (D0–D2) take ${tw(F)} there${r.key === "D3" ? `, your D4 ones ${tw(D)}` : ""}.</div>`); }
+  if (rs.length) rs.push(`<div class="link">Why, level by level →</div>`);
+  return { bands, verdict, gaps, reasons: rs.join(""), hasUsual };
+}
+function chart(c, m) {
+  const W = 600, H = 280, L = 34, R = 70, T = 14, B = 26, maxH = Math.ceil(Math.max(m.pc / 60, c.best ? 0 : 0) + 0.4);
+  const X = h => L + (W - L - R) * h / maxH, Y = l => T + (H - T - B) * (1 - (l - 1) / 49);
+  const P = pts => pts.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(" ");
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">`;
+  for (const l of [10, 20, 30, 40, 50]) s += `<line x1="${L}" x2="${W - R + 30}" y1="${Y(l)}" y2="${Y(l)}" stroke="#252e38"/><text x="${L - 6}" y="${Y(l) + 4}" fill="#8d959e" font-size="11" text-anchor="end">${l}</text>`;
+  for (let h = 0; h <= maxH; h += maxH > 8 ? 2 : 1) s += `<text x="${X(h)}" y="${H - 6}" fill="#8d959e" font-size="11" text-anchor="middle">${h}${h ? "" : " h"}</text>`;
+  const line = (pts, c2, w, dash, op) => `<path d="${P(pts)}" fill="none" stroke="${c2}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""} opacity="${op ?? 1}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if (c.best) { const b = [[0, 1]]; let bc = 0; for (let l = 1; l < 50; l++) { bc += usualMin(kindOf(at(c.st, l)[2]), l, c) * c.best; b.push([bc / 60, l + 1]); } s += line(b, "#a9b1ba", 1.6, "2 4"); }
+  for (const a of m.ahead) s += line(a.pts, "#5b9cf0", 2, null, 0.35);
+  for (const g of m.blue) { s += line(g.pts, "#5b9cf0", 2.2); const p = g.pts[0]; s += `<text x="${X(p[0]) + 8}" y="${Y(p[1]) + (p[1] < 3 ? -4 : 12)}" fill="#8fb8f5" font-size="11">${KL[g.k]}</text>`; }
+  for (const g of words(c, m).gaps) { const x = X(m.you[g.to - 1][0]) + 24; s += `<path d="M${x - 4} ${Y(g.from)} H${x} V${Y(g.to)} H${x - 4}" fill="none" stroke="#8d959e"/><text x="${x + 6}" y="${Y((g.from + g.to) / 2) + 4}" fill="#a9b1ba" font-size="11">${c.gapLabel(g)}</text>`; }
+  s += line(m.you, "#f0c860", 2.6) + line(m.proj, "#f0c860", 1.8, "5 4");
+  const n = m.you[m.you.length - 1]; s += `<circle cx="${X(n[0])}" cy="${Y(n[1])}" r="4" fill="#f0c860"/><text x="${X(n[0]) + 8}" y="${Y(n[1]) + 14}" fill="#ece7da" font-size="11.5" font-weight="600">${c.now} at ${tw(m.yc)}</text>`;
+  const e = m.proj[m.proj.length - 1]; s += `<circle cx="${X(e[0])}" cy="${Y(50)}" r="4.5" fill="none" stroke="#f0c860" stroke-width="2"/><text x="${X(e[0]) + 8}" y="${Y(50) - 6}" fill="#f0c860" font-size="11.5">you ≈ ${tw(m.pc)}</text>`;
+  return s + "</svg>";
+}
+const CASES = [
+  { tag: "Case 1 · one difficulty all the way: D1", now: 38, ahead: "D1", st: [[1, 20, "D1", 0.85], [20, 30, "D1", 1], [30, 50, "D1", 1.12]], best: 0.82, bestWords: "PAL/MNK/SHM, from its 1",
+    table: [["1–38", "D1", "Your fast relevels (D0–D2), every level", "solid"], ["38–50", "D1 ahead", "The same, faint", "—"]] },
+  { tag: "Case 1 · one difficulty all the way: D3 (no D3 relevels)", now: 30, ahead: "D3", st: [[1, 50, "D3", 1]], gapLabel: g => `No usual: none of your relevels played D3 at ${g.from}–${g.to}`,
+    table: [["1–30", "D3", "None: under 3 relevels at D3", "the label on the chart"], ["30–50", "D3 ahead", "None", "—"]] },
+  { tag: "Case 2 · D4 from 1 to 25, then D0", now: 41, ahead: "D0", st: [[1, 20, "D4", 1], [20, 25, "D4", 1.15], [25, 50, "D0", 0.88]],
+    table: [["1–25", "D4", "Your D4 relevels", "solid, D4 label"], ["25–41", "D0", "Your fast relevels (D0–D2)", "solid, D0–D2 label at 25"], ["41–50", "D0 ahead (the route)", "The same, faint", "—"]] },
+  { tag: "Case 3 · D4 then D3 to 25, D0 to 40, then up to D1", now: 44, ahead: "D1", st: [[1, 12, "D4", 0.95], [12, 25, "D3", 1], [25, 40, "D0", 0.86], [40, 50, "D1", 1.12]],
+    gapLabel: g => `No usual at ${g.from}–${g.to}: none of your relevels played D3 there`,
+    table: [["1–12", "D4", "Your D4 relevels", "solid, D4 label"], ["12–25", "D3", "None", "a break, with its label; not counted"], ["25–44", "D0, then D1 at 40", "Your fast relevels (D0–D2)", "solid, D0–D2 label at 25; nothing changes at 40"], ["44–50", "D1 ahead", "The same, faint", "—"]] },
+  { tag: "Case 4 · D0, then a first-ever D2 stretch", now: 42, ahead: "D2", st: [[1, 36, "D0", 1], [36, 50, "D2", 1.14]],
+    table: [["1–36", "D0", "Your fast relevels", "solid"], ["36–42", "D2 (none of yours ever)", "Your fast relevels: the same line, no fallback", "no mark"], ["42–50", "D2 ahead", "The same, faint", "—"]],
+    note: "History's table says where the line came from: <i>36–42 · D2 · raced against your fast relevels: 9, none at D2</i>." },
+];
+document.getElementById("cases").innerHTML = CASES.map(c => {
+  const m = model(c), w = words(c, m);
+  return `<div class="card home"><span class="tag">${c.tag}</span>
+    <h3>The race to 50</h3><p class="sub">${w.bands} · all at your +20% XP to level</p>
+    <div class="legend"><span><i style="background:var(--gold)"></i>You · dashed = projected</span>${w.hasUsual ? `<span><i style="background:var(--blue)"></i>Your usual at the same difficulties</span>` : ""}
+      ${c.best ? `<span><i class="dot"></i>Your best played this way: ${c.bestWords}</span>` : ""}${w.verdict ? `<span>${w.verdict}</span>` : ""}</div>
+    ${chart(c, m)}
+    ${w.reasons ? `<div class="reasons">${w.reasons}</div>` : ""}
+    <div class="foot">${w.hasUsual ? "Your usual: the middle of your last 10 relevels since the 11-10 patch that played each level at the same difficulty (D0, D1 and D2 count as one), at your +20% XP to level." : "Your usual at D3 starts once 3 of your relevels since the 11-10 patch have played D3 at these levels."} <span class="info">i</span></div>
+    <table><tr><th>Levels</th><th>Played</th><th>The blue line</th><th>Drawn</th></tr>${c.table.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join("")}</tr>`).join("")}</table>
+    ${c.note ? `<p class="dim">${c.note}</p>` : ""}</div>`;
+}).join("");
+
+// History's progress chart: one dot per relevel, x the day it ended, y its time against your usual now.
+(function () {
+  const W = 600, H = 230, L = 38, R = 14, T = 12, B = 28, D0 = Date.UTC(2026, 6, 25), D1 = Date.UTC(2026, 11, 6);
+  const X = d => L + (W - L - R) * (d - D0) / (D1 - D0), Y = r => T + (H - T - B) * (1 - (r - 0.5) / 2.75);
+  const day = (m, d) => Date.UTC(2026, m - 1, d);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const dots = []; const month = (m, n, mid, spread, from = 1, to = 28) => { for (let i = 0; i < n; i++) dots.push([day(m, from + Math.floor(rnd() * (to - from))), mid + (rnd() - 0.5) * spread]); };
+  month(8, 18, 2.54, 0.9); month(9, 4, 2.2, 0.5); month(10, 5, 1.25, 0.3, 3, 31); month(11, 13, 1.02, 0.28, 11, 30); month(12, 3, 0.96, 0.2, 1, 5);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">`;
+  for (const r of [1, 1.5, 2, 2.5, 3]) s += `<line x1="${L}" x2="${W - R}" y1="${Y(r)}" y2="${Y(r)}" stroke="${r === 1 ? "#5b9cf0" : "#252e38"}" ${r === 1 ? 'stroke-width="1.6"' : ""}/><text x="${L - 6}" y="${Y(r) + 4}" fill="#8d959e" font-size="11" text-anchor="end">${r}×</text>`;
+  for (const [m, n, dd] of [[8, "Aug · 2.5×", 15], [9, "Sep · 2.2×", 15], [10, "Oct · 1.25×", 15], [11, "Nov · 1.0×", 20], [12, "Dec", 3]]) s += `<text x="${X(day(m, dd))}" y="${H - 8}" fill="#8d959e" font-size="11" text-anchor="middle">${n}</text>`;
+  s += `<line x1="${X(day(11, 10))}" x2="${X(day(11, 10))}" y1="${T}" y2="${H - B}" stroke="#8d959e" stroke-dasharray="3 3"/><text x="${X(day(11, 10)) + 4}" y="${T + 10}" fill="#8d959e" font-size="11">11-10 patch</text>`;
+  for (const d of dots) s += `<circle cx="${X(d[0])}" cy="${Y(d[1])}" r="3.6" fill="#a9b1ba" opacity=".8"/>`;
+  const mids = [[day(8, 15), 2.54], [day(9, 15), 2.2], [day(10, 17), 1.25], [day(11, 20), 1.02], [day(12, 3), 0.96]];
+  s += `<path d="${mids.map((p, i) => (i ? "L" : "M") + X(p[0]) + " " + Y(p[1])).join(" ")}" fill="none" stroke="#ece7da" stroke-width="2"/>`;
+  document.getElementById("progress").innerHTML = s + "</svg>";
+})();
+</script>
+</main></body></html>

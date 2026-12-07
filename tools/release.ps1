@@ -34,6 +34,8 @@ param(
     # bump, the tests and the build. -From names that beta; its note records it.
     [string]$FromBuild = "",
     [string]$From = "",
+    # The older betas a collected release to everyone passes (docs/specs/collected-releases.md), comma-separated.
+    [string]$Passes = "",
     # Don't code-sign (a local test build). Releases are signed whenever tools\signing.json exists.
     [switch]$NoSign
 )
@@ -137,7 +139,7 @@ if ($signArgs) {
 # The note, kept in the repo with its day and channel: the website's What's new is built from docs\releases (site\).
 if ($Feed -ne $releases) {
     $kept = Join-Path $root "docs\releases\$Version.md"
-    $front = "---`nversion: $Version`ndate: $((Get-Date).ToString('yyyy-MM-dd'))`nchannel: $(if ($Beta) { 'beta' } else { 'stable' })`n$(if ($From) { "from: $From`n" })$(if ($Shipped) { "shipped: $Shipped`n" })$(if ($Job) { "job: true`n" })---`n"
+    $front = "---`nversion: $Version`ndate: $((Get-Date).ToString('yyyy-MM-dd'))`nchannel: $(if ($Beta) { 'beta' } else { 'stable' })`n$(if ($From) { "from: $From`n" })$(if ($Passes) { "passes: $Passes`n" })$(if ($Shipped) { "shipped: $Shipped`n" })$(if ($Job) { "job: true`n" })---`n"
     [IO.File]::WriteAllText($kept, $front + $Notes.Trim().Replace("`r`n", "`n") + "`n", (New-Object Text.UTF8Encoding $false))
 }
 }

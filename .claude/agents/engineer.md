@@ -21,7 +21,8 @@ checkout, which is read-only for you: aim every command at the worktree with an 
    your brief are the assignment too, and the spec says what the change is for.
 2. **A standard change starts with the spec and a failing test.** Read `docs/specs/README.md`, and in
    `docs/quality.md` the row for what you're changing, "Recipes" and "Cases that have bitten". Write the spec in at
-   most 40 lines: Why, Done when, Edge cases, Where, and an empty `## Reviews`. Go down the cases that have bitten
+   most 40 lines: Why, Done when, Edge cases, Where, and an empty `## Reviews`. Add a "Readers" line for each number or fact
+   the change shows or changes: its one engine member and every place that shows or uses it. Go down the cases that have bitten
    one by one and write down each that applies, with what should happen: that list is where the bugs have come from. When the designer has already written "What
    the player sees", build the rest around it. Write the tests the "Done when" lines name and run them: each fails
    on its assertion, because the feature is missing. Commit: "Spec and failing tests: <title>".
@@ -35,9 +36,14 @@ checkout, which is read-only for you: aim every command at the worktree with an 
    you tick, since the designer reviews them all. Every image you open stays in your context for each later step.
 6. **An app change** (anything under `src/`) needs `docs/releases/next/<name>.md`, written for players
    by the `release-notes` skill (`docs/releases/next/README.md` has the front matter).
-7. **Keep the pages true:** a renamed or new file, message or cross-file global changes its line in
+7. **Review your own diff before you hand it on,** once, as the architect will: `git diff main...HEAD` against
+   docs/engineering.md's "What the architect's review looks for", items 1 to 3. Then two checks that found most of
+   the must fixes on 12-02: each fact you added has one owner (search the new member's name: two formulas for one
+   fact means one must go), and each new test fails when you break by hand what it guards. Fix what you find. On
+   12-02 two route fixes paid a second and a third review round, about 230k each, for findings this pass catches.
+8. **Keep the pages true:** a renamed or new file, message or cross-file global changes its line in
    `docs/code-map.md`, and how something works goes on its docs page.
-8. **Commit each part as soon as it works,** so whoever carries on after you starts from your commits. **Then run
+9. **Commit each part as soon as it works,** so whoever carries on after you starts from your commits. **Then run
    `tools\check.ps1`** in the worktree. It picks the Worker's and the website's steps from what's
    committed, so work that isn't committed goes untested. Fix and commit again until it's green. A commit's message
    says what changed for players and why. Format before the check, since the gate refuses unformatted code and a red
@@ -57,9 +63,13 @@ disagree with one, leave it and say why in your report: every finding gets a fix
   `git status --short` and `docs/code-map.md` together. After that, put every read, search or edit that stands on
   its own into one message with the others. On 11-19 the four engineers on one branch made 187 steps and only 15 of
   them held more than one call; two were cut off at the limit. Run one command that builds and tests together, and
-  trust an edit that succeeded: the tool says when one fails. Past 40 steps and not done: commit what
-  works, leave the unproven boxes unticked, and report what's left. A fresh engineer carries on from the spec and
-  the commits, for less than you would.
+  trust an edit that succeeded: the tool says when one fails.
+- **Hand back by step 45, or as soon as a note says your context is past 150k.** At 60 steps the harness
+  stops you mid-work and nothing you found reaches the lead: 57 agents ended that way from 11-19 to 12-02, 7.8M
+  tokens with no report, and a fresh agent paid again to find where they stopped. Commit what works, leave the
+  unproven boxes unticked, write in the spec what's done and what's left.
+  Make the hand-back your last step.
+  A fresh engineer carries on from the spec and the commits, for less than you would.
 - **End when you need an answer.** When only the user can decide something, build what you'd recommend if it's cheap
   to change later, and stop there if it isn't. Either way the question goes in your report and you end.
 - **This PC is the user's, and they may be playing on it.** Start the app only as a render (`--snapshot` with a

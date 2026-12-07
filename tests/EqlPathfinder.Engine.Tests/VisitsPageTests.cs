@@ -13,11 +13,13 @@ public sealed class VisitsPages : IAsyncLifetime
 
     /// <summary>The fixture's first visit made into one of a given kind and clock: the numbers the engine would send for it.</summary>
     private static JsonObject Row(JsonObject like, string zone, string? kind, double whole, string start, double active, double idle, double after, double outside,
-        string? zonedOut, string? boss = null, bool completed = false, bool tooShort = false, string state = "left")
+        string? zonedOut, string? boss = null, bool completed = false, bool tooShort = false, string state = "left", bool openWorld = false)
     {
         var row = (JsonObject)JsonNode.Parse(like.ToJsonString())!;
+        Assert.NotNull(like["way"]); // the engine sends way; the override below picks the row's own
         row["baseZone"] = zone; row["zone"] = zone; row["difficulty"] = 4; row["kind"] = kind; row["tooShort"] = tooShort; row["completed"] = completed;
-        row["start"] = start; row["zonedOut"] = zonedOut; row["state"] = state; row["boss"] = boss;
+        row["start"] = start; row["zonedOut"] = zonedOut; row["state"] = state; row["boss"] = boss; row["openWorld"] = openWorld; row["unknownZone"] = false;
+        row["way"] = kind == "raid" ? "raid" : openWorld ? "open" : completed ? "crawl" : "instance";
         row["wholeMinutes"] = whole; row["activeMinutes"] = active; row["idleMinutes"] = idle; row["afterMinutes"] = after; row["outsideMinutes"] = outside;
         return row;
     }
@@ -35,13 +37,15 @@ public sealed class VisitsPages : IAsyncLifetime
             Row(like, "Epsilon Ruins", null, 9, "2026-11-18T08:00:00", 9, 0, 0, 0, "2026-11-18T08:09:00"),
             Row(like, "Eta Cave", "leveling", 2, "2026-11-18T07:00:00", 2, 0, 0, 0, "2026-11-18T07:02:00", tooShort: true),
             Row(like, "Theta Vault", "farming", 12, "2026-11-18T06:00:00", 12, 0, 0, 0, null),
-            Row(like, "Iota Mine", "farming", 20, "2026-11-18T05:00:00", 20, 0, 0, 0, "2026-11-18T05:20:00", state: "paused"));
+            Row(like, "Iota Mine", "farming", 20, "2026-11-18T05:00:00", 20, 0, 0, 0, "2026-11-18T05:20:00", state: "paused"),
+            Row(like, "Lambda Rift", "grouped", 40, "2026-11-18T03:00:00", 40, 0, 0, 0, "2026-11-18T03:40:00"),
+            Row(like, "Kappa Woods", "leveling", 24, "2026-11-18T04:00:00", 24, 0, 0, 0, "2026-11-18T04:24:00", openWorld: true));
         Message = message;
         var opened = await PageRuns.AtOnce(h => h.Run("crawls",
             PageStep.Send(message), PageStep.Read("all"),
             PageStep.Click("#visitKindSeg button[data-v=\"raid\"]"), PageStep.Read("raids"),
-            PageStep.Click("#visitKindSeg button[data-v=\"none\"]"), PageStep.Read("not judged"),
-            PageStep.Click("#visitKindSeg button[data-v=\"farming\"]"), PageStep.Type("#q", "Alpha"), PageStep.Read("farming, searched")));
+            PageStep.Click("#visitKindSeg button[data-v=\"open\"]"), PageStep.Read("open world"),
+            PageStep.Click("#visitKindSeg button[data-v=\"instance\"]"), PageStep.Type("#q", "Alpha"), PageStep.Read("farming, searched")));
         Run = opened.Runs[0];
     }
 
@@ -57,8 +61,7 @@ public class VisitsPageTests(VisitsPages pages) : IClassFixture<VisitsPages>
     public void TheTabIsCalledVisits()
     {
         var text = pages.Run.At("all").Text("page-crawls");
-        Assert.Contains("Visits", text);
-        Assert.DoesNotContain("Crawls", text);
+        Assert.StartsWith("Visits Loot Relevels", Flat(text).TrimStart());     // the tab strip's own text: the tab is Visits, "Crawls" is a way button
         Assert.Contains("Alpha Keep", text);
     }
 
@@ -66,16 +69,17 @@ public class VisitsPageTests(VisitsPages pages) : IClassFixture<VisitsPages>
     public void TheKindsAreCountedFromWhatTheSearchAndTheBoxLetThrough()
     {
         var all = Flat(pages.Run.At("all").Text("visitKindSeg"));
-        Assert.Contains("All 8", all);     // the too-short visit is left out of All and of its kind while the box is ticked
+        Assert.Contains("All 10", all);     // the too-short visit is left out of All and of its kind while the box is ticked
         Assert.DoesNotContain("Eta Cave", pages.Run.At("all").Text("crawlTable"));
-        Assert.Contains("Leveling 1", all);
-        Assert.Contains("Farming 4", all);
+        Assert.Contains("Crawls 1", all);
+        Assert.Contains("Instances 6", all);
+        Assert.Contains("Open world 1", all);
         Assert.Contains("Raids 2", all);
-        Assert.Contains("Not judged 1", all);
-        Assert.DoesNotContain("Grouped", all);     // a kind with no visits is left out
+        Assert.DoesNotContain("Leveling", all);    // the buttons are the ways, not how a row is judged
+        Assert.DoesNotContain("Not judged", all);
         var searched = Flat(pages.Run.At("farming, searched").Text("visitKindSeg"));
         Assert.Contains("All 1", searched);
-        Assert.Contains("Leveling 1", searched);
+        Assert.Contains("Crawls 1", searched);
         Assert.DoesNotContain("Raids", searched);
     }
 
@@ -87,18 +91,18 @@ public class VisitsPageTests(VisitsPages pages) : IClassFixture<VisitsPages>
         Assert.Contains("Zeta Spire", raids);
         Assert.DoesNotContain("Alpha Keep", raids);
         Assert.DoesNotContain("Epsilon Ruins", raids);
-        Assert.Contains("2 of 9", pages.Run.At("raids").Text("crawlCount"));
-        var none = pages.Run.At("not judged").Text("crawlTable");
-        Assert.Contains("Epsilon Ruins", none);
-        Assert.DoesNotContain("Delta Sanctum", none);
-        Assert.Contains("In no pace or rate", pages.Run.At("not judged").Hover("visitKindSeg"));
+        Assert.Contains("2 of 11", pages.Run.At("raids").Text("crawlCount"));
+        var open = pages.Run.At("open world").Text("crawlTable");
+        Assert.Contains("Kappa Woods", open);
+        Assert.DoesNotContain("Delta Sanctum", open);
+        Assert.DoesNotContain("(open world)", open);     // Way says it now
     }
 
     [Fact]
     public void AChosenKindWithNoVisitsStaysAndTheTableSaysSo()
     {
         var run = pages.Run.At("farming, searched");
-        Assert.Contains("Farming 0", Flat(run.Text("visitKindSeg")));
+        Assert.Contains("Instances 0", Flat(run.Text("visitKindSeg")));
         Assert.Contains("No visits match.", run.Text("crawlTable"));
     }
 
@@ -142,7 +146,52 @@ public class VisitsPageTests(VisitsPages pages) : IClassFixture<VisitsPages>
         var raids = pages.Run.At("raids");
         Assert.Single(Regex.Matches(raids.Text("crawlTable"), "✓"));
         Assert.Contains("Its boss died: Lord Dread", raids.Hover("crawlTable"));
-        Assert.Contains("A raid never says so", raids.Hover("crawlTable"));
         Assert.Contains("No boss kill", raids.Text("crawlTable"));
+    }
+
+    [Fact]
+    public void TheWayColumnNamesHowEachZoneWasPlayed()
+    {
+        var all = pages.Run.At("all");
+        var table = Flat(all.Text("crawlTable"));
+        Assert.Contains("Way", table);
+        Assert.DoesNotContain(" Done ", table);
+        Assert.Matches(@"Alpha Keep.*Crawl ✓", Flat(RowOf(all, "Alpha Keep")));
+        Assert.Contains("Instance", RowOf(all, "Beta Hollow"));
+        Assert.Contains("Open world", RowOf(all, "Kappa Woods"));
+        Assert.Contains("Raid ✓", RowOf(all, "Delta Sanctum"));
+        var zeta = RowOf(all, "Zeta Spire");
+        Assert.Contains("Raid", zeta);
+        Assert.DoesNotContain("✓", zeta);
+        Assert.Contains("Its boss died: Lord Dread", all.Hover("crawlTable"));
+        Assert.Contains("a crawl left before it completed", all.Hover("crawlTable"));
+    }
+
+    [Fact]
+    public void TheVerdictCellStartsWithHowTheRowWasJudged()
+    {
+        var all = pages.Run.At("all");
+        Assert.Contains("Leveling ·", RowOf(all, "Alpha Keep"));
+        Assert.Contains("Farming ·", RowOf(all, "Beta Hollow"));
+        var none = RowOf(all, "Epsilon Ruins");
+        Assert.DoesNotContain("Leveling", none);
+        Assert.DoesNotContain("Farming", none);
+        Assert.DoesNotContain("too short", none);
+        Assert.Contains("not judged", none);
+        Assert.Contains("In no pace or rate.", all.Hover("crawlTable"));
+        Assert.Contains("Grouped ·", RowOf(all, "Lambda Rift"));
+        var raid = RowOf(all, "Delta Sanctum");
+        Assert.DoesNotContain("Leveling", raid);
+        Assert.DoesNotContain("Farming", raid);
+        Assert.DoesNotContain("Grouped", raid);
+    }
+
+    private static string RowOf(PageRun run, string zone)
+    {
+        var table = run.Text("crawlTable");
+        var at = table.IndexOf(zone, StringComparison.Ordinal);
+        Assert.True(at >= 0, zone);
+        var next = table.IndexOf('\n', at);
+        return next < 0 ? table[at..] : table[at..next];
     }
 }

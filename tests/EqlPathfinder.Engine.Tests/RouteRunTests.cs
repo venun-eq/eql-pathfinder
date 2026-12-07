@@ -11,7 +11,7 @@ public class RouteRunTests
     {
         for (int L = from; L < to; L++)
             yield return new RouteCell(L, difficulty, place, (minutesAt?.Invoke(L) ?? minutes) / 60, 60, 5, 0, 1)
-            { RunHours = runMinutes / 60, RunLevels = runMinutes == null ? null : runLevels };
+            { RunHours = runMinutes / 60, RunLevels = runMinutes == null ? null : runLevels, ClearHours = runMinutes / 60, ClearLevels = runMinutes == null ? null : runLevels };
     }
 
     private static RouteModel Model(params IEnumerable<RouteCell>[] places) => new(places.SelectMany(p => p).ToList());
@@ -102,7 +102,7 @@ public class RouteRunTests
     public void TheTokenTotalIsTheSumOfWhatEachPlaceAddedWhenFitted()
     {
         var model = Model(At("Plane of Hate D0", 0, 6, 10, 21, minutesAt: L => L == 15 ? 12 : 6), At("Nagafen's Lair D2", 2, 30, 10, 21, 10),
-            At("Plane of Fear D3", 3, 30, 10, 21, 8, runLevels: 0.4), At("Plane of Sky D0", 0, 7, 10, 21));
+            At("Plane of Fear D3", 3, 30, 10, 21, 8, runLevels: 0.4), At("Plane of Sky D0", 0, 7, 10, 21, 6));
         var route = model.Shape(Fastest() with { MinutesPerMove = 4, TokenPlaces = ["Nagafen's Lair", "Plane of Fear", "Plane of Sky"], TokenStillNeeded = 3 });
         Assert.Equal(3, route.TokenFits.Count);
         Assert.Equal(route.TokenFits.Sum(f => f.ExtraHours), route.TokenExtraHours!.Value, 9);
@@ -135,20 +135,20 @@ public class RouteRunTests
     }
 
     [Fact]
-    public void APlaceWithNoRunTimeAnywhereIsPlacedOnAWholeLevelAsBefore()
+    public void APlaceWithNoFinishedClearAnywhereIsLeftUnpriced()
     {
         var route = Lair(withRunData: false).Shape(Fastest() with { TokenPlaces = ["Nagafen's Lair"], TokenStillNeeded = 1 });
         Assert.Empty(route.Plan.Runs);
-        Assert.Contains(route.Plan.Steps, s => s.Cell.Place == "Nagafen's Lair D2");
-        Assert.Null(Assert.Single(route.TokenFits).Run);
-        Assert.Equal(30 - 12, route.TokenExtraHours!.Value * 60, 6);                  // a whole slow level in place of the 12-minute one
+        Assert.DoesNotContain(route.Plan.Steps, s => s.Cell.Place == "Nagafen's Lair D2");   // never a level's time for a token: no finished clear, no place (token-run-full-clear)
+        Assert.Empty(route.TokenFits);
+        Assert.Equal(0, route.TokenExtraHours ?? 0);
     }
 
     [Theory]
     [InlineData(0.7, "70% of a level")]
     [InlineData(0.04, "10% of a level")]
-    [InlineData(0.96, "1 level")]
-    [InlineData(1.34, "1.3 levels")]
+    [InlineData(0.96, "90% of a level")]
+    [InlineData(0.95, "90% of a level")]
     public void ARunsXpIsSaidTheWayTheGamesBarShowsIt(double levels, string words) => Assert.Equal(words, RouteShape.ShareWords(levels));
 
 
@@ -188,7 +188,8 @@ public class RouteRunTests
         Assert.Equal(Tracking.Expansions.All[0].TokenPlaces, ReincToken.ListOn(day, notOwned));
         var progress = ReincToken.Of([], [], day, notOwned);
         Assert.Equal(8, progress.Missing.Count);
-        var route = Lair().Shape(Fastest() with { TokenPlaces = progress.Missing, TokenStillNeeded = 1 });
+        var model = Model(At("Plane of Hate D0", 0, 6, 10, 21, 5, minutesAt: L => L == 15 ? 12 : 6), At("Nagafen's Lair D2", 2, 30, 10, 21, 10));   // Hate has a clear of yours too, which its levels on the route cover
+        var route = model.Shape(Fastest() with { TokenPlaces = progress.Missing, TokenStillNeeded = 1 });
         Assert.Contains(Assert.Single(route.TokenFits).Place, Tracking.Expansions.All[0].TokenPlaces!);   // one of Classic's 8: the route already plays Hate, so the cheapest fit is Hate
         Assert.Equal("Plane of Hate", route.TokenFits[0].Place);
     }

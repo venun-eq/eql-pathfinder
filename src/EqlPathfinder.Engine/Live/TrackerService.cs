@@ -74,16 +74,26 @@ public sealed partial class TrackerService : IDisposable
         _engine = NewEngine(_checkpoint.State.Character.Length > 0 ? _checkpoint.State : null);
         // An older checkpoint has no reincarnation times yet; it keeps its counts until the rebuild re-reads them.
         if (!NeedsRebuild) _engine.State.Roster.Apply(options.EnteredCounts);
-        _history.AddRange(store.RecentVisits(logs.Key, 100_000));
-        _highTier.AddRange(store.HighTierDrops(logs.Key, 25));
+        LoadStored();
         if (Path.GetDirectoryName(logs.LivePath) is { Length: > 0 } logDir && Path.GetDirectoryName(logDir) is { Length: > 0 } gameDir)
             _watch = new LoadoutWatch(gameDir, logDir, logs.Name, logs.Server);
-        foreach (var (id, x) in store.PartyKillsByVisit(logs.Key)) _party[id] = x;
         var install = GameData.InstallDirFromLogs(Path.GetDirectoryName(logs.LivePath)!);
         Passives = install != null ? GameData.LoadReincarnationPassives(install) : new();
         // 38 MB: read in the background; the Plan names what each class did once it's there.
         _spellClasses = install != null ? Task.Run(() => GameData.LoadSpellClasses(install)) : Task.FromResult(new Dictionary<string, int>());
     }
+
+    /// <summary>What memory holds from the store: visits, the high-tier drops and the party kills.</summary>
+    private void LoadStored()
+    {
+        lock (_historyLock) { _history.Clear(); _party.Clear(); _history.AddRange(_store.RecentVisits(_logs.Key, 100_000)); }
+        _highTier.Clear();
+        _highTier.AddRange(_store.HighTierDrops(_logs.Key, 25));
+        foreach (var (id, x) in _store.PartyKillsByVisit(_logs.Key)) _party[id] = x;
+    }
+
+    /// <summary>The lowest reader version of the rows kept when their log lines were gone (<see cref="Checkpoint.KeptFrom"/>), or null.</summary>
+    public int? KeptFrom => _checkpoint.KeptFrom;
 
     public CharacterLogs Logs => _logs;
     /// <summary>A whole history is stored. False while a read is running or after it stopped, though one file's offset is already in.</summary>
@@ -194,15 +204,44 @@ public sealed partial class TrackerService : IDisposable
             var clock = Stopwatch.StartNew();
             try
             {
-                lock (_storeLock) _store.Reset(_logs.Key);
-                lock (_historyLock) { _history.Clear(); _party.Clear(); }
-                _highTier.Clear();
+                var files = _logs.Files.Count > 0 ? _logs.Files.ToList() : [_logs.LivePath];
+                // history-kept: a re-read replaces what's stored only when the logs still hold all of it.
+                bool covered;
+                lock (_storeLock) covered = LogCoverage.Holds(files, (a, b) => _store.AnyRowsBetween(_logs.Key, a, b));
+                DateTime? lastEnd = null;
+                if (!covered)
+                {
+                    Checkpoint? stored;
+                    lock (_storeLock) { stored = _store.LoadCheckpoint(_logs.Key); LoadStored(); }
+                    if (stored is { Offsets.Count: > 0 } && stored.State.Character.Length > 0)
+                    {
+                        if (stored.State.Version < EngineState.CurrentVersion) stored.KeptFrom = Math.Min(stored.KeptFrom ?? int.MaxValue, stored.State.Version);
+                        if (stored.State.Version < 30) stored.State.SeedClassXp();   // the one number of before becomes the trio's classes' place (per-character-xp)
+                        stored.State.Version = EngineState.CurrentVersion;
+                        stored.ReadWith = Ownership.Key(_options.Expansions);
+                        _checkpoint = stored;
+                        _engine = NewEngine(stored.State);
+                        _engine.State.Roster.Apply(_options.EnteredCounts);
+                        _journeys = null; _trio = null; _revision++;
+                        _importFailed = false;
+                        SaveCheckpoint();
+                        _importPercent = 100;
+                        progress?.Report(100);
+                        return;
+                    }
+                    lock (_storeLock) lastEnd = _store.LatestRowTime(_logs.Key);   // no checkpoint: only the lines after what is stored are added
+                }
+                else
+                {
+                    lock (_storeLock) _store.Reset(_logs.Key);
+                    lock (_historyLock) { _history.Clear(); _party.Clear(); }
+                    _highTier.Clear();
+                }
                 _checkpoint = new Checkpoint { ReadWith = Ownership.Key(_options.Expansions) };   // the list as the read starts, saved with its last commit
                 _engine = NewEngine(null);
+                WatchLoadout();   // this build's row for the slot on now times the newest stale row in the replay, so it is stored first
                 QueueLoadoutRows();   // the swaps seen so far, replayed among the lines by their times (Reset leaves them)
-                var files = _logs.Files.Count > 0 ? _logs.Files.ToList() : [_logs.LivePath];
                 long total = files.Sum(SafeLength), done = 0;
-                DateTime? lastEnd = null;
                 foreach (var f in files)
                 {
                     long fileDone = done;
@@ -216,12 +255,13 @@ public sealed partial class TrackerService : IDisposable
                     long end = _engine.ReadFile(f, 0, p, ct);
                     _checkpoint.Offsets[f] = end;
                     done += SafeLength(f);
-                    lastEnd = _engine.State.LastTime;
+                    lastEnd = _engine.State.LastTime ?? lastEnd;   // a file wholly skipped moves nothing
                 }
                 _checkpoint.LiveStart = File.Exists(_logs.LivePath) ? LiveStartOf(_logs.LivePath) : null;
                 _engine.Flush();
                 _engine.State.Roster.Apply(_options.EnteredCounts);
                 _journeys = null;
+                _trio = null;
                 _revision++;
                 _importFailed = false;
                 SaveCheckpoint();
@@ -244,9 +284,11 @@ public sealed partial class TrackerService : IDisposable
         bool any = false;
         try
         {
-            foreach (var x in _watch.Poll(DateTime.Now))
+            List<LoadoutSighting> seen;
+            lock (_watch) seen = _watch.Poll(DateTime.Now);   // the watch isn't safe from two threads: a read polls it too, before it queues the rows
+            foreach (var x in seen)
             {
-                lock (_storeLock) _store.AddLoadoutEvent(_logs.Key, x.Time, x.Kind, x.Slot);
+                lock (_storeLock) _store.AddLoadoutEvent(_logs.Key, x.Time, x.Kind, x.Slot, x.Timed);
                 any = true;
             }
         }
@@ -262,10 +304,10 @@ public sealed partial class TrackerService : IDisposable
     private void QueueLoadoutRows()
     {
         _loadoutRowsChecked = true;
-        List<(long Id, DateTime Time, string Kind, int Slot)> rows;
+        List<(long Id, DateTime Time, string Kind, int Slot, string? Timed)> rows;
         lock (_storeLock) rows = _store.LoadoutEventsAfter(_logs.Key, _engine.State.LoadoutRow);
         foreach (var r in rows)
-            _engine.Queue(r.Id, r.Kind == "swap" ? new LoadoutSwapped(r.Time, r.Slot) : new LoadoutClassesChanged(r.Time));
+            _engine.Queue(r.Id, r.Kind == "swap" ? new LoadoutSwapped(r.Time, r.Slot, r.Timed) : new LoadoutClassesChanged(r.Time));
     }
 
     private static DateTime? LiveStartOf(string f) { try { return LogReader.FirstTime(f); } catch (IOException) { return null; } }

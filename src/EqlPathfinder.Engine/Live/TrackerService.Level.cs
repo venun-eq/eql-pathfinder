@@ -24,8 +24,25 @@ public sealed partial class TrackerService
     }
 
 
+    /// <summary>The place inside the level, chest counted: the one answer (<see cref="Tracker.PlaceInLevel"/>) every page, the overlay and the route read.</summary>
+    public LevelPlace? PlaceInLevel() => _engine.Tracker.PlaceInLevel(CapNow);
+
+    /// <summary>What the trio on is (<see cref="Tracker.TrioState"/>), the one answer Home's bar, its (i) and the overlay's level row read: sure, best effort or unknown.</summary>
+    public TrioNow TrioNow => _engine.Tracker.TrioState();
+
+    /// <summary>The journeys with the place inside the level on the relevel the loadout plays (set every call: the place moves with each kill, the journeys are kept).</summary>
+    private List<Journey> WithPlace(List<Journey> journeys)
+    {
+        if (PlaceInLevel() is not { } place) return journeys;
+        int at = journeys.FindIndex(j => j.LoadoutLevel == place.Whole);
+        if (at < 0) return journeys;
+        var list = journeys.ToList();
+        list[at] = list[at] with { Place = place };
+        return list;
+    }
+
     /// <summary>The relevel on now, HomeState's pick (one with no crawl yet included).</summary>
-    private HomeNow HomeOn(List<Journey> journeys) { var s = _engine.State; return HomeState.Of(s.Level, s.Trio, s.Race, CapNow, s.Roster, journeys, s.Loadout, _options.Expansions); }
+    private HomeNow HomeOn(List<Journey> journeys) { var s = _engine.State; return HomeState.WithTrio(HomeState.Of(s.Level, s.Trio, s.Race, CapNow, s.Roster, journeys, s.Loadout, _options.Expansions), TrioNow); }
     private HomeRelevel? RelevelOn(List<Journey> journeys) => HomeOn(journeys).Now;
 
     /// <summary>The level the open relevel is at (a relevel not played yet: the one HomeState gives it), else the loadout's: where Ask and the route start.</summary>

@@ -12,7 +12,7 @@ namespace EqlPathfinder.Engine.Analysis;
 /// <param name="With">"either" (default), "solo" or "group".</param>
 public sealed record AskQuery(string? Q, int? From, int? To, string? Goal, int? At, string? Scope, string? Diff, string? Where = null, string? With = null);
 
-/// <summary>Loot in T5-eq, apart: motes, and fragments counted as 1× a same-tier mote; all of it, and above T5.</summary>
+/// <summary>Loot in Major-eq, apart: motes, and fragments counted as 1× a same-tier mote; all of it, and above Major.</summary>
 public sealed record LootParts(double MoteT5, double MoteHighTierT5, double FragmentT5, double FragmentHighTierT5);
 
 /// <summary>
@@ -43,6 +43,9 @@ public sealed record LevelingSegment(string Place, string Zone, int? Difficulty,
     /// <summary>The visit it came from (null for an open-world hunt).</summary>
     public string? VisitId { get; init; }
 
+    /// <summary>The visit's Fight DPS when the meter's count of its fighting time gave one (<see cref="VisitStats.FightDps"/>, null for a visit counted the older way): what <see cref="FightUsual"/> is the median of.</summary>
+    public double? FightDps { get; init; }
+
     /// <summary>The levels from kills alone: <see cref="Levels"/> without a crawl's completion XP, which lands at the end.</summary>
     public double KillLevels { get; init; }
 
@@ -70,7 +73,7 @@ public sealed record LevelingSegment(string Place, string Zone, int? Difficulty,
     public static LevelingSegment From(VisitStats v, int rank = 0, double partyShare = 0) => new(v.OpenWorld ? OpenPlace(v.BaseZone) : PlaceName(v.BaseZone, v.Difficulty), ZoneName(v.BaseZone),
         v.Difficulty, v.Start, v.LevelStart, v.ActiveMinutes, v.LevelsGained, v.T5, v.HighTierT5, v.Fragments, v.Kills, v.Deaths, v.Dps ?? 0, rank,
         v.OpenWorld ? "open world" : v.Difficulty != null ? "crawl" : "instance", partyShare, v.Trio)
-    { XpKills = v.XpKills, VisitId = v.Id, KillLevels = v.KillLevels, Completed = v.Completed, Refunded = v.Refunded, Ended = v.State is "finished" or "left", Raid = v.Raid, Boss = v.Boss };
+    { FightDps = v.FightOldCount ? null : v.FightDps, XpKills = v.XpKills, VisitId = v.Id, KillLevels = v.KillLevels, Completed = v.Completed, Refunded = v.Refunded, Ended = v.State is "finished" or "left", Raid = v.Raid, Boss = v.Boss };
 
     /// <summary>An open-world hunt (no damage is kept outside instances, so its damage per second is unknown).</summary>
     public static LevelingSegment OpenWorld(FieldStretch f, int rank, string? trio, double t5, double highTierT5, int fragments, int deaths) =>
@@ -96,7 +99,7 @@ public sealed record LevelingSegment(string Place, string Zone, int? Difficulty,
     public double XpMultiplier => XpAt(LevelStart ?? 1);
 
     /// <summary>Played in a group: most of its kills gave party experience.</summary>
-    public bool Grouped => PartyShare >= 0.5;
+    public bool Grouped => PlayFacts.IsGrouped(PartyShare);
 
     /// <summary>The segments a question's Where and With ask for.</summary>
     public static IEnumerable<LevelingSegment> Filter(IEnumerable<LevelingSegment> all, string? where, string? with) => all.Where(s =>
@@ -105,7 +108,7 @@ public sealed record LevelingSegment(string Place, string Zone, int? Difficulty,
 }
 
 /// <summary>
-/// Minutes per level at each level 1–49 in one place at rank 0 (null = never leveled there), the T5-eq per hour looted
+/// Minutes per level at each level 1–49 in one place at rank 0 (null = never leveled there), the Major-eq per hour looted
 /// while leveling there, how many visits covered each level, and when it was last played at each level. Recent visits
 /// weigh more (<see cref="AskData.HalfLifeDays"/>).
 /// </summary>
@@ -126,6 +129,16 @@ public sealed record PlaceLevels(string Place, double?[] Minutes, double[] T5Per
         foreach (var l in new[] { level, level - 1, level + 1 })
             if (Runs != null && l >= 1 && l <= Runs.Minutes.Length && Runs.Minutes[l - 1] > 0) return (Runs.Minutes[l - 1], Runs.Levels[l - 1]);
         return null;
+    }
+
+    /// <summary>Your finished crawl nearest this level, however far (the lower level first on a tie); null with none. A token run is one whole clear (docs/specs/token-run-full-clear.md).</summary>
+    public (double Minutes, double Levels)? ClearNear(int level)
+    {
+        if (Runs == null) return null;
+        int best = 0;
+        for (int l = 1; l <= Runs.Minutes.Length; l++)
+            if (Runs.Minutes[l - 1] > 0 && (best == 0 || Math.Abs(l - level) < Math.Abs(best - level))) best = l;
+        return best == 0 ? null : (Runs.Minutes[best - 1], Runs.Levels[best - 1]);
     }
 
     /// <summary>Per-level extra rates when present in the source (local logs or schema 2+ community files).</summary>
@@ -276,7 +289,7 @@ public sealed class AskData
     /// </param>
     /// <param name="drift">Scale each visit's time to the player's pace now (<see cref="PaceDrift"/>).</param>
     public static AskData From(IEnumerable<LevelingSegment> visits, DateTime patch, DateTime? now = null, double halfLifeDays = HalfLifeDays,
-        int minDifficulties = 2, bool drift = true, bool onlyWithRate = false)
+        int minDifficulties = 2, bool drift = true, bool onlyWithRate = false, IEnumerable<LevelingSegment>? clears = null)
     {
         // Visits below a zone's gate happened before it existed: they'd offer a place nobody can enter at that level now.
         var usable = Usable(visits);
@@ -288,7 +301,7 @@ public sealed class AskData
         // Rank only visits that have a valid rate (Rates.Has); track unrated visits separately so the UI can report exclusions.
         var ranked = onlyWithRate ? usable.Where(v => Rates.Has(v.Completed, v.Kills)).ToList() : usable;
         var unrated = onlyWithRate ? usable.Where(v => !Rates.Has(v.Completed, v.Kills)).ToList() : [];
-        var places = Levels(ranked, W);
+        var places = Levels(ranked, W, clears == null ? null : Usable(clears));
         var placesSincePatch = Levels(ranked.Where(v => v.Start >= patch), W);
 
         var placed = ranked.Where(v => v.LevelStart != null).ToList();   // every source: crawls, other instances, the open world
@@ -326,7 +339,7 @@ public sealed class AskData
     /// <summary>The visits Ask can use, one rule for <see cref="From"/> and <see cref="PlacesAsOf"/>: <see cref="Samples.MinActiveMinutes"/>, and not below a zone's gate.</summary>
     private static List<LevelingSegment> Usable(IEnumerable<LevelingSegment> visits) => visits.Where(IsUsable).ToList();
 
-    private static bool IsUsable(LevelingSegment v) => v.ActiveMinutes >= Samples.MinActiveMinutes && (v.LevelStart is not { } ls || ZoneGates.Open(v.Place, ls));
+    internal static bool IsUsable(LevelingSegment v) => v.ActiveMinutes >= Samples.MinActiveMinutes && (v.LevelStart is not { } ls || ZoneGates.Open(v.Place, ls));
 
     /// <summary>Whether a visit is in a count beside an Ask number: usable, and with a rate (<see cref="Rates.Has"/>). What the places, bands and sources count.</summary>
     public static bool Counts(LevelingSegment v) => IsUsable(v) && Rates.Has(v.Completed, v.Kills);
@@ -352,7 +365,7 @@ public sealed class AskData
     /// Each leveling visit's active minutes (at rank 0), loot, deaths, kills and damage, spread evenly over the levels it
     /// covered, weighted by age; then each place's rates level by level.
     /// </summary>
-    private static List<PlaceLevels> Levels(IEnumerable<LevelingSegment> visits, Func<LevelingSegment, double> weight)
+    private static List<PlaceLevels> Levels(IEnumerable<LevelingSegment> visits, Func<LevelingSegment, double> weight, IEnumerable<LevelingSegment>? clears = null)
     {
         var cells = new Dictionary<string, Cells>();
         foreach (var v in visits.Where(v => v.LevelStart is >= 1 && v.LevelStart <= BarCount && v.Levels > 0.05))
@@ -383,6 +396,14 @@ public sealed class AskData
                 left -= part;
             }
         }
+        // Finished crawls the speed numbers leave out (DDD did the damage then) still say how long the clear is: they join only the clears, at their raw minutes (no pace drift: the player's own clock then).
+        foreach (var v in clears ?? [])
+            if (v.Completed && v.Difficulty != null && v.LevelStart is >= 1 && v.LevelStart <= BarCount && v.Levels > 0.05)
+            {
+                if (!cells.TryGetValue(v.Place, out var c)) cells[v.Place] = c = new Cells();   // a place whose only play is the left-out clear still has its clear
+                (c.RunMin[v.LevelStart.Value] ??= []).Add(v.ActiveMinutes);
+                (c.RunLv[v.LevelStart.Value] ??= []).Add(v.Levels * v.XpAt(v.LevelStart.Value));
+            }
         return cells.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
         {
             var c = kv.Value;
@@ -399,7 +420,7 @@ public sealed class AskData
                     Per(L => PerHour(c.Deaths, L)), Per(L => c.MinA[L] > 0 ? Math.Round(c.Kills[L] / c.MinA[L], 2) : 0),
                     Per(L => c.DpsDen[L] > 0 ? Math.Round(c.DpsNum[L] / c.DpsDen[L]) : 0)),
             };
-        }).Where(p => p.Minutes.Any(m => m != null)).ToList();
+        }).Where(p => p.Minutes.Any(m => m != null) || p.Runs != null).ToList();
     }
 
     private static double Median(List<double>? xs)
@@ -491,15 +512,6 @@ public static class Ask
         public int Levels => To - From;
     }
 
-    /// <summary>
-    /// Prior weight (in equivalent local visits) for community data when blending with local history:
-    /// 1 local visit gets 50% weight, 4 local visits get 80%, and unplayed places use community data alone (docs/ask-backtest.md).
-    /// </summary>
-    public const double PoolVisits = 1;
-
-    /// <summary>Your part of a place's time when both have it: your visits against <see cref="PoolVisits"/>.</summary>
-    public static double MineShare(int visits) => visits / (visits + PoolVisits);
-
     /// <summary>One level of a chain: the place, its minutes (yours and theirs together), and each side's own.</summary>
     private sealed record Step(int L, string P, double M, int N, double T5, DateTime? Last, double? Me, double? Them, double Z, double Cost);
 
@@ -511,7 +523,7 @@ public static class Ask
     /// <summary>
     /// The best place at each level from <paramref name="from"/> to <paramref name="to"/>, as one chain: a place change costs
     /// <see cref="SwitchMinutes"/>. Counting motes, a place gets credit for the farming time its motes save at
-    /// <paramref name="farmRate"/> T5-eq/h (minutes × (1 − its T5-eq/h ÷ farm rate)), the same trade the Goal setting makes.
+    /// <paramref name="farmRate"/> Major-eq/h (minutes × (1 − its Major-eq/h ÷ farm rate)), the same trade the Goal setting makes.
     /// Times are at rank 0 in the data and scaled here by <paramref name="xpMultiplier"/>, the XP the levels need for the
     /// trio being leveled. With <paramref name="pool"/> (the players who share), places only they have played join, and a
     /// place both have is read as yours and theirs together (<see cref="PoolVisits"/>).
@@ -535,7 +547,7 @@ public static class Ask
                 var p = mine.GetValueOrDefault(name);
                 LevelWindow? a = p?.Window(L), b = theirs.GetValueOrDefault(name)?.Window(L);
                 if (a == null && b == null) return null;
-                double z = a == null ? 0 : b == null ? 1 : MineShare(a.Visits);
+                double z = a == null ? 0 : b == null ? 1 : RouteModel.OwnWeight(a.Visits, b.Visits);
                 double m = (z * (a?.Minutes ?? 0) + (1 - z) * (b?.Minutes ?? 0)) * xpMultiplier.At(L);
                 double t5 = z * (a?.T5PerHour ?? 0) + (1 - z) * (b?.T5PerHour ?? 0);
                 bool thin = b == null && (!a!.Exact || p!.CrawlsAt(L) < 2);
@@ -686,7 +698,7 @@ public static class Ask
             : d.Bands.Where(b => b.Band == AskData.BandOf(level, c) && b.SincePatch == sincePatch && ZoneGates.Open(b.Place, level));
     }
 
-    /// <summary>Mote farms at a level, most T5-eq per hour first (places that looted almost nothing, or rest on too little, are left out). <paramref name="cap"/> is the asker's (null: the lowest cap holding the level).</summary>
+    /// <summary>Mote farms at a level, most Major-eq per hour first (places that looted almost nothing, or rest on too little, are left out). <paramref name="cap"/> is the asker's (null: the lowest cap holding the level).</summary>
     public static List<BandStat> Farms(AskData d, int level, bool sincePatch, int? cap = null) =>
         RowsAt(d, level, sincePatch, cap).Where(b => b.T5PerHour >= 1 && Enough(d, b)).OrderByDescending(b => b.T5PerHour).ToList();
 

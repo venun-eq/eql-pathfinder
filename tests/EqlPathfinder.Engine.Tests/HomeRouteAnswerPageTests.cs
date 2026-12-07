@@ -30,6 +30,7 @@ public sealed class HomeRouteAnswerPages : IAsyncLifetime
         toGo["hours"] = ToGoHours;
         toGo["t5"] = 777.0;
         toGo["strip"]!.AsArray()[0]!["place"] = FirstBox;
+        toGo["first"]!.AsArray()[0]!["place"] = FirstBox;   // Up next names the first two stops unjoined (RouteAnswer.First), not the strip
         var projection = toGo["projection"]!.AsArray();
         projection[^1]!["hours"] = (double)projection[0]!["hours"]! + ToGoHours;
         clicked["reinc"]!["bandHome"]!["offRoute"] = new JsonObject
@@ -47,7 +48,10 @@ public sealed class HomeRouteAnswerPages : IAsyncLifetime
         back["route"]!["fromHere"] = new JsonObject { ["choice"] = "fastest", ["level"] = 41, ["words"] = "Fastest from 41" };
         // docs/specs/even-and-durations.md: the verdict 50 s ahead and 52 min played, a stretch 95 min behind, the engine's word with each.
         var verdict = drawn["reinc"]!["bandHome"]!["verdict"]!.AsObject();
-        verdict["aheadMinutes"] = 50.0 / 60; verdict["way"] = "ahead"; verdict["hours"] = 52.0 / 60;
+        verdict["aheadMinutes"] = -77.0; verdict["way"] = "behind"; verdict["hours"] = 9.5;   // bandHome says something else: the hero must not draw it
+        // The hero's verdict is the race's own (typical-like-for-like: levelRaceHome.verdict, History's too): set there, the page must draw these and no other.
+        var raced = drawn["reinc"]!["levelRaceHome"]!["verdict"]!.AsObject();
+        raced["aheadMinutes"] = 50.0 / 60; raced["way"] = "ahead"; raced["hours"] = 52.0 / 60;
         verdict["stretches"] = new JsonArray(new JsonObject
         {
             ["place"] = "Hate",
@@ -65,10 +69,10 @@ public sealed class HomeRouteAnswerPages : IAsyncLifetime
         });
         var opened = await PageRuns.AtOnce(
             h => h.Run("home", PageStep.Send(drawn), PageStep.Read("shown")),
-            h => h.Run("home", PageStep.Send(clicked), PageStep.Read("notice"), PageStep.Click("#homeOffRoute [data-offroute=fastest]")));
+            h => h.Run("home", PageStep.Send(clicked), PageStep.Read("notice"), PageStep.Click("#homeHero [data-offroute=fastest]")));
         (Drawn, Clicked) = (opened.Runs[0], opened.Runs[1]);
         var more = await PageRuns.AtOnce(
-            h => h.Run("home", PageStep.Send(motes), PageStep.Read("notice"), PageStep.Click("#homeOffRoute [data-offroute=mostMotes]")),
+            h => h.Run("home", PageStep.Send(motes), PageStep.Read("notice"), PageStep.Click("#homeHero [data-offroute=mostMotes]")),
             h => h.Run("home", PageStep.Send(back), PageStep.Read("shown"), PageStep.Click("[data-from-here-end]")));
         (Motes, Back) = (more.Runs[0], more.Runs[1]);
     }
@@ -82,7 +86,7 @@ public class HomeRouteAnswerPageTests(HomeRouteAnswerPages pages) : IClassFixtur
     [Fact]
     public void HomeDrawsTheAnswersHoursAndFirstBox()
     {
-        Assert.Contains("≈ 12.3 h to go on your route", Drawn("homeHero"));
+        Assert.Contains("≈ 12.3 h to 50", Drawn("homeHero"));
         var up = Drawn("upNext");
         Assert.Contains("in ≈ 12.3 active hours on your route", up);
         Assert.Contains("Next: " + HomeRouteAnswerPages.FirstBox, up);
@@ -118,14 +122,17 @@ public class HomeRouteAnswerPageTests(HomeRouteAnswerPages pages) : IClassFixtur
         var hero = Drawn("homeHero");
         Assert.Contains("1 min ahead of your usual", hero);
         Assert.DoesNotContain("Even with your usual", hero);
-        Assert.Contains("52 min played at the levels that have a usual", hero);
+        Assert.DoesNotContain("behind your usual", hero);   // bandHome's own verdict (77 min behind, 9.5 h) is not read
+        Assert.DoesNotContain("77 min", hero);
+        // The beta's race by levels names the levels (relevel-race-by-levels): "52 min from 35 to 36", not "at the levels that have a usual".
+        Assert.Contains("52 min from 35 to 36.", hero);
         var side = Regex.Replace(Drawn("homeSide"), @"\s+", " ");
         Assert.Contains("+1.6 h", side);
         Assert.DoesNotContain("+95 min", side);
     }
 
     [Fact]
-    public void TheOffRouteNoticeReadsDecimalHoursFromAnHour() => Assert.Contains("(1.5 h, 2 crawls)", pages.Clicked.At("notice").Text("homeOffRoute"));
+    public void TheOffRouteNoticeReadsDecimalHoursFromAnHour() => Assert.Contains("(1.5 h, 2 crawls)", pages.Clicked.At("notice").Text("homeHero"));
 
     private string Drawn(string id) => pages.Drawn.Text(id);
 }

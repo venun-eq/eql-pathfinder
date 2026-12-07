@@ -12,7 +12,7 @@
     <StartupObject>EqlPathfinder.App.Program</StartupObject>
     <ApplicationIcon>Assets\pathfinder.ico</ApplicationIcon>
     <Product>EQL Pathfinder</Product>
-    <Version>0.11.0-beta.1</Version>
+    <Version>1.2.1-beta.1</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 

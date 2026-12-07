@@ -178,7 +178,7 @@ public class KillsAtCapTests
         Assert.Equal(1, v.Kills);
         var k = Assert.Single(s.Kills);
         Assert.Equal(3.0, k.Percent, 3);
-        Assert.Equal(5.5, e.State.KillPercentInLevel, 3);   // the reward still fills the bar: a crawl's completion XP is sized from it
+        Assert.Equal(5.5, e.State.Segment!.Steps.Where(x => x.Kind == "xp").Sum(x => x.Percent), 3);   // the reward still fills the bar: a crawl's completion XP is sized from it
     }
 
     [Fact]

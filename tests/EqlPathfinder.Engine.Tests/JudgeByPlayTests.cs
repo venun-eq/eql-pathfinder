@@ -53,7 +53,7 @@ public class JudgeByPlayTests
     [Fact]
     public void FarmingIsJudgedByTheT5PerHourOfYourSameKindAtThatPlace()
     {
-        // Your usual: 10 T5-eq in 15 minutes = 40 an hour, five times.
+        // Your usual: 10 Major-eq in 15 minutes = 40 an hour, five times.
         var usual = Enumerable.Range(0, 5).Select(_ => Seg()).ToList();
         var more = FarmPace.For(Seg(t5: 13.1), usual, Default, 50);
         Assert.Equal("more", more.Verdict);
@@ -103,7 +103,7 @@ public class JudgeByPlayTests
     [Fact]
     public void AFarmingVisitIsJudgedOnlyAgainstTheVisitsBeforeIt()
     {
-        // 40 T5-eq an hour five times, then this visit at 52 (+30%), then five at 80 an hour that hadn't happened yet.
+        // 40 Major-eq an hour five times, then this visit at 52 (+30%), then five at 80 an hour that hadn't happened yet.
         var earlier = Enumerable.Range(0, 5).Select(_ => Seg()).ToList();
         var run = Seg(t5: 13);
         var later = Enumerable.Range(0, 5).Select(_ => Seg(t5: 20)).ToList();

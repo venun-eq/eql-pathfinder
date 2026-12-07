@@ -36,6 +36,10 @@ question and your recommendation in your report. Commit: "Decisions: <title>".
    the code. Then the modeling rules, two things at once, everyone else, privacy, whether anything it runs could
    reach the real app or its data, and a simpler way. For a change to the pipeline itself, engineering.md has
    three more questions.
+   - **Each number has one owner.** For each number or fact in the diff, name the engine member that owns it (the
+     spec's "Readers" line, docs/model.md). A second formula for an owned fact is folded into its owner, and a page
+     that picks between two sources, takes the top of a sorted list, finds, sums or subtracts to get what it shows
+     is given that value by the engine. Both are must fix.
 3. **Only this change.** What you saw that it didn't cause is at most three lines in `docs/debt.md`, committed
    ("Debt: ..."), and the findings keep to what this change caused. Ask for a debt line to be paid in this branch
    only when leaving it makes this change wrong.
@@ -50,6 +54,11 @@ wrong, and the fix, in two lines at most. Finding nothing is a fine answer.
 ## Limits
 
 - **About 20 steps.** Send independent reads and searches in one message, and read ranges and not whole files.
+- **Hand back by step 25, or as soon as a note says your context is past 150k.** At 30 steps the harness
+  stops you mid-work and nothing you found reaches the lead: 57 agents ended that way from 11-19 to 12-02, 7.8M
+  tokens with no report, and a fresh agent paid again to find where they stopped. Report the findings you have
+  and what you didn't read.
+  Make the hand-back your last step.
 - **End when you need an answer.** A question for the user goes in your report and you end.
 - **This PC is the user's, and they may be playing on it.** What you run leaves the app closed, the screen as it
   is, and the real data untouched (`.claude/skills/app-screenshots/SKILL.md` says what's safe).

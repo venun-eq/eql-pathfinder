@@ -40,8 +40,10 @@ public sealed record SharedCrawl(string Id, string Day, int Seq, string Kind, st
     IReadOnlyList<int[]>? Pauses = null, int? End = null, bool? Bonus = null);
 
 /// <summary>Damage dealt by source and by spell or ability (names are the game's), and damage taken.</summary>
-public sealed record SharedDamage(long Total, double FightSeconds, long Taken, IReadOnlyDictionary<string, long> BySource,
-    IReadOnlyDictionary<string, long> ByAbility);
+/// <param name="FightSeconds">The older count of the seconds fighting (hits up to 10 s apart joined, across kills): kept for a tally an older app began (its hash is unchanged), and 0 for a crawl with no damage.</param>
+/// <param name="FightingSeconds">The fight meter's count of the seconds fighting (<see cref="Combat.FightClock"/>): a new name, so the two counts are never mixed under one.</param>
+public sealed record SharedDamage(long Total, double? FightSeconds, long Taken, IReadOnlyDictionary<string, long> BySource,
+    IReadOnlyDictionary<string, long> ByAbility, double? FightingSeconds = null);
 
 /// <summary>Counts by tier number (1 = Infinitesimal … 10 = Infinite); the chest counts are the Reward Chest's share.</summary>
 public sealed record SharedLoot(IReadOnlyDictionary<int, int> Motes, IReadOnlyDictionary<int, int> Fragments,
@@ -90,7 +92,7 @@ public static class ShareBuilder
     /// </summary>
     public static SharePayload Build(string appVersion, string gameServer, string characterKey, byte[] salt,
         IReadOnlyList<Visit> visits, IReadOnlyList<Journey> journeys, IReadOnlyList<KillRecord> kills, IReadOnlyList<LevelRecord> events,
-        EngineState s, TrackerOptions o, DateTime? since = null, PlayFacts? facts = null)
+        EngineState s, TrackerOptions o, DateTime? since = null, PlayFacts? facts = null, int? engine = null)
     {
         string Code(string what) => Hash(salt, characterKey + "|" + what);
         bool After(DateTime t) => since == null || t >= since;
@@ -110,8 +112,9 @@ public static class ShareBuilder
         // Dungeon Crawls, and any other instance with a kill in it ("kind": "crawl" or "instance").
         var crawlVisits = visits.Where(v => v.Closed && !v.OpenWorld && (v.Difficulty != null || v.Kills > 0) && !v.PlayedOnACapLoadout(o.CapOn(v)) && After(v.Start))
             .OrderBy(v => v.Start).ToList();
-        var reincs = s.Roster.Classes.Values.SelectMany(i => i.Seen.Select(t => (Time: t, Kind: "class", i.Name)))
-            .Concat(s.Roster.Races.Values.SelectMany(i => i.Seen.Select(t => (Time: t, Kind: "race", i.Name))))
+        // Only the game's own lines: a reincarnation counted from two /who's stays on this PC until the comparing step sends it, marked (relevel-model, decision 10).
+        var reincs = s.Roster.Classes.Values.SelectMany(i => i.Seen.Where(t => !i.Unannounced.Contains(t)).Select(t => (Time: t, Kind: "class", i.Name)))
+            .Concat(s.Roster.Races.Values.SelectMany(i => i.Seen.Where(t => !i.Unannounced.Contains(t)).Select(t => (Time: t, Kind: "race", i.Name))))
             .Where(x => After(x.Time)).ToList();
         var order = crawlVisits.Select(v => (v.Start, Key: "v:" + v.Id))
             .Concat(field.Select(f => (f.Start, Key: $"f:{f.Start:O}")))
@@ -142,8 +145,8 @@ public static class ShareBuilder
                 v.Difficulty, trio, v.TrioConfirmed, SourceShared(call.Source), race, rank,
                 v.LevelStart, v.LevelEnd, Math.Round(v.ActiveSeconds), v.Completed, v.Refunded, v.ResetMinutes is { } rm ? R2(rm) : null,
                 killRows, rewards, dings, deaths,
-                new SharedDamage(d.Total, Math.Round(d.FightSeconds), d.Taken, new SortedDictionary<string, long>(d.BySource, StringComparer.Ordinal),
-                    new SortedDictionary<string, long>(d.ByAbility, StringComparer.Ordinal)),
+                new SharedDamage(d.Total, d.MeterCounted && d.Total > 0 ? null : Math.Round(d.FightSeconds), d.Taken, new SortedDictionary<string, long>(d.BySource, StringComparer.Ordinal),
+                    new SortedDictionary<string, long>(d.ByAbility, StringComparer.Ordinal), d.MeterCounted && d.Total > 0 ? Math.Round(d.FightSeconds) : null),
                 new SortedDictionary<string, int>(v.Casts, StringComparer.Ordinal),
                 new SharedLoot(Tiers(v.Loot.Motes), Tiers(v.Loot.Fragments), Tiers(v.Loot.ChestMotes), Tiers(v.Loot.ChestFragments)),
                 v.Pauses.Select(p => new[] { T(p.From), T(p.To) }).ToList(), T(v.IdleEnd(v.EndTime)), Bonus(v.Start, v.EndTime)));
@@ -165,12 +168,17 @@ public static class ShareBuilder
                 order[$"r:{r.Kind}:{r.Name}:{r.Time:O}"], r.Kind, r.Name))
             .DistinctBy(r => r.Seq).OrderBy(r => r.Seq).ToList();
 
-        var relevels = journeys.Where(j => since == null || j.Reincarnated >= since.Value.AddMinutes(-1)).OrderBy(j => j.Start)
+        // Decision 10 (relevel-model): a reincarnation counted from two /who's is no new unit on the wire, so a relevel that starts at a counted
+        // time goes only when the game wrote a line for that second (case 6(a)'s race line). Lift this filter when the comparing step sends it marked.
+        var announcedTimes = s.Roster.Classes.Values.Concat(s.Roster.Races.Values).SelectMany(i => i.Seen.Where(t => !i.Unannounced.Contains(t))).ToHashSet();
+        var countedTimes = s.Roster.Classes.Values.Concat(s.Roster.Races.Values).SelectMany(i => i.Unannounced).ToHashSet();
+        bool Counted(Journey j) => countedTimes.Contains(j.Reincarnated) && !announcedTimes.Contains(j.Reincarnated);
+        var relevels = journeys.Where(j => !Counted(j) && (since == null || j.Reincarnated >= since.Value.AddMinutes(-1))).OrderBy(j => j.Start)
             .Select(j => new SharedRelevel(Code($"relevel|{j.TrioKey}|{j.Reincarnated:O}"), Day(j.Reincarnated), j.TrioKey, j.Race, j.Rank,
-                j.LevelFrom, j.LevelNow, j.Done, R2(j.ActiveHours), R2(j.FieldHours), j.Deaths))
+                j.LevelFrom, j.PlayedTo, j.PlayedDone, R2(j.ActiveHours), R2(j.FieldHours), j.Deaths))
             .ToList();
 
-        return new SharePayload(Schema, appVersion, EngineState.CurrentVersion, gameServer, Hash(salt, characterKey)[..12],
+        return new SharePayload(Schema, appVersion, engine ?? EngineState.CurrentVersion, gameServer, Hash(salt, characterKey)[..12],
             since is { } sv ? Day(sv) : null, Columns, crawls, stretches, reincarnations, relevels);
     }
 

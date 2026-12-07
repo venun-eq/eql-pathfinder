@@ -39,7 +39,9 @@ function Wait-StandInHang([string]$Name) {
 }
 function az { if (Wait-StandInHang "az") { return }; if ($env:EQLP_SHIPCHECK_FAIL -eq "az-missing") { & eqlp-no-such-tool-az; return }; $global:LASTEXITCODE = $(if ($env:EQLP_SHIPCHECK_FAIL -eq "az-lapsed") { 1 } else { 0 }) }
 function npx.cmd { if (Wait-StandInHang "npx") { return }; $global:LASTEXITCODE = 0 }
-function ssh.exe { if (Wait-StandInHang "ssh") { return }; $global:LASTEXITCODE = 0 }
+function ssh.exe { if (Wait-StandInHang "ssh") { return }; Add-Content -LiteralPath "$env:EQLP_SHIPCHECK_BASE\nas.txt" -Value "ssh $args"; $global:LASTEXITCODE = 0 }
+# The NAS job's copy: recorded beside ssh's commands in nas.txt, so a case can see the job deployed.
+function scp.exe { Add-Content -LiteralPath "$env:EQLP_SHIPCHECK_BASE\nas.txt" -Value "scp $args"; $global:LASTEXITCODE = 0 }
 function Send-Ntfy([string]$Topic, [string]$Title, [string]$Message, [string]$Tags = "") {
     [IO.File]::AppendAllText($env:EQLP_SHIPCHECK_ALERTS, "[$Topic] $Title`n$Message`n----`n"); $true
 }
@@ -58,7 +60,9 @@ function vpk {
     $feed = Join-Path $out "releases.$ch.json"
     $assets = @()
     try { $assets = @((Get-Content -LiteralPath $feed -Raw -ErrorAction Stop | ConvertFrom-Json).Assets) } catch { }
-    $assets += [pscustomobject]@{ PackageId = "EQLPathfinder"; Version = $ver; Type = "Full"; FileName = "EQLPathfinder-$ver-$ch-full.nupkg" }
+    # The release's text, as Velopack puts it in the feed: the app's What's new shows the target's (Updates.cs).
+    $i = [array]::IndexOf($args, "--releaseNotes"); $notes = if ($i -ge 0 -and (Test-Path -LiteralPath $args[$i + 1])) { [IO.File]::ReadAllText($args[$i + 1]) } else { "" }
+    $assets += [pscustomobject]@{ PackageId = "EQLPathfinder"; Version = $ver; Type = "Full"; FileName = "EQLPathfinder-$ver-$ch-full.nupkg"; NotesMarkdown = $notes }
     [IO.File]::WriteAllText($feed, (ConvertTo-Json @{ Assets = @($assets) } -Depth 4))
     [IO.File]::WriteAllText((Join-Path $out "EQLPathfinder-$ch-Setup.exe"), "installer $ver code $code")
     $global:LASTEXITCODE = 0
@@ -263,6 +267,8 @@ function Invoke-Ship($T, [string]$Fail, [switch]$Scheduled, [hashtable]$Env = @{
     $envs = @{ APPDATA = "$($T.Base)\appdata"; LOCALAPPDATA = "$($T.Base)\localappdata"; EQLP_SHIPCHECK_FAIL = $Fail
         EQLP_SHIPCHECK_ALERTS = $T.Alerts; EQLP_SHIPCHECK_BASE = $T.Base; EQLP_SHIP_CHILD = $null
         EQLP_SHIPCHECK_HANG = $null; EQLP_SHIP_LOGIN_SECONDS = $null
+        # Decision 1: the window opens at $t0's UTC hour, so hours 24 and 48 open one and the cases keep their hours.
+        EQLP_SHIP_WINDOW_HOUR = $(if ($t0) { "$($t0.ToUniversalTime().Hour)" } else { $null }); EQLP_SHIP_WINDOW_HOURS = $null
         EQLP_SHIPCHECK_NOW = $(if ($Now) { $Now } else { $null }); EQLP_SHIPCHECK_SIGNALS = $(if ($Signals) { $Signals } else { $null }) }
     foreach ($k in $Env.Keys) { $envs[$k] = $Env[$k] }
     # The throwaway's private.env is all the ship may know. With no file the environment counts, so a shell that had
@@ -308,7 +314,17 @@ function Get-HungPids($T) {
     $f = Join-Path $T.Base "hung.pid"
     if (Test-Path $f) { @(Get-Content $f | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ }) } else { @() }
 }
-function Get-StillHung($T) { @(Get-HungPids $T | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }) }
+# A stand-in ended by taskkill is still listed for a few milliseconds after taskkill returns, longer under load, and ship
+# waits only for the cmd.exe it started: each is given up to 15 s to be gone before it counts as still running. One that
+# outlives that was never ended (it sleeps an hour).
+function Get-StillHung($T) {
+    $until = (Get-Date).AddSeconds(15)
+    @(Get-HungPids $T | Where-Object {
+        $p = Get-Process -Id $_ -ErrorAction SilentlyContinue
+        if (-not $p) { return $false }
+        -not $p.WaitForExit([int][Math]::Max(0, ($until - (Get-Date)).TotalMilliseconds))
+    })
+}
 
 # Another process holds something for a while: busy.ps1 in the given mode, started and held before this returns.
 function Start-Busy($T, [string]$What, [string]$Arg) {
@@ -575,11 +591,12 @@ function Invoke-HourlyShip($T, [double]$Hours, [string]$Signals = "", [string[]]
     Remove-Item $T.Alerts -ErrorAction SilentlyContinue
     Invoke-Ship $T "" -Scheduled:(-not $ByHand) -Now ($t0.AddHours($Hours).ToString("o")) -Signals $Signals -Arguments $Arguments
 }
-# A feature finishing on main: its code, and a release note unless -NoNote.
-function Add-Feature($T, [string]$Name, [string]$Code, [switch]$Hotfix, [switch]$NoNote) {
+# A feature finishing on main: its code, and a release note unless -NoNote. -Bump is the note's bump line ("" leaves
+# the line out, as most notes do).
+function Add-Feature($T, [string]$Name, [string]$Code, [switch]$Hotfix, [switch]$NoNote, [string]$Bump = "patch", [switch]$Reread, [switch]$Job) {
     [IO.File]::WriteAllText((Join-Path $T.Repo "src\EqlPathfinder.App\code.txt"), "$Code`r`n")
     if (-not $NoNote) {
-        Write-Text (Join-Path $T.Repo "docs\releases\next\$Name.md") "---`ntitle: $Name`nreread: false`njob: false`nbump: patch$(if ($Hotfix) { "`nhotfix: true" })`n---`n$Name, for players.`n"
+        Write-Text (Join-Path $T.Repo "docs\releases\next\$Name.md") "---`ntitle: $Name`nreread: $(if ($Reread) { 'true' } else { 'false' })`njob: $(if ($Job) { 'true' } else { 'false' })$(if ($Bump) { "`nbump: $Bump" })$(if ($Hotfix) { "`nhotfix: true" })`n---`n$Name, for players.`n"
     }
     Invoke-Git -C $T.Repo add -A
     Invoke-Git -C $T.Repo commit -q -m "Feature $Name"
@@ -647,20 +664,20 @@ $cases["soak: a beta reaches the regular channel 24 hours after it shipped and n
         if ($notice -notmatch '\b13\b') { return "the promotion's notice doesn't say how many beta copies ran it (13):`n$notice" }
     }
 }
-$cases["train: each hourly beta gets its own version, and each reaches the regular channel with its own code"] = {
+# Corrected for docs\specs\collected-releases.md: the old case sent 0.1.1 at 24 hours and 0.1.2 at 25, one release an
+# hour, which is what that spec ends. Each beta still gets its own version; the release that passes them holds the newest code.
+$cases["train: each hourly beta gets its own version, and the release to everyone that passes them holds the newest one's code"] = {
     Invoke-BetaCase "train" { param($t)
         $null = Invoke-HourlyShip $t 0
         Add-Feature $t "second" "second"
         $run = Invoke-HourlyShip $t 1
         $beta = @(Get-FeedVersions $t "beta")
         if ($beta -notcontains "0.1.2-beta.1") { return "the second hour's beta isn't 0.1.2-beta.1; the beta feed lists '$($beta -join ', ')'. A 0.1.1-beta.2 would be older than the regular 0.1.1, which lacks its code`n$(Format-Run $run)" }
-        $null = Invoke-HourlyShip $t 24
-        $win = @(Get-FeedVersions $t "win")
-        if ($win -notcontains "0.1.1" -or $win -contains "0.1.2") { return "at 24 hours the regular feed lists '$($win -join ', ')': want 0.1.1 and not yet 0.1.2" }
-        if ((Get-PackageCode $t "0.1.1") -ne "first") { return "0.1.1 holds '$(Get-PackageCode $t "0.1.1")', not 'first'" }
-        if ((Get-Newest (@(Get-FeedVersions $t "win") + @(Get-FeedVersions $t "beta"))) -ne "0.1.2-beta.1") { return "a beta copy on 0.1.2-beta.1 would move to $(Get-Newest (@(Get-FeedVersions $t "win") + @(Get-FeedVersions $t "beta")))" }
-        $null = Invoke-HourlyShip $t 25
-        if ((Get-PackageCode $t "0.1.2") -ne "second") { return "at 25 hours 0.1.2 holds '$(Get-PackageCode $t "0.1.2")', not 'second'; the regular feed lists '$((Get-FeedVersions $t "win") -join ', ')'" }
+        $h = Invoke-HoursUntil $t 25 24 { (Get-Regular $t).Count -gt 0 }
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.2") { return "with both betas past their 24 hours, by hour $h the regular feed added '$($regular -join ', ')': want 0.1.2 alone" }
+        if ((Get-PackageCode $t "0.1.2") -ne "second") { return "0.1.2 holds '$(Get-PackageCode $t "0.1.2")', not 'second'" }
+        if ((Get-Newest (@(Get-FeedVersions $t "win") + @(Get-FeedVersions $t "beta"))) -ne "0.1.2") { return "a beta copy on 0.1.2-beta.1 would move to $(Get-Newest (@(Get-FeedVersions $t "win") + @(Get-FeedVersions $t "beta"))), not 0.1.2" }
     }
 }
 $cases["report-holds: a new bug report on a beta holds it and every later beta, with an alert naming the report; once triaged they go out"] = {
@@ -740,6 +757,288 @@ $cases["promote: ship.ps1 -Promote <version> sends that build's code out again a
         Add-Feature $t "next" "next"
         $null = Invoke-HourlyShip $t 27
         if (@(Get-FeedVersions $t "beta") -notcontains "0.1.4-beta.1") { return "the next beta isn't 0.1.4-beta.1, above 0.1.3; the beta feed lists '$((Get-FeedVersions $t "beta") -join ', ')'" }
+    }
+}
+
+# ---- Collected releases (docs\specs\collected-releases.md): a release to everyone is one build, the newest beta that
+# has had its 24 hours and that the gate lets through, with the texts of every beta it passes. The in-between betas
+# never go out on their own. When it goes out is the architect's Decision 1 (hourly, or at most once a day), so these
+# cases run hour after hour until a release appears, rather than expecting one at a set hour.
+# The regular versions shipped since the throwaway's 0.1.0.
+function Get-Regular($T) { @(Get-FeedVersions $T "win" | Where-Object { $_ -ne "0.1.0" }) }
+# Hourly runs from hour $From, at most $Max of them, until $Until says so. Returns the hour of the last run.
+function Invoke-HoursUntil($T, [double]$From, [int]$Max, [scriptblock]$Until, [string]$Signals = "") {
+    for ($h = $From; $h -lt $From + $Max; $h++) {
+        $null = Invoke-HourlyShip $T $h -Signals $Signals
+        if (& $Until) { return $h }
+    }
+    $h - 1
+}
+# A release's text in both places players read it: its kept note (the website's What's new) and its feed entry (the app's).
+function Get-ReleaseTexts($T, [string]$Version) {
+    $f = Join-Path $T.Repo "docs\releases\$Version.md"
+    $note = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { "(no note)" }
+    $feed = Join-Path $T.Repo "releases\releases.win.json"
+    $asset = @((Get-Content -LiteralPath $feed -Raw | ConvertFrom-Json).Assets | Where-Object Version -eq $Version) | Select-Object -First 1
+    [pscustomobject]@{ Note = $note; Feed = $(if ($asset) { "$($asset.NotesMarkdown)" } else { "(not in the feed)" }) }
+}
+# What's missing from a release's text, in either place: each of $Want, and anything of $Not that's there.
+function Test-ReleaseText($T, [string]$Version, [string[]]$Want, [string[]]$Not = @()) {
+    $x = Get-ReleaseTexts $T $Version
+    foreach ($where in "Note", "Feed") {
+        foreach ($w in $Want) { if (-not $x.$where.Contains($w)) { return "$Version's text ($(if ($where -eq 'Note') { "docs\releases\$Version.md" } else { 'the feed' })) lacks '$w':`n$($x.$where)" } }
+        foreach ($n in $Not) { if ($x.$where.Contains($n)) { return "$Version's text ($(if ($where -eq 'Note') { "docs\releases\$Version.md" } else { 'the feed' })) holds '$n', which isn't in it:`n$($x.$where)" } }
+    }
+}
+$rereadLine = "After this update, Pathfinder re-reads your logs once."
+function Get-Count([string]$Text, [string]$Part) { ([regex]::Matches($Text, [regex]::Escape($Part))).Count }
+
+$cases["collect: three betas that have had their 24 hours reach everyone as one release, the newest, with all three texts; the next release carries only what came after"] = {
+    Invoke-BetaCase "collect" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "third" "third"; $null = Invoke-HourlyShip $t 2
+        Add-Feature $t "fourth" "fourth"   # ships to the beta at hour 26, so it hasn't had its 24 hours until 50
+        $h = Invoke-HoursUntil $t 26 24 { (Get-Regular $t).Count -gt 0 }
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.3") { return "by hour $h the regular feed added '$($regular -join ', ')': want 0.1.3 alone, the newest beta that had its 24 hours (0.1.1 and 0.1.2 are in-between builds)" }
+        if ((Get-PackageCode $t "0.1.3") -ne "third") { return "0.1.3 holds '$(Get-PackageCode $t "0.1.3")', not the third beta's code" }
+        $problem = Test-ReleaseText $t "0.1.3" @("A sample change, for players.", "second, for players.", "third, for players.") @("fourth, for players.")
+        if ($problem) { return $problem }
+        $stable = @(Get-ChildItem (Join-Path $t.Repo "docs\releases") -Filter *.md | Where-Object { $_.BaseName -ne "0.1.0" -and [IO.File]::ReadAllText($_.FullName) -match '(?m)^channel:\s*stable' } | ForEach-Object BaseName)
+        if (($stable -join ",") -ne "0.1.3") { return "the website's What's new would list '$($stable -join ', ')' since 0.1.0, not 0.1.3 once" }
+        $h = Invoke-HoursUntil $t ($h + 1) 48 { (Get-Regular $t).Count -gt 1 }
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.3,0.1.4") { return "after 0.1.3, by hour $h the regular feed lists '$($regular -join ', ')': want 0.1.3 then 0.1.4, and never 0.1.1 or 0.1.2" }
+        Test-ReleaseText $t "0.1.4" @("fourth, for players.") @("second, for players.", "third, for players.")
+    }
+}
+# Decision 1 decides how; the request decides that a day of hourly betas isn't a day of releases to everyone.
+$cases["a-day-of-betas: betas landing an hour apart reach everyone as one release in the day they have their 24 hours, not one an hour"] = {
+    Invoke-BetaCase "a-day-of-betas" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "third" "third"; $null = Invoke-HourlyShip $t 2
+        Add-Feature $t "fourth" "fourth"; $null = Invoke-HourlyShip $t 3
+        $h = Invoke-HoursUntil $t 24 24 { (Get-Regular $t).Count -gt 1 }
+        $regular = Get-Regular $t
+        if ($regular.Count -gt 1) { return "from hour 24 to $h, as the four betas' 24 hours ended an hour apart, everyone got $($regular.Count) releases: $($regular -join ', '). Want one" }
+        if ($regular.Count -eq 0) { return "none of the four betas reached everyone in the day after their 24 hours (hours 24 to 47)" }
+    }
+}
+$cases["collect-flags: a passed beta's re-read and NAS job carry into the release that passes it, the re-read line once"] = {
+    Invoke-BetaCase "collect-flags" { param($t)
+        Remove-Item (Join-Path $t.Repo "docs\releases\next\sample.md")
+        Add-Feature $t "reads" "reads" -Reread -Job; $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "plain" "plain"; $null = Invoke-HourlyShip $t 1
+        Remove-Item (Join-Path $t.Base "nas.txt") -ErrorAction SilentlyContinue
+        $h = Invoke-HoursUntil $t 25 24 { (Get-Regular $t).Count -gt 0 }
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.2") { return "by hour $h the regular feed added '$($regular -join ', ')': want 0.1.2 alone, passing 0.1.1-beta.1" }
+        $problem = Test-ReleaseText $t "0.1.2" @("reads, for players.", "plain, for players.", $rereadLine)
+        if ($problem) { return $problem }
+        $n = Get-Count (Get-ReleaseTexts $t "0.1.2").Note $rereadLine
+        if ($n -ne 1) { return "0.1.2's text says it re-reads $n times; want once" }
+        $nas = if (Test-Path (Join-Path $t.Base "nas.txt")) { [IO.File]::ReadAllText((Join-Path $t.Base "nas.txt")) } else { "" }
+        if ($nas -notmatch 'eqlp-community\.sh') { return "0.1.2 passed 0.1.1-beta.1, whose note asked for the NAS job, and the job didn't run. The NAS saw:`n$nas" }
+    }
+}
+$cases["resume-collects: after -Pause and -Resume the betas that waited reach everyone as one release, not one an hour"] = {
+    Invoke-BetaCase "resume-collects" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "third" "third"; $null = Invoke-HourlyShip $t 2
+        $null = Invoke-HourlyShip $t 3 -Arguments "-Pause" -ByHand
+        $null = Invoke-HourlyShip $t 26; $null = Invoke-HourlyShip $t 27
+        if ((Get-Regular $t).Count) { return "while paused the regular feed added '$((Get-Regular $t) -join ', ')'" }
+        $null = Invoke-HourlyShip $t 28 -Arguments "-Resume" -ByHand
+        $h = 28
+        if (-not (Get-Regular $t).Count) { $h = Invoke-HoursUntil $t 29 24 { (Get-Regular $t).Count -gt 0 } }
+        $null = Invoke-HoursUntil $t ($h + 1) 3 { (Get-Regular $t).Count -gt 1 }
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.3") { return "after -Resume at hour 28 the regular feed added '$($regular -join ', ')': want 0.1.3 alone, collecting the three betas that waited" }
+        Test-ReleaseText $t "0.1.3" @("A sample change, for players.", "second, for players.", "third, for players.")
+    }
+}
+$cases["promote-collects:-Promote of a waiting beta carries the texts and the re-read of the older betas it passes, and they never go out after it"] = {
+    Invoke-BetaCase "promote-collects" { param($t)
+        Remove-Item (Join-Path $t.Repo "docs\releases\next\sample.md")
+        Add-Feature $t "reads" "reads" -Reread -Job; $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Remove-Item (Join-Path $t.Base "nas.txt") -ErrorAction SilentlyContinue
+        $run = Invoke-HourlyShip $t 2 -Arguments "-Promote", "0.1.2-beta.1" -ByHand
+        $nas = if (Test-Path (Join-Path $t.Base "nas.txt")) { [IO.File]::ReadAllText((Join-Path $t.Base "nas.txt")) } else { "" }
+        if ($nas -notmatch 'eqlp-community\.sh') { return "-Promote 0.1.2-beta.1 passed 0.1.1-beta.1, whose note asked for the NAS job, and the job didn't run`n$(Format-Run $run)" }
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.2") { return "-Promote 0.1.2-beta.1 made the regular feed add '$($regular -join ', ')', not 0.1.2`n$(Format-Run $run)" }
+        $problem = Test-ReleaseText $t "0.1.2" @("reads, for players.", "second, for players.", $rereadLine)
+        if ($problem) { return $problem }
+        $null = Invoke-HourlyShip $t 25
+        if (($(Get-Regular $t) -join ",") -ne "0.1.2") { return "after -Promote 0.1.2-beta.1 the regular feed lists '$((Get-Regular $t) -join ', ')': 0.1.1-beta.1 went out though 0.1.2 holds its code" }
+    }
+}
+# Decision 4 may say more about what holds; this is the part the request settles: the newest beta the gate lets through.
+$cases["collect-gate: an error spike on the newest beta sends the newest one before it, with the texts up to it"] = {
+    Invoke-BetaCase "collect-gate" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "third" "third"; $null = Invoke-HourlyShip $t 2
+        $signals = Write-Signals $t '{ "0.1.3-beta.1": { "ErrorSpike": "errors on 3 of 4 beta copies (stand-in)", "Copies": 4 } }'
+        $h = Invoke-HoursUntil $t 26 24 { (Get-Regular $t).Count -gt 0 } -Signals $signals
+        $regular = Get-Regular $t
+        if (($regular -join ",") -ne "0.1.2") { return "with a spike on 0.1.3-beta.1, by hour $h the regular feed added '$($regular -join ', ')': want 0.1.2 alone, the newest the gate lets through" }
+        if ((Get-PackageCode $t "0.1.2") -ne "second") { return "0.1.2 holds '$(Get-PackageCode $t "0.1.2")', not the second beta's code" }
+        $alerts = if (Test-Path -LiteralPath $t.Alerts) { Get-Topic ([IO.File]::ReadAllText($t.Alerts)) "homelab-alerts" } else { "" }
+        if ($alerts -notmatch '0\.1\.3-beta\.1' -or $alerts -notmatch 'errors on 3 of 4') { return "0.1.2 went out while a spike held 0.1.3-beta.1, but no homelab-alerts notice says so:`n$alerts" }
+        Test-ReleaseText $t "0.1.2" @("A sample change, for players.", "second, for players.") @("third, for players.")
+    }
+}
+
+$cases["collect-major: 1.0.0-beta.1 then 1.0.1-beta.1 reach everyone as 1.0.1, and its text opens with 1.0.0-beta.1's headline"] = {
+    Invoke-BetaCase "collect-major" { param($t)
+        Remove-Item (Join-Path $t.Repo "docs\releases\next\sample.md")
+        Add-Feature $t "one-oh" "one" -Bump "major"; $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "after" "after"; $null = Invoke-HourlyShip $t 1
+        $beta = @(Get-FeedVersions $t "beta")
+        if ($beta -notcontains "1.0.0-beta.1" -or $beta -notcontains "1.0.1-beta.1") { return "the beta feed lists '$($beta -join ', ')', not 1.0.0-beta.1 and 1.0.1-beta.1" }
+        $h = Invoke-HoursUntil $t 25 24 { (Get-Regular $t).Count -gt 0 }
+        if (((Get-Regular $t) -join ",") -ne "1.0.1") { return "by hour $h the regular feed added '$((Get-Regular $t) -join ', ')': want 1.0.1 alone" }
+        $x = Get-ReleaseTexts $t "1.0.1"
+        foreach ($where in "Note", "Feed") {
+            $body = $x.$where -replace '(?s)^---\n.*?\n---\n', ''
+            $body = $body -replace "`r", ""
+            if (-not $body.TrimStart().StartsWith("one-oh, for players.")) { return "1.0.1's text ($where) doesn't open with the major's headline:`n$($x.$where)" }
+            if ($body.IndexOf("after, for players.") -lt $body.IndexOf("one-oh, for players.")) { return "1.0.1's text ($where) puts 'after' before the major:`n$($x.$where)" }
+        }
+    }
+}
+$cases["collect-order: with no major, every text goes oldest first, a minor's too"] = {
+    Invoke-BetaCase "collect-order" { param($t)
+        Remove-Item (Join-Path $t.Repo "docs\releases\next\sample.md")
+        Add-Feature $t "first" "first" -Bump ""; $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "big" "big" -Bump "minor"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "plain" "plain"; $null = Invoke-HourlyShip $t 2
+        $h = Invoke-HoursUntil $t 26 24 { (Get-Regular $t).Count -gt 0 }
+        $x = Get-ReleaseTexts $t "0.2.1"
+        if ($x.Feed -eq "(not in the feed)") { return "by hour $h the regular feed added '$((Get-Regular $t) -join ', ')', not 0.2.1" }
+        foreach ($where in "Note", "Feed") {
+            $at = @("first, for players.", "big, for players.", "plain, for players.") | ForEach-Object { $x.$where.IndexOf($_) }
+            if ($at[0] -lt 0 -or $at[0] -gt $at[1] -or $at[1] -gt $at[2]) { return "0.2.1's text ($where) isn't oldest first (positions $($at -join ', ')):`n$($x.$where)" }
+        }
+    }
+}
+$cases["release-window: a beta that soaks outside the window waits for the next one; a -Promote inside a window closes it"] = {
+    Invoke-BetaCase "release-window" { param($t)
+        $null = Invoke-HourlyShip $t 9   # soaks at hour 33, after the window of hours 24 to 31
+        foreach ($h in 33, 34, 40) { $null = Invoke-HourlyShip $t $h }
+        if ((Get-Regular $t).Count) { return "outside the window the regular feed added '$((Get-Regular $t) -join ', ')'" }
+        $null = Invoke-HourlyShip $t 48
+        if (((Get-Regular $t) -join ",") -ne "0.1.1") { return "in the next window (hour 48) the regular feed added '$((Get-Regular $t) -join ', ')', not 0.1.1" }
+    }
+    Invoke-BetaCase "release-window-promote" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        $run = Invoke-HourlyShip $t 24 -Arguments "-Promote", "0.1.1-beta.1" -ByHand
+        if (((Get-Regular $t) -join ",") -ne "0.1.1") { return "-Promote at hour 24 made the regular feed add '$((Get-Regular $t) -join ', ')'`n$(Format-Run $run)" }
+        foreach ($h in 25, 26, 30) { $null = Invoke-HourlyShip $t $h }
+        if (((Get-Regular $t) -join ",") -ne "0.1.1") { return "after a -Promote in the window the regular feed added '$((Get-Regular $t) -join ', ')' the same day" }
+        $null = Invoke-HourlyShip $t 48
+        if (((Get-Regular $t) -join ",") -ne "0.1.1,0.1.2") { return "in the next window the regular feed lists '$((Get-Regular $t) -join ', ')', not 0.1.1, 0.1.2" }
+    }
+}
+$cases["collect-report-newer: a new report on a beta that hasn't soaked yet holds the day's release, the alert naming it"] = {
+    Invoke-BetaCase "collect-report-newer" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "third" "third"; $null = Invoke-HourlyShip $t 2
+        Add-Feature $t "fourth" "fourth"; $null = Invoke-HourlyShip $t 20   # soaks at 44
+        $signals = Write-Signals $t '{ "0.1.4-beta.1": { "Reports": [ 61 ], "Copies": 1 } }'
+        $run = Invoke-HourlyShip $t 26 -Signals $signals
+        if ((Get-Regular $t).Count) { return "with report 61 new on 0.1.4-beta.1 the regular feed added '$((Get-Regular $t) -join ', ')'" }
+        $alert = Get-Topic $run.Alerts "homelab-alerts"
+        if ($alert -notmatch '0\.1\.4' -or $alert -notmatch '\b61\b') { return "no homelab-alerts notice names 0.1.4-beta.1 and report 61`n$(Format-Run $run)" }
+        $null = Invoke-HourlyShip $t 48
+        if (((Get-Regular $t) -join ",") -ne "0.1.4") { return "once the report was triaged the regular feed added '$((Get-Regular $t) -join ', ')', not 0.1.4" }
+    }
+}
+$cases["collect-gate-passed: an error spike on a passed beta holds it and every later one, so the release is the newest below it"] = {
+    Invoke-BetaCase "collect-gate-passed" { param($t)
+        $null = Invoke-HourlyShip $t 0
+        Add-Feature $t "second" "second"; $null = Invoke-HourlyShip $t 1
+        Add-Feature $t "third" "third"; $null = Invoke-HourlyShip $t 2
+        $signals = Write-Signals $t '{ "0.1.2-beta.1": { "ErrorSpike": "errors on 3 of 4 beta copies (stand-in)", "Copies": 4 } }'
+        $null = Invoke-HourlyShip $t 26 -Signals $signals
+        if (((Get-Regular $t) -join ",") -ne "0.1.1") { return "with a spike on 0.1.2-beta.1 the regular feed added '$((Get-Regular $t) -join ', ')': want 0.1.1 alone" }
+        Test-ReleaseText $t "0.1.1" @("A sample change, for players.") @("second, for players.", "third, for players.")
+    }
+}
+
+# ---- The version a release gets (docs\specs\ship-major-bump.md): patch + 1 by default, minor + 1 for bump: minor,
+# major + 1 for bump: major, on each of ship.ps1's paths (the hourly beta, its promotion, a hotfix, -Promote). The
+# hourly ship runs these rules on every ordinary release, so patch and minor are proven as well as major.
+# The throwaway's app at another version, as main has it once that version shipped.
+function Set-AppVersion($T, [string]$Version) {
+    Write-Text (Join-Path $T.Repo $proj) "<Project Sdk=`"Microsoft.NET.Sdk`">`r`n  <PropertyGroup>`r`n    <Version>$Version</Version>`r`n  </PropertyGroup>`r`n</Project>`r`n"
+    Invoke-Git -C $T.Repo add -A
+    Invoke-Git -C $T.Repo commit -q -m "The app at $Version"
+}
+$cases["version-patch-minor: a note with no bump line is patch + 1 (0.1.1-beta.1), a bump: minor note is minor + 1 (0.2.0-beta.1), and the minor beta is promoted under its own number"] = {
+    Invoke-BetaCase "version-patch-minor" { param($t)
+        Remove-Item (Join-Path $t.Repo "docs\releases\next\sample.md")
+        Add-Feature $t "plain" "plain" -Bump ""
+        $run = Invoke-HourlyShip $t 0
+        $beta = @(Get-FeedVersions $t "beta")
+        if ($beta -notcontains "0.1.1-beta.1") { return "a note with no bump line, from 0.1.0, made the beta feed list '$($beta -join ', ')', not 0.1.1-beta.1`n$(Format-Run $run)" }
+        Add-Feature $t "big" "big" -Bump "minor"
+        $run = Invoke-HourlyShip $t 1
+        $beta = @(Get-FeedVersions $t "beta")
+        if ($beta -notcontains "0.2.0-beta.1") { return "a bump: minor note after 0.1.1-beta.1 made the beta feed list '$($beta -join ', ')', not 0.2.0-beta.1`n$(Format-Run $run)" }
+        # Corrected for docs\specs\collected-releases.md: 0.1.1 is an in-between build once 0.2.0-beta.1 has had its
+        # 24 hours, so the case no longer asks for both; 0.2.0 goes out under its own number.
+        $signals = Write-Signals $t '{ "0.1.1-beta.1": { "Copies": 2 }, "0.2.0-beta.1": { "Copies": 2 } }'
+        $h = Invoke-HoursUntil $t 24 48 { @(Get-FeedVersions $t "win") -contains "0.2.0" } -Signals $signals
+        $win = @(Get-FeedVersions $t "win")
+        if ($win -notcontains "0.2.0") { return "by hour $h the regular feed lists '$($win -join ', ')', not 0.2.0" }
+        if ((Get-PackageCode $t "0.2.0") -ne "big") { return "0.2.0 holds '$(Get-PackageCode $t "0.2.0")', not its beta's code ('big')" }
+    }
+}
+$cases["version-major: from 0.17.3, a bump: major note beside a minor and a patch note ships 1.0.0-beta.1, promoted as 1.0.0; -Promote 0.17.4 after it is 1.0.1; the next note is 1.0.2-beta.1"] = {
+    Invoke-BetaCase "version-major" { param($t)
+        Set-AppVersion $t "0.17.3"
+        $null = Invoke-HourlyShip $t 0
+        $null = Invoke-HourlyShip $t 24
+        if (@(Get-FeedVersions $t "win") -notcontains "0.17.4") { return "the setup's 0.17.4 didn't reach the regular channel; it lists '$((Get-FeedVersions $t "win") -join ', ')' (see the soak case)" }
+        Add-Feature $t "fix" "fix"
+        Add-Feature $t "big" "big" -Bump "minor"
+        Add-Feature $t "one-oh" "one" -Bump "major"
+        $run = Invoke-HourlyShip $t 25
+        $beta = @(Get-FeedVersions $t "beta")
+        if ($beta -notcontains "1.0.0-beta.1") { return "a bump: major note, from 0.17.4, made the beta feed list '$($beta -join ', ')', not 1.0.0-beta.1`n$(Format-Run $run)" }
+        if ((Get-NoteChannel $t "1.0.0-beta.1") -ne "beta") { return "docs\releases\1.0.0-beta.1.md says channel '$(Get-NoteChannel $t "1.0.0-beta.1")', not beta" }
+        $run = Invoke-HourlyShip $t 49 -Signals (Write-Signals $t '{ "1.0.0-beta.1": { "Copies": 5 } }')
+        $win = @(Get-FeedVersions $t "win")
+        if ($win -notcontains "1.0.0") { return "after 24 hours on the beta the regular feed lists '$($win -join ', ')', not 1.0.0`n$(Format-Run $run)" }
+        if ((Get-PackageCode $t "1.0.0") -ne "one") { return "1.0.0 holds '$(Get-PackageCode $t "1.0.0")', not its beta's code ('one')" }
+        if ((Get-NoteChannel $t "1.0.0") -ne "stable") { return "docs\releases\1.0.0.md says channel '$(Get-NoteChannel $t "1.0.0")', not stable, so What's new won't show it" }
+        $run = Invoke-HourlyShip $t 50 -Arguments "-Promote", "0.17.4" -ByHand
+        $win = @(Get-FeedVersions $t "win")
+        if ($win -notcontains "1.0.1") { return "-Promote 0.17.4 after 1.0.0 didn't release 1.0.1 (above everything shipped); the regular feed lists '$($win -join ', ')'`n$(Format-Run $run)" }
+        if ((Get-PackageCode $t "1.0.1") -ne "first") { return "1.0.1 holds '$(Get-PackageCode $t "1.0.1")', not 0.17.4's code ('first')" }
+        if ((Get-Newest (@(Get-FeedVersions $t "win") + @(Get-FeedVersions $t "beta"))) -ne "1.0.1") { return "a copy on 1.0.0 wouldn't move to the rollback 1.0.1" }
+        Add-Feature $t "after" "after"
+        $run = Invoke-HourlyShip $t 51
+        $beta = @(Get-FeedVersions $t "beta")
+        if ($beta -notcontains "1.0.2-beta.1") { return "the next patch note after 1.0.1 made the beta feed list '$($beta -join ', ')', not 1.0.2-beta.1`n$(Format-Run $run)" }
+    }
+}
+$cases["version-major-hotfix: a hotfix note with bump: major, beside a second bump: major note, goes to everyone at once as 1.0.0 (one major, not 2.0.0)"] = {
+    Invoke-BetaCase "version-major-hotfix" { param($t)
+        Add-Feature $t "also-major" "also" -Bump "major"
+        Add-Feature $t "urgent-one-oh" "one" -Hotfix -Bump "major"
+        $run = Invoke-HourlyShip $t 0
+        $win = @(Get-FeedVersions $t "win")
+        if ($win -notcontains "1.0.0") { return "a hotfix with bump: major, from 0.1.0, made the regular feed list '$($win -join ', ')', not 1.0.0; the beta lists '$((Get-FeedVersions $t "beta") -join ', ')'`n$(Format-Run $run)" }
+        if ((Get-PackageCode $t "1.0.0") -ne "one") { return "1.0.0 holds '$(Get-PackageCode $t "1.0.0")', not the hotfix's code ('one')" }
     }
 }
 

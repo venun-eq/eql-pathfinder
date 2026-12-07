@@ -31,9 +31,9 @@ public class CapGoldenTests
     /// The raid, Plane of Hate - Solo 4, zone-in 23:33:15, out 23:40:45 (the next "You have entered"). A raid never completes,
     /// so the visit is the whole clock: 450 s = 7.5 min, nothing after. Kills (slain lines) at 23:34:30, 23:35:29, 23:37:08 and
     /// 23:39:10 (Innoruuk, the boss): gaps 75, 59, 99, 122 and 95 to the exit, none past 180 s, so idle 0 and active 7.5 min.
-    /// All 4 are at the cap: CapKills 4, no XP kills, CapPercent 2.018 + 1.896 + 1.896 + 2.317 = 8.127, kill levels 0. One loot line, a Mote of Major Potential = 1 T5-eq
+    /// All 4 are at the cap: CapKills 4, no XP kills, CapPercent 2.018 + 1.896 + 1.896 + 2.317 = 8.127, kill levels 0. One loot line, a Mote of Major Potential = 1 Major-eq
     /// (docs/motes-and-fragments.md). The visit never finished and has 4 kills, under the 8 that make a rate (docs/specs/one-rate.md,
-    /// `Rates.MinKills`): kills a minute and T5-eq an hour are null, never 0.
+    /// `Rates.MinKills`): kills a minute and Major-eq an hour are null, never 0.
     /// </summary>
     [Fact]
     public void ARaidAtTheCapIsItsWholeClockAndItsKillsAreNotXpKills()
@@ -63,7 +63,7 @@ public class CapGoldenTests
     /// next "You have entered" is 05:30:46: whole 1143 s = 19.05 min, after 179 s. No gap between kills passes 150 s, so idle 0.
     /// Kills: 49 "You have slain" + 16 "has been slain by" (all by the player's own pet) = 65; 65 x 60 / 964 s = 4.0456 a minute.
     /// 55 of them have an XP line with a percent, summing 23.624 (a hand sum of the log's lines): CapPercent, never levels, and
-    /// the other 10 have none. Every one is a cap kill, so XP per kill has nothing to divide: null. T5-eq: a Major mote (1)
+    /// the other 10 have none. Every one is a cap kill, so XP per kill has nothing to divide: null. Major-eq: a Major mote (1)
     /// and the chest's 4 Major fragments at the app's fragment value 3.56 = 1 + 14.24 = 15.24; x 60 / 16.0667 min = 56.91 an hour.
     /// </summary>
     [Fact]

@@ -31,6 +31,9 @@ const LOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke
 const campRunNo = n => n + (campView()?.before ?? 0);
 /** The runs you played before the plan's own are listed (they start folded away). */
 let campShowPlayed = false;
+/** Plan's two parts on the beta: "reincarnations" | "leveling", or null for the engine's pick (Leveling while a class is below the cap). */
+let campTab = null;
+const campTabNow = v => campTab ?? (v.leveling > 0 ? "leveling" : "reincarnations");
 
 /**
  * What you want changed (a goal, a ready-made goal, earn first, locked races, what you prefer): with a plan, Pathfinder
@@ -58,6 +61,7 @@ function sendCamp(p, rebuild, focus) {
  */
 function campOnData() {
   rolesLocal = null;
+  lvOnData();
   if (campLocal == null) return;
   if (campAnswered() >= campSent || JSON.stringify(campView()?.plan ?? null) !== campSentFrom || Date.now() - campSentAt > 5000) campLocal = null;
 }
@@ -116,11 +120,33 @@ const campNotes = d => [campCost(d), d.lost.length ? `trio loses ${d.lost.join("
 /** Where each class and race ends once the plan is played: your ranks now plus the runs still to play. */
 function campEnds(v) {
   const c = { ...v.classRanks }, r = { ...v.raceRanks };
-  for (const x of v.runs) if (x.state === "next" || x.state === "planned") { x.classes.forEach(k => c[k] = (c[k] ?? 0) + 1); r[x.race] = (r[x.race] ?? 0) + 1; }
+  for (const x of v.runs) if (x.toPlay) { x.classes.forEach(k => c[k] = (c[k] ?? 0) + 1); r[x.race] = (r[x.race] ?? 0) + 1; }
   return { c, r };
 }
 /** Three pips: the ranks you have, the ones this plan earns, and a goal it misses. */
 const campPips = (now, end, goal) => `<span class="pips3">${[1, 2, 3].map(k => `<i class="${k <= now ? "have" : k <= end ? "plan" : k <= goal ? "miss" : ""}"></i>`).join("")}</span>`;
+
+/**
+ * The beta's words for Plan: a reincarnation, not a run, and made, not played (the table in docs/specs/relevel-words.md). One pass over what the
+ * page drew, so the combos, first-lane and swap cards and their tips say the same. Only text and titles change, never a name the scripts read.
+ */
+const CAMP_WORDS = [
+  [/\bTogether in run (\d+) already/g, "Reincarnated together in $1 already"],
+  [/\bPlayed: it stays in your campaign/g, "Made: it stays in your plan"],
+  [/\bstill to play\b/g, "still to make"], [/\bThe (\d+) played stay/g, "The $1 made stay"], [/\bthe (\d+) played stay/g, "the $1 made stay"],
+  [/\b(\d+) played before\b/g, "$1 made before"], [/\b(\d+) of (\d+) played\b/g, "$1 of $2 made"], [/\bwith the (\d+) you've played/g, "with the $1 you've made"],
+  [/\bmore runs fit\b/g, "more reincarnations' leveling fits"], [/\bmore run fits\b/g, "more reincarnation's leveling fits"],
+  [/\bin your campaign\b/g, "in your plan"],
+  [/\bRuns\b/g, "Reincarnations"], [/\bruns\b/g, "reincarnations"], [/\bRun\b/g, "Reincarnation"], [/\brun\b/g, "reincarnation"],
+];
+const campSay = t => { for (const [re, to] of CAMP_WORDS) t = t.replace(re, to); return t; };
+function campWordsPass(root) {
+  if (!relWords() || !root) return;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) { const t = campSay(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
+  for (const el of root.querySelectorAll("[title], [aria-label]"))
+    for (const a of ["title", "aria-label"]) if (el.hasAttribute(a)) { const t = campSay(el.getAttribute(a)); if (t !== el.getAttribute(a)) el.setAttribute(a, t); }
+}
 
 function renderCampaign() {
   const v = campView(), r = data?.reinc;
@@ -128,6 +154,18 @@ function renderCampaign() {
   const p = campPlan(), busy = campLocal != null, focus = campFocusKey();
   if (campSwap != null && !busy && (campOpts?.index !== campSwap || campOpts.plan !== JSON.stringify(p))) campAskOptions(campSwap);
   const planned = p.loadouts.length > 0;
+  if (relWords() && planned) {
+    const tab = campTabNow(v);
+    $("#campBody").innerHTML = campTabs(tab) + (tab === "leveling" ? campLevelingTab(v) : `<div class="camp-grid">`
+      + `<div class="camp-head">${campHero(v, p, busy)}${campAcross(v)}${campFixes(v, busy)}</div>`
+      + `<div class="camp-side" id="campSide">${campGoalsCard(v, p, busy, planned)}${campFirstCard(v, p, busy)}${campCombosCard(v, p, busy)}</div>`
+      + `<div class="camp-runs" id="campMain">${campList(v, p, busy)}</div></div>`);
+    campWordsPass($("#campBody"));
+    if (focus) $(focus)?.focus();
+    if (campPop) campRenderPop();
+    lvAfterRender();
+    return;
+  }
   // Three cells of a grid: the band (with the new-planner card and the fixes), Your runs, and the side column. Wide,
   // the side column is beside the other two; stacked (app.css), it comes between them.
   $("#campBody").innerHTML = `<div class="camp-grid">`
@@ -212,9 +250,11 @@ function campReach(runs, kind, key, target) {
 function campOptionsPanel(p) {
   const r = data.reinc, locked = new Set(p.locked);
   return `<div class="camp-more">
-    <div><div class="lbl">Races you haven't unlocked</div>
-      <div class="dim" style="font-size: 12px; margin-top: 2px">Max faction with their three city factions first. They're planned last.</div>
-      <div class="chips" style="margin-top: 6px">${r.races.map(x => `<button class="chip${locked.has(x.key) ? " gold" : ""}" data-lock="${esc(x.key)}" aria-pressed="${locked.has(x.key)}">${esc(x.name)}${locked.has(x.key) ? " · locked" : ""}</button>`).join("")}</div></div>
+    <div><div class="lbl">Which races have you unlocked?</div>
+      <div class="dim" style="font-size: 12px; margin-top: 2px">Pathfinder plans as if you have all ${r.races.length}. Untick any you haven't: it's planned last.</div>
+      <div class="chips" style="margin-top: 6px">${r.races.map(x => x.rank >= 1 ? `<span class="chip gold" title="You've reincarnated as ${esc(x.name)}, so it's unlocked">✓ ${esc(x.name)} · played</span>`
+        : locked.has(x.key) ? `<button class="chip" data-lock="${esc(x.key)}" aria-pressed="false">${esc(x.name)} · not unlocked</button>`
+        : `<button class="chip gold" data-lock="${esc(x.key)}" aria-pressed="true">✓ ${esc(x.name)}</button>`).join("")}</div></div>
     <div><div class="lbl">Between plans that cost the same</div>
       <div class="muted" style="font-size: 12.5px; margin-top: 6px">Each trio holds up where you level, and gets your carries, best first.</div>
       <button class="link" style="margin-top: 8px" data-go="classroles">Class roles</button></div>
@@ -263,7 +303,7 @@ function campGoalsCard(v, p, busy, planned) {
 
 // ---- the plan: where you are in it, and whether it's the cheapest way
 /** "32 / 50 · ≈ 6.2 h to go", or "1 / 50 · not played yet": a leveling run's level out of the cap, and Home's hours for it. */
-const campLevelBits = x => `<span class="num">${x.level} / ${cap()}</span>${x.etaHours != null ? ` · <span class="num gold">≈&nbsp;${fmt(x.etaHours)}&nbsp;h&nbsp;${etaWords(x).replace(" ", "&nbsp;")}</span>` : x.crawls === 0 ? ` · <span class="dim nw">not played yet</span>` : ""}`;
+const campLevelBits = x => `<span class="num">${x.level} / ${cap()}</span>${x.etaHours != null ? ` · <span class="num gold">≈&nbsp;${timeWords(x.etaHours * 60).replace(" ", "&nbsp;")}&nbsp;${etaWords(x).replace(" ", "&nbsp;")}</span>` : x.crawls === 0 ? ` · <span class="dim nw">not played yet</span>` : ""}`;
 /** Run numbers as "7, 9–10". */
 function campNums(ns) {
   const out = [];
@@ -285,13 +325,17 @@ function campCheapWords(v, met) {
 }
 /** Start over's class and words: for 4 seconds after its first click, it asks for a second. */
 const campClearLook = () => Date.now() - campClearAt < 4000 ? ["btn danger", "Click again to clear the plan"] : ["btn", "Start over"];
+/** The engine counted (capDeadline) and no run fits before the next cap's day: the leveling run is not promised a full bar. */
+const campNoneFit = v => v?.capDeadline?.state === "count" && v.capDeadline.count === 0;
 function campHero(v, p, busy) {
+  if (relWords()) return campHeroMade(v, p, busy);
   const runs = v.runs, next = runs.find(x => x.state === "next"), levs = runs.filter(x => x.state === "leveling"), lev = levs[0], others = levs.slice(1);
   const bold = x => `<b style="color: var(--text)">${esc(x.race)} · ${esc(trioOf(x))}</b>`;
   const nextLine = next
     ? `${lev ? `Next to reincarnate: <b style="color: var(--text)">run ${campRunNo(next.n)} · ${esc(next.race)} · ${esc(trioOf(next))}</b>` : `Next: ${bold(next)}`} at <span class="nw" title="${esc(xpTip(next.xp))}">${xpWords(next.xp)}</span>${infoTip("xp")}`
     : lev ? "Every run in this plan is reincarnated. It's done when the last one is back at the cap." : "Every run in this plan is played.";
-  const thenBand = x => capFillThen(x.capFill) ? ` · <span class="nw" title="${esc(capFillThenTip(x.capFill, x.classes))}">${capFillThen(x.capFill)}</span>` : "";
+  const noHoursBand = x => x.etaHours != null && x.etaTo != null && x.etaTo < cap() ? ` · <span class="nw">no hours yet for ${x.etaTo}–${cap()}</span>` : "";   // the hours stop at etaTo: said before the "then"
+  const thenBand = x => noHoursBand(x) + (capFillThen(x.capFill, false, campNoneFit(v)) ? ` · <span class="nw" title="${esc(capFillThenTip(x.capFill, x.classes))}">${capFillThen(x.capFill, false, campNoneFit(v))}</span>` : "");
   const levLine = lev ? `<div class="muted">Leveling: ${bold(lev)} · ${campLevelBits(lev)}${thenBand(lev)}</div>` : "";
   const alsoLine = others.length ? `<div class="muted" style="margin-top: 4px; font-size: 12.5px">Also leveling: ${others.slice(0, 2).map(x => `run ${campRunNo(x.n)} · <b style="color: var(--text)">${esc(x.race)} · ${esc(trioOf(x))}</b> · ${campLevelBits(x)}${thenBand(x)}`).join("; ")}${others.length > 2 ? `; and ${others.length - 2} more below` : ""}</div>` : "";
   // The totals line takes in what the Cheapest path card said: only a plan dearer than the cheapest says so, in plain words.
@@ -318,6 +362,128 @@ function campHero(v, p, busy) {
     ${offText.replace("margin: 12px 0 0", "margin: 4px 0 0; grid-column: 1 / -1")}
   </section>`;
 }
+
+/** The beta's band on Reincarnations: the count made, the next one, the totals. Leveling's lines are on the other tab. */
+function campHeroMade(v, p, busy) {
+  const w = data.reinc.relevelWords, runs = v.runs, next = runs.find(x => x.state === "next"), pl = w.plan;
+  const bold = x => `<b style="color: var(--text)">${esc(x.race)} · ${esc(trioOf(x))}</b>`;
+  const levelingNow = runs.some(x => x.state === "leveling");
+  const nextLine = next
+    ? `Next: ${levelingNow ? `<b style="color: var(--text)">reincarnation ${campRunNo(next.n)} · ${esc(next.race)} · ${esc(trioOf(next))}</b>` : bold(next)} at <span class="nw" title="${esc(xpTip(next.xp))}">${xpApprox(next.xp, !!w.nextUnsure)}</span>${infoTip("xp")}`
+    : pl.state === "allMade" ? `All ${pl.of} are made. The plan is done when their classes are back at ${cap()}.` : `All ${pl.of} are made, and every class is back at ${cap()}.`;
+  const f = v.floor, met = !v.goals.some(g => g.atEnd < g.target), mustsCost = v.comboFloor != null && v.comboFloor > (f?.runs ?? 0);
+  const more = met && f?.runs && !mustsCost && v.left > f.runs ? v.left - f.runs : 0;
+  const none = met && f && !f.runs && v.left > 0;
+  const total = `${plural(v.left, "run")} to go${v.left ? ` · <span class="nw">${campAvgXp(v)}</span> · the last needs <span class="nw">${xpWords(v.lastXp)}</span>` : ""}${none ? ` · No goals left to earn: none of these runs is needed` : more ? ` · <span class="nw">${plural(more, "run")} more than the cheapest path${infoTip("cheapest", campCheapWords(v, met))}</span>` : infoTip("cheapest", campCheapWords(v, met))}`;
+  const off = v.offPlan ?? [];
+  const offText = off.length ? `<div class="banner" style="margin: 4px 0 0; grid-column: 1 / -1"><div><div style="font-weight: 650">Your log saw ${plural(off.length, "reincarnation")} this plan doesn't have</div>
+      <div class="muted" style="font-size: 12px; margin-top: 2px">${off.slice(-3).map(o => `${esc(o.race)} · ${esc(o.classes.join(" / "))} (${dt(o.at).split(",")[0]})`).join("; ")}. Your ranks already count ${off.length === 1 ? "it" : "them"}; rebuild to plan the rest from here.</div></div>
+      <button class="btn primary" data-camp="rebuild">Rebuild the rest</button></div>` : "";
+  const [clearClass, clearWords] = campClearLook(), guess = ranksUnconfirmed();
+  const big = pl.state === "done" ? "Done" : pl.state === "none" ? `${pl.of} reincarnations to make`
+    : `${pl.made} <span style="font-size: 18px; color: var(--faint); font-weight: 500; white-space: nowrap">of ${pl.of} reincarnations made</span>`;
+  return `<div class="h2" style="margin-bottom: 2px">Reincarnations</div>
+    <div class="dim" style="margin-bottom: 8px">Which race and classes, in what order, and the AAs each earns.</div>
+    <section class="card camp-band" id="campBand">
+    <div class="cb-name"><div class="lbl">Your plan · ${esc(campName(p))}${guess ? " · from no reincarnations" : ""}${busy ? ` <span class="chip" style="margin-left: 6px">updating…</span>` : ""}</div>
+      <div class="fc-big num" style="margin-top: 6px">${big}</div></div>
+    <div class="cb-lines">
+      <div class="muted">${nextLine}</div>
+      <div class="muted" style="margin-top: 4px">${total}</div></div>
+    <div class="cb-btns">
+      <button class="btn" data-camp="rebuild" title="Builds the loadouts again from your ranks now, the cheapest way. Pinned loadouts and runs already done stay.">Rebuild the rest</button>
+      <button class="${clearClass}" data-camp="clear">${clearWords}</button>
+    </div>
+    ${guess ? countsNudge(data.reinc, "", "margin: 4px 0 0; grid-column: 1 / -1") : ""}
+    ${offText}
+  </section>`;
+}
+
+/** Plan's two parts: a choice kept in the page, as History's. */
+const campTabs = tab => `<div class="seggroup" role="group" aria-label="Plan shows" style="margin-bottom: 12px">${[["reincarnations", "Reincarnations"], ["leveling", "Leveling"]].map(([k, name]) =>
+  `<button data-camp-tab="${k}" class="${tab === k ? "on" : ""}" aria-pressed="${tab === k}">${name}</button>`).join("")}</div>`;
+
+/**
+ * Leveling (docs/specs/plan-leveling-board.md): the classes by level, each under the trio that levels it, then the trios in order with their hours and the day they are
+ * back at the cap. Only draws the engine's `reinc.levelingBoard`; the rows are read as they come, never assumed in an order.
+ */
+function campLevelingTab(v) {
+  const w = data.reinc.relevelWords, b = data.reinc.levelingBoard, C = b?.cap ?? cap(), md = d => d.slice(5);
+  const allTiles = (b?.columns ?? []).flatMap(c => c.tiles), rows = b?.rows ?? [], nl = data.reinc.newLevels, OLD = nl?.from ?? C - 1;   // OLD: the cap before the new one, where a full bar banks
+  const first = !(w.plan?.made > 0), buyer = !!b && !!nl && b.cap >= nl.to;   // the cap the data gives is already the new one
+  const heading = `<div class="h2" style="margin-bottom: 2px">Leveling</div>
+    <div class="dim" style="margin-bottom: 10px">${buyer ? `${esc(nl.expansion)} raised the cap to ${C} on ${md(nl.day)}. Each class's level, the trio that levels it, and the order to play them in.`
+      : `Each class's level, the trio that levels it, and the order to play them in, ${first ? "to" : "back to"} ${C}.`}</div>`;
+  if (!b || !allTiles.length) return `${heading}<section class="card" style="padding: 14px 18px"><div class="dim">Your classes show here once your log sees them earn XP. Type /who in game.</div></section>`;
+  const hoursWords = h => h == null ? "–" : `≈ ${h.toFixed(1)} h`;
+  const sourceWords = ss => {
+    if (!ss?.length) return "";
+    const rest = ss.filter(x => x !== "home"), base = !rest.length ? "" : rest.every(x => x === "shared") ? "at the pace of players who share" : rest.includes("shared") ? "at your pace, with players who share where you have few relevels" : "at your pace on your last 5 relevels at each level";
+    return !ss.includes("home") ? base : !base ? "from Home's route" : `from Home's route for the trio on now, the rest ${base}`;
+  };
+  const whoWords = r => {
+    const merged = [];
+    for (const t of r.stretches) { const p = merged.at(-1); if (p && p.who.join() === t.who.join() && p.to === t.from) p.to = t.to; else merged.push({ ...t }); }
+    const order = (r.game ?? r.trio).split("/"), place = c => order.indexOf(c) < 0 ? 9 : order.indexOf(c);
+    const text = merged.map(t => {   // the classes in the game's order, then the race by name after a ·
+      const cls = t.who.filter(c => c !== raceCode).sort((a, b) => place(a) - place(b)), race = t.who.includes(raceCode);
+      return [cls.length ? `${cls.join(", ")} ${t.from}→${t.to}` : "", race ? `${raceName} ${t.from}→${t.to}` : ""].filter(Boolean).join(" · ");
+    }).join(", then ");
+    const one = new Set(r.stretches.flatMap(t => t.who)).size === 1;
+    return esc(text) + (one && r.helpers.length ? ` <span class="dim">· ${esc(r.helpers.join(" and "))} help${r.helpers.length === 1 ? "s" : ""}</span>` : "");
+  };
+  const raceT = allTiles.find(t => t.isRace), raceName = b.raceName ?? raceT?.code ?? "the race", raceCode = raceT?.code;
+  const tileHtml = t => t.atCap ? `<span class="capchip">${esc(t.code)} ${C}</span>`
+    : `<div class="cell ltile${t.now ? " now" : ""}"><b>${esc(t.code)} ${t.level}${t.fullBar ? "+" : ""}</b><span class="lt2">${t.number != null ? `<span class="num gold">${t.number}</span> ${esc((t.game ?? t.trio))}` : "no trio yet"}</span></div>`;
+  const colHtml = c => `<div class="lcol${c.slim ? " lslim" : ""}${c.atCap ? " cap" : ""}" style="${c.slim ? "" : `flex: ${c.atCap ? Math.max(1, c.tiles.length / 2) : c.tiles.length} 1 0`}">
+      <div class="lbl">${c.label}</div>${c.tiles.length ? `<div class="ltiles">${c.tiles.map(tileHtml).join("")}</div>` : `<div class="dim" style="font-size: 12px">none</div>`}</div>`;
+  const raceCol = `<div class="lcol lrace"><div class="lbl">RACE</div>${raceT ? `<div class="ltiles">${tileHtml({ ...raceT, code: raceName, trio: (raceT.game ?? raceT.trio) })}</div>` : `<div class="dim" style="font-size: 12px">type /who</div>`}</div>`;
+  const below = b.classesBelow, atCap = b.classesAtCap, total = below + atCap;
+  const cls = n => n === 1 ? "1 class" : `${n} classes`, rb = raceT ? ` · ${esc(raceName)} ${raceT.level}` : "";   // the race on now, after the classes' count
+  const count = (!atCap ? `${cls(total)}, all below ${C}` : !below ? `${cls(total)}, all at ${C}` : `${below} of ${cls(total)} below ${C}, ${atCap} at ${C}`) + rb;
+  const legend = !rows.length ? "" : `Under each class: its trio and that trio's place in the order below. Gold: the trio you're on.${allTiles.some(t => t.fullBar) ? ` ${OLD}+: its bar at ${OLD} is full, so ${OLD + 1} comes on the first kill.` : ""}${rows.length === 1 ? " Your other classes show here once your log sees them earn XP." : ""}`;
+  const boardCard = `<section class="card${lvBusy ? " lvfade" : ""}" style="padding: 14px 18px; margin-bottom: 12px" aria-label="Your classes by level">
+      <div class="between"><div class="h2">Your classes by level</div><span class="muted">${count}</span></div>
+      <div class="lboard">${raceCol}${b.columns.map(c => colHtml({ ...c, tiles: c.tiles.filter(t => !t.isRace) })).join("")}</div>
+      ${legend ? `<div class="dim" style="font-size: 12px; margin-top: 8px">${legend}</div>` : ""}</section>`;
+
+  const route = `<button class="link" data-go="ask" data-ask-q="level">Its route →</button>`;
+  const r1 = rows[0], raceTile = allTiles.find(t => t.isRace && !t.atCap);
+  const note = !r1 ? "" : b.note === "Moved" ? lvMovedNote(b, r1, raceName) : b.nowNumber == null ? (w.trioKnown && data.reinc.currentTrio ? `You're on ${esc(data.reinc.currentTrio)}.` : "Which trio you're on isn't known yet. Type /who in game and Home follows it.")
+    : b.note === "RaceFirst" && raceTile && !first && rows.length > 1 ? `${esc(raceName)} is at ${raceTile.level} and earns first on any trio, so it levels fastest beside the classes it reincarnated with.`
+    : b.note === "FullBars" ? `Their bars filled at ${OLD}, so ${r1.stretches.length ? `all ${["", "one", "two", "three", "four", "five"][new Set(r1.stretches.flatMap(t => t.who)).size] || "of them"}` : "they"} reach ${OLD + 1} on the first kill.` : "";
+  const next = r1 ? `<section class="card" style="padding: 14px 18px; margin-bottom: 12px" aria-label="Next">
+      <div class="between" style="gap: 10px; flex-wrap: wrap"><span><span class="lbl">Next</span> &nbsp;<b>${esc((r1.game ?? r1.trio))}</b> · ${whoWords(r1)} ${r1.hours != null ? ` · <span class="nw">${hoursWords(r1.hours)}</span>${infoTip("levelHours", levelHoursInfo(r1.sources))}` : ""}${r1.now ? ` <span class="chip gold">now</span>` : ""}</span>${r1.now ? route : ""}</div>
+      ${note ? `<div class="dim" style="font-size: 12.5px; margin-top: 4px">${note}</div>` : ""}</section>` : "";
+
+  const rowHtml = r => `<div class="lrow"><span class="num gold">${r.number}</span><b>${esc((r.game ?? r.trio))}</b><span>${whoWords(r)}</span><span class="num">${hoursWords(r.hours)}</span><span class="num">${r.date ? `about ${md(r.date)}` : "–"}</span>
+      <span class="lact">${r.now ? `<span class="chip gold">now</span> ${route}` : ""}${lvRowButtons(r, rows)}</span></div>`;
+  const totalLine = !rows.length ? "" : `<div class="muted">${plural(b.classLevels + b.raceLevels, "level")} to go <span class="dim">(${b.classLevels} class levels${b.raceLevels ? `, ${b.raceLevels} for ${esc(raceName)}` : ""})</span>${b.hours != null ? ` · <span class="nw">${hoursWords(b.hours)}</span> <span class="dim">${sourceWords(b.sources)}</span>${infoTip("levelHours", levelHoursInfo(b.sources))}${lvPrice(b)}` : ""}</div>`;
+  const kname = nl?.expansion ?? v.capDeadline?.expansion ?? "Kunark";
+  const dateInfo = infoTip("levelHours", `<p>The day each trio's classes are back at ${C}: the hours above it in the order, added up, at the hours a day you've releveled in the last 14 days. It shows after a week of your play.${b.kunarkDay && b.beforeKunark != null ? ` ${esc(kname)} raises the cap on ${md(b.kunarkDay)}.` : ""}</p>`);
+  const dateLine = !rows.length ? "" : b.hours == null && nl && b.cap >= nl.to ? `Hours and dates show once you or players who share have leveled ${nl.from + 1}–${C}.${infoTip("levelHours", `<p>${esc(kname)} raised the cap to ${C}. Nobody's relevels of ${nl.from + 1}–${C} are in yet, so no hours and no date can be figured. They show once you or players who share have leveled those levels.</p>`)}`
+    : b.hoursPerDay == null ? `A date for ${C} shows after a week of your play.${dateInfo}`
+    : b.backAt ? `All back at ${C} about ${md(b.backAt)}${b.kunarkDay && b.beforeKunark != null ? `, ${b.beforeKunark ? "before" : "after"} ${esc(kname)} on ${md(b.kunarkDay)}` : ""}, at the ${b.hoursPerDay.toFixed(1)} h a day you've releveled in the last 14 days${dateInfo}` : "";
+  const then = first && !(b.then > 0) ? "your first reincarnation" : `reincarnation ${b.then}${buyer ? `, at ${C}` : ""}`;
+  const orderCard = `<section class="card${lvBusy ? " lvfade" : ""}" style="padding: 14px 18px" aria-label="The trios, in order">
+      <div class="between"><div class="h2">The trios, in order</div>${rows.length ? lvHeading(b) : ""}</div>
+      ${rows.length ? lvAfterHeading(b) : ""}
+      ${rows.length ? `<div class="lrow lhead lbl"><span></span><span>Trio</span><span>Who levels</span><span>Hours</span><span>${first ? "At" : "Back at"} ${C}</span><span></span></div>${rows.map(rowHtml).join("")}`
+        : `<div class="dim" style="margin-top: 6px">Every class is at ${C}.</div>`}
+      <div style="margin-top: 10px">${totalLine}${dateLine ? `<div class="muted" style="margin-top: 4px">${dateLine}</div>` : ""}
+        <div class="dim" style="margin-top: 4px">Then: ${then} · <button class="link" data-camp-tab="reincarnations">Reincarnations →</button></div></div></section>`;
+  return `${heading}${next}${boardCard}${orderCard}`;
+}
+
+/** The (i) on the hours: where each level's hours come from. */
+const levelHoursInfo = ss => {
+  const home = ss?.includes("home"), rest = (ss ?? []).filter(x => x !== "home"), shared = rest.length > 0 && rest.every(x => x === "shared");
+  const homeP = home ? "<p>The trio on now's hours are Home's own route to the cap, the same figure Home and Ask show.</p>" : "";
+  if (shared) return `${homeP}<p>Each level's hours from players who share, on any trio, with that level's XP penalty. Nothing of yours is in them: your own relevels take over a level once you have 3 there.</p>`;
+  if (!rest.length) return homeP;
+  return `${homeP}<p>Each level's hours at your pace at that level, on any trio, from your last 5 relevels there, with that level's XP penalty. Where you have fewer than 3 relevels at a level, players who share fill it in.${rest.length === 1 && rest[0] === "trio" ? " Here the trio's own relevels cover every level." : ""}</p>`;
+};
+
 
 // ---- fixes: when the plan misses a goal or has runs to spare, the cheapest changes first (Campaign.Fixes)
 function campFixes(v, busy) {
@@ -375,11 +541,15 @@ function campLine(v, L, loadouts) {
   };
   const xz = L.runs.at(-1);
   const cells = cell(x0.race, campRankOf(xz, x0.race), v.raceRanks[x0.race] ?? 0) + x0.classes.map(k => cell(k, campRankOf(xz, k), v.classRanks[k] ?? 0)).join("");
-  const xs = L.runs.map(x => x.xp).filter(x => x > 0);
-  const xp = !xs.length ? "" : Math.min(...xs) === Math.max(...xs) ? xpPct(xs[0]) : `${xpPct(Math.min(...xs))} → ${xpPct(Math.max(...xs))}`;
+  const xs = L.runs.map(x => x.xp).filter(x => x > 0), about = relWords() && L.runs.some(x => x.xpUnsure);   // "+≈" while the class the penalty follows isn't known
+  const pct = x => about ? xpPct(x).replace("+", "+≈") : xpPct(x);
+  const xp = !xs.length ? "" : Math.min(...xs) === Math.max(...xs) ? pct(xs[0]) : `${pct(Math.min(...xs))} → ${pct(Math.max(...xs))}`;   // layout: the range of one row's runs, as before
   const played = row?.done > 0 && toPlay ? `${row.done} of ${l.times} played` : "";
-  const thenRow = L.g === "leveling" && capFillThen(x0.capFill) ? `<div class="dim" style="font-size: 12px" title="${esc(capFillThenTip(x0.capFill, x0.classes))}">${capFillThen(x0.capFill, true)}</div>` : "";
-  const status = L.g === "leveling" ? campLevelBits(x0) + thenRow : `${isNext ? `<span class="chip gold">next</span> ` : ""}${played}`;
+  const thenRow = L.g === "leveling" && capFillThen(x0.capFill, true, campNoneFit(v)) ? `<div class="dim" style="font-size: 12px" title="${esc(capFillThenTip(x0.capFill, x0.classes))}">${capFillThen(x0.capFill, true, campNoneFit(v))}</div>` : "";
+  const mem = (x0.members ?? []).map(m => `${m.member} ${m.level}`).join(" · ");
+  const status = L.g === "leveling" && relWords()
+    ? `<span class="chip">leveling</span>`
+    : L.g === "leveling" ? campLevelBits(x0) + thenRow : `${isNext ? `<span class="chip gold">next</span> ` : ""}${played}`;
   const open = toPlay && campSwap === i, pinned = toPlay && l?.pinned;
   const acts = !toPlay ? `<span class="lact dim" title="${L.g === "played" ? "Played: nothing in the plan changes it" : "Reincarnated: this run keeps its loadout"}">${LOCK}</span>`
     : `<span class="lact">
@@ -390,8 +560,9 @@ function campLine(v, L, loadouts) {
     const parts = [...want].map(([k, rk]) => `${k} ${rank3(rk)}`).concat(comp ? [`Completionist ${comp}`] : []);
     return `<div class="rearns"><b>${nums.length > 1 ? `Runs ${campNums(nums)} earn` : `Run ${nums[0]} earns`}</b> ${esc(parts.join(" · ") || "no new passive")} · ${xp} XP to level${past.size ? `<div class="dim" style="margin-top: 2px">${esc([...past].join(", "))} ${past.size > 1 ? "are" : "is"} 3/3 already: ${past.size > 1 ? "their ranks go" : "its rank goes"} up anyway, which adds XP to level and no passive.</div>` : ""}</div>`;
   };
-  const note = toPlay && row?.warnings?.length ? `<div class="rnote">${row.warnings.map(esc).join(" ")}</div>` : "";
-  return `<div class="rline${isNext ? " next" : ""}${pinned ? " pinned" : ""}${L.g === "played" ? " played" : ""}">
+  const note = (L.g === "leveling" && relWords() ? `<div class="rnote">${mem ? `<span class="num">${esc(mem)}</span> · ` : ""}<button class="link gold" data-camp-climb="${nums[0]}">Leveling back to ${cap()} →</button></div>` : "")   // under the name, not squeezed into the state column
+    + (toPlay && row?.warnings?.length ? `<div class="rnote">${row.warnings.map(esc).join(" ")}</div>` : "");
+  return `<div class="rline${isNext ? " next" : ""}${pinned ? " pinned" : ""}${L.g === "played" ? " played" : ""}"${L.g === "leveling" ? ` data-camp-run="${nums[0]}"` : ""}>
       <span class="ln num" title="${nums.length > 1 ? "Its runs" : "Its place"} in your campaign">${campRunsText(nums)}</span>${cells}
       <span class="st">${status}</span><span class="lxp num" title="${esc(xpColTip())}">${xp}</span>${acts}${note}
       ${open ? campSwapPanel(i, l, earns()) : ""}</div>`;
@@ -430,13 +601,13 @@ function campList(v, p, busy) {
   const donePlan = lines.filter(L => L.g === "played"), before = v.before ?? 0;
   if (before || donePlan.length) {
     const last = Math.max(before, ...donePlan.flatMap(L => L.runs.map(x => campRunNo(x.n)))), unseen = v.unseen ?? 0;
-    html += `<div class="rhead fold"><span class="rt">Played · ${last === 1 ? "run 1" : `runs 1–${last}`}</span><span class="rs">in your ranks already: nothing in the plan changes them</span><span class="grow"></span>
+    html += `<div class="rhead fold"><span class="rt">${relWords() ? `Back at ${cap()} · ${last === 1 ? "reincarnation 1" : `reincarnations 1–${last}`}` : `Played · ${last === 1 ? "run 1" : `runs 1–${last}`}`}</span><span class="rs">in your ranks already: nothing in the plan changes them</span><span class="grow"></span>
       <button class="link" data-camp="played" aria-expanded="${campShowPlayed}">${campShowPlayed ? "Hide" : "Show"}</button></div>`;
     if (campShowPlayed) html += (unseen ? `<div class="rline played"><span class="ln num">${unseen === 1 ? "1" : `1–${unseen}`}</span><span class="dim" style="grid-column: 2 / -2">${plural(unseen, "run")} your log didn't see: in your ranks from the counts on Roster</span><span class="lact dim">${LOCK}</span></div>` : "")
       + (v.played ?? []).map(x => campPlayedLine(x)).join("") + donePlan.flatMap(L => L.runs).map(x => campPlayedLine(x, campRunNo(x.n))).join("");
   }
   const lev = lines.filter(L => L.g === "leveling");
-  if (lev.length) html += `<div class="rhead"><span class="rt">Leveling now</span><span class="rs">${plural(lev.length, "run")} reincarnated, below ${cap()}</span></div>${lev.map(line).join("")}`;
+  if (lev.length) html += `<div class="rhead">${relWords() ? `<span class="rt">Leveling · ${plural(lev.length, "reincarnation")} with classes below ${cap()}</span>` : `<span class="rt">Leveling now</span><span class="rs">${plural(lev.length, "run")} reincarnated, below ${cap()}</span>`}</div>${lev.map(line).join("")}`;
   for (const g of ["r1", "r2", "r3", "races"]) {
     const ls = lines.filter(L => L.g === g);
     if (!ls.length) continue;
@@ -447,10 +618,10 @@ function campList(v, p, busy) {
     html += campGroupHead(g, g === "races" ? "Races" : `Round ${g[1]} · classes to ${g[1]}/3`, sub, ls.length) + (campFolded.has(g) ? "" : ls.map(line).join(""));
   }
   return `<section class="card camp-list" style="padding: 14px 18px 12px" aria-label="Your runs">
-    <div class="between"><div class="h2">Your runs</div><span class="dim num">${busy ? "updating…" : `${v.before ? `${v.before} played before · ` : ""}${v.done - v.leveling} done · ${v.leveling ? `${v.leveling} leveling · ` : ""}${v.left} to go · ${plural(loadouts.length, "loadout")}`}</span></div>
+    <div class="between"><div class="h2">Your runs</div><span class="dim num">${busy ? "updating…" : `${relWords() ? `${v.before ? `${v.before} made before · ` : ""}${v.done - v.leveling ? `${v.done - v.leveling} made since · ` : ""}` : `${v.before ? `${v.before} played before · ` : ""}${v.done - v.leveling} done · `}${v.leveling ? `${v.leveling} leveling · ` : ""}${v.left} to go · ${plural(loadouts.length, "loadout")}`}</span></div>
     <div class="dim" style="font-size: 12px; margin-top: 2px; line-height: 1.4">In the order you'd play them, a round at a time. Swap… shows the cheapest changes that keep every goal, or lets you pick a race or class yourself. A loadout you change by hand is pinned: changing your goals re-plans the rest around it.</div>
     ${campRunKey(lines)}
-    <div class="rl-cols"><span class="r">Run</span><span>Race</span><span style="grid-column: span 3">Classes</span><span></span><span class="r">XP to level</span><span></span></div>
+    <div class="rl-cols"><span class="r"${relWords() ? ' title="Its place in your plan"' : ""}>${relWords() ? "#" : "Run"}</span><span>Race</span><span style="grid-column: span 3">Classes</span><span></span><span class="r">XP to level</span><span></span></div>
     <div${busy ? ' style="opacity: .55; pointer-events: none"' : ""}>${html}</div>
     <div class="row" style="margin-top: 10px; flex-wrap: wrap"><button class="btn" data-camp="add">Add a loadout</button>
       <span class="dim" style="font-size: 11.5px; line-height: 1.45; flex: 1; min-width: 260px">A run raises its race and its three classes one rank each. A relevel needs 10% more XP for each reincarnation of its most-reincarnated class (the race doesn't count). Mobs give the same XP; the bar is bigger. No hours: how long a trio takes depends on what its classes do together, so Pathfinder doesn't guess it.</span></div>
@@ -515,6 +686,10 @@ function campClosePop(refocus) {
   if (refocus && back) $(back)?.focus();
 }
 function campRenderPop(anchorEl) {
+  campRenderPopHtml(anchorEl);
+  campWordsPass(campPopEl());
+}
+function campRenderPopHtml(anchorEl) {
   const el = campPopEl(), pop = campPop, p = campPlan(), l = p.loadouts[pop.i];
   if (!l && pop.kind !== "combo" && pop.kind !== "first") return campClosePop();
   let html;
@@ -608,6 +783,10 @@ function campNewLoadout(p) {
 
 function campClick(t) {
   if (!t || t.disabled || !campView()) return;
+  // Plan's two parts, and the links between them (docs/specs/relevel-words.md, "The path").
+  if (t.dataset.campTab) { campTab = t.dataset.campTab; renderCampaign(); return $(`[data-camp-tab="${campTab}"]`)?.focus(); }
+  if (t.dataset.campClimb) { campTab = "leveling"; renderCampaign(); return $(`#campBody [aria-label$="after reincarnation ${t.dataset.campClimb}"]`)?.scrollIntoView({ block: "start" }); }
+  if (t.dataset.campRow) { campTab = "reincarnations"; renderCampaign(); return $(`#campBody [data-camp-run="${t.dataset.campRow}"]`)?.scrollIntoView({ block: "center" }); }
   const p = campCopy(campPlan());
   if (t.dataset.preset) {
     if (t.dataset.preset === "custom") { $("#campBody [data-goal]")?.focus(); return; }
@@ -749,17 +928,20 @@ function campAcross(v) {
 }
 
 // ---- how many runs fit before the next cap (campaign.capDeadline, CapDeadlines): the engine counts, the page picks words
-function campDeadlineLine(v) {
+function campDeadlineLine(v, byNumber = false) {
   const d = v.capDeadline;
   if (!d) return "";
-  const name = d.expansion, day = d.day.slice(5), hrs = h => timeWords(h * 60), next = v.runs.find(x => x.state === "next") ?? v.runs.find(x => x.state === "planned");
+  const name = d.expansion, day = d.day.slice(5), hrs = h => timeWords(h * 60), next = v.runs.find(x => x.toPlay);
   const nextNo = next ? campRunNo(next.n) : "";
   let line, extra;
   if (d.state === "count") {
     const rate = `${d.rate.toFixed(1)} h a day`, lev = v.runs.find(x => x.state === "leveling");
-    line = `${d.count === 0 ? "No more runs fit" : `About <b style="color: var(--text)">${d.count}</b> more ${d.count === 1 ? "run fits" : "runs fit"}`} before ${esc(name)} on ${day}${d.lastRun != null ? ` (to run ${campRunNo(d.lastRun)})` : ""}, <span class="nw">at the ${rate} you releveled in the last ${d.days} days</span>`;
-    const first = d.levelingHours != null && lev ? `The count adds the hours you have left on run ${campRunNo(lev.n)} (${hrs(d.levelingHours)}), then your typical relevel for each run after it` : "The count adds your typical relevel for each run";
-    extra = `<p>${first} (${hrs(d.runHours)} for run ${nextNo}, re-figured to each run's XP to level), and fits that into the ${rate} you releveled in the last ${d.days} days. It's an estimate: play more and more fit.</p>`;
+    const firstRun = lev ?? v.runs.find(x => x.toPlay), lastNo = d.lastRun != null ? campRunNo(d.lastRun) : 0;
+    const nos = !firstRun || d.count === 0 ? "none" : d.count === 1 || lastNo <= campRunNo(firstRun.n) ? `reincarnation ${campRunNo(firstRun.n)}` : `reincarnations ${campRunNo(firstRun.n)}${lastNo === campRunNo(firstRun.n) + 1 ? " and " : " to "}${lastNo}`;
+    line = byNumber ? `Back at ${d.oldCap} before ${esc(name)} on ${day}: ${d.count === 0 ? "none" : `about ${nos}`}, <span class="nw">at the ${rate} you releveled in the last ${d.days} days</span>`
+      : `${d.count === 0 ? "No more runs fit" : `About <b style="color: var(--text)">${d.count}</b> more ${d.count === 1 ? "run fits" : "runs fit"}`} before ${esc(name)} on ${day}${d.lastRun != null ? ` (to run ${campRunNo(d.lastRun)})` : ""}, <span class="nw">at the ${rate} you releveled in the last ${d.days} days</span>`;
+    const first = d.levelingHours != null && lev ? `${byNumber ? "It adds" : "The count adds"} the hours you have left on ${byNumber ? "reincarnation" : "run"} ${campRunNo(lev.n)} (${hrs(d.levelingHours)}), then your typical relevel for each ${byNumber ? "reincarnation" : "run"} after it` : `The count adds your typical relevel for each ${byNumber ? "reincarnation" : "run"}`;
+    extra = `<p>${first} (${hrs(d.runHours)} for ${byNumber ? "reincarnation" : "run"} ${nextNo}, re-figured to each run's XP to level), and fits that into the ${rate} you releveled in the last ${d.days} days. It's an estimate: play more and more fit.</p>`;
   } else {
     line = `Runs you reincarnate before ${esc(name)} on ${day} end at ${d.oldCap} · <span class="nw">${d.state === "nohours" ? "how many fit shows after your first relevel with your log on" : `a relevel takes you about ${hrs(d.runHours)}`}</span>`;
     extra = `<p>${d.state === "nohours" ? "How many fit needs a relevel finished with your log on." : "How many fit needs a few days of releveling in your log."}</p>`;

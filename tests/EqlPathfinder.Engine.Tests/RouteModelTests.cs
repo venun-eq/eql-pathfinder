@@ -4,7 +4,7 @@ namespace EqlPathfinder.Engine.Tests;
 
 public class RouteModelTests
 {
-    /// <summary>A place with the same minutes a level, T5-eq an hour and visits at levels from..to-1 (arrays of <paramref name="levels"/>, like the file's 49).</summary>
+    /// <summary>A place with the same minutes a level, Major-eq an hour and visits at levels from..to-1 (arrays of <paramref name="levels"/>, like the file's 49).</summary>
     private static PlaceLevels Place(string name, double minutes, double t5, int visits, int from = 1, int to = 50, int levels = 49)
     {
         var m = new double?[levels];
@@ -14,11 +14,11 @@ public class RouteModelTests
         return new PlaceLevels(name, m, h, c, new DateTime?[levels]);
     }
 
-    /// <summary>D4: 12 min a level at 60 T5-eq/h (12 T5-eq a level). D0: 6 min at 5 (0.5 a level). The extra 11.5 T5-eq costs 0.1 h: 115 an hour.</summary>
+    /// <summary>D4: 12 min a level at 60 Major-eq/h (12 Major-eq a level). D0: 6 min at 5 (0.5 a level). The extra 11.5 Major-eq costs 0.1 h: 115 an hour.</summary>
     private static RouteModel Model(Func<int, int>? rank = null, int levels = 49) => new(RouteModel.Cells(
         [Place("Befallen D4", 12, 60, 5, 1, levels + 1, levels), Place("Hate D0", 6, 5, 5, 1, levels + 1, levels)], []), rank == null ? default : Xp.Of(rank));
 
-    /// <summary>D4 earns 60 T5-eq/h up to level 39 and 30 from 40 (extra per extra hour 115, then 55); D0 as above.</summary>
+    /// <summary>D4 earns 60 Major-eq/h up to level 39 and 30 from 40 (extra per extra hour 115, then 55); D0 as above.</summary>
     private static List<RouteCell> Falling()
     {
         var cells = new List<RouteCell>();
@@ -67,7 +67,7 @@ public class RouteModelTests
         var cells = RouteModel.Cells(
             [Place("Befallen D4", 12, 60, 5), Place("Guk D4", 10, 90, 5), Place("Hate D0", 6, 5, 5), Place("Kedge D0", 4, 2, 5), Place("Sky · open world", 1, 99, 5)], []);
         var model = new RouteModel(cells);
-        Assert.Equal("Guk D4", model.Best(7, 4)!.Place);    // farmed: most T5-eq an hour
+        Assert.Equal("Guk D4", model.Best(7, 4)!.Place);    // farmed: most Major-eq an hour
         Assert.Equal("Kedge D0", model.Best(7, 0)!.Place);  // not farmed: fewest hours a level
         Assert.DoesNotContain(cells, c => c.Place.Contains("open world"));
         Assert.Equal(4, cells.Count(c => c.Level == 7));    // every place stays an option for a route to pick from
@@ -76,7 +76,7 @@ public class RouteModelTests
     [Fact]
     public void AMostMotesRouteCanTakeThePlaceWithFewerMotesAnHour()
     {
-        // A: 30 T5-eq/h over 1 h a level (30 a level); B: 25 over 2 h (50 a level). Usual takes A (best rate), Most motes takes B.
+        // A: 30 Major-eq/h over 1 h a level (30 a level); B: 25 over 2 h (50 a level). Usual takes A (best rate), Most motes takes B.
         var model = new RouteModel(RouteModel.Cells([Place("A D4", 60, 30, 5), Place("B D4", 120, 25, 5)], []));
         Assert.Equal("A D4", model.Best(7, 4)!.Place);
         Assert.Equal("B D4", model.Solve(RouteChoice.MostMotes, 50, 5, 10).Steps[0].Cell.Place);
@@ -86,7 +86,7 @@ public class RouteModelTests
     [Fact]
     public void OneLuckyCrawlDoesNotWinAPlace()
     {
-        // A single own crawl at 110 T5-eq/h (the Nagafen crawl) ranks after a place with visits behind it, at its difficulty.
+        // A single own crawl at 110 Major-eq/h (the Nagafen crawl) ranks after a place with visits behind it, at its difficulty.
         var model = new RouteModel(RouteModel.Cells([Place("Nagafen D4", 12, 110, 1), Place("Befallen D4", 12, 60, 5)], []));
         Assert.Equal("Befallen D4", model.Best(7, 4)!.Place);
         Assert.Equal("Befallen D4", model.Solve(RouteChoice.MostMotes, 50, 5, 10).Steps[0].Cell.Place);
@@ -117,7 +117,7 @@ public class RouteModelTests
         var penalised = Model(L => L >= 6 ? 3 : 0).Usual(1, 11, 4);          // +30% from level 6 only
         Assert.Equal(10 * 12 / 60.0, plain.Hours, 6);
         Assert.Equal((5 + 5 * 1.3) * 12 / 60.0, penalised.Hours, 6);
-        Assert.Equal(penalised.Hours * 60, penalised.T5, 6);                   // loot an hour is the same, so T5-eq grows with the hours
+        Assert.Equal(penalised.Hours * 60, penalised.T5, 6);                   // loot an hour is the same, so Major-eq grows with the hours
         Assert.True(penalised.LevelsPerHour < plain.LevelsPerHour);
         Assert.Equal(10 / penalised.Hours, penalised.LevelsPerHour!.Value, 6);
     }
@@ -198,7 +198,7 @@ public class RouteModelTests
         Assert.Equal(49 * 12 / 60.0, rows[0].Hours, 6);
         Assert.Equal(49 * 6 / 60.0, rows[^1].Hours, 6);
         Assert.Null(rows[0].LostPerHourSaved);
-        Assert.Equal(5 * (12 - 0.5) / (5 * 0.1), rows[1].LostPerHourSaved!.Value, 6);                  // 5 levels to D0 lose 57.5 T5-eq and save 0.5 h
+        Assert.Equal(5 * (12 - 0.5) / (5 * 0.1), rows[1].LostPerHourSaved!.Value, 6);                  // 5 levels to D0 lose 57.5 Major-eq and save 0.5 h
         Assert.True(rows.Zip(rows.Skip(1)).All(p => p.First.Hours > p.Second.Hours));
     }
 

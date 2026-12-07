@@ -56,6 +56,20 @@ public static class LogReader
     /// <summary>Timestamp of the first line in the file, or null.</summary>
     public static DateTime? FirstTime(string path) => TimeAt(path, 0);
 
+    /// <summary>Timestamp of the last timestamped line in the file (read from its tail), or null.</summary>
+    public static DateTime? LastTime(string path)
+    {
+        using var fs = OpenShared(path);
+        long from = Math.Max(0, fs.Length - 65536);
+        fs.Position = from;
+        var buf = new byte[fs.Length - from];
+        int n = fs.Read(buf, 0, buf.Length);
+        var s = Encoding.UTF8.GetString(buf, 0, n);
+        for (int i = s.LastIndexOf('['); i >= 0; i = i == 0 ? -1 : s.LastIndexOf('[', i - 1))
+            if ((i == 0 ? from == 0 : s[i - 1] == '\n') && s.Length - i >= 26 && LogLine.TryParseTime(s.AsSpan(i, 26), out var t)) return t;
+        return null;
+    }
+
     /// <summary>Timestamp of the first complete line at or after <paramref name="position"/>.</summary>
     public static DateTime? TimeAt(string path, long position)
     {

@@ -1,0 +1,244 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Options sketch for docs/specs/relevel-history.md, "Options: trio first or class first". Drawn with the app's own app.css,
+     made-up numbers. Render: msedge --headless --screenshot=<png> --window-size=1400,H file:///.../options-sketch.html#<view>
+     Views: a-history, b-history, a-home, b-home, b-home-climb. -->
+<link rel="stylesheet" href="../../../src/EqlPathfinder.App/web/app.css">
+<style>
+  body { margin: 0; padding: 18px 24px; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px; }
+  .view { display: none; } .view.on { display: block; }
+  .relrow { grid-template-columns: 230px 82px 62px minmax(0, 1fr) 56px 48px; }
+  .relrow.open { background: var(--inset); border-bottom: 0; }
+  .evt { display: flex; align-items: center; gap: 8px; padding: 5px 0 5px 2px; border-bottom: 1px solid var(--line2); color: var(--muted); font-size: 11.5px; }
+  .evt b { color: var(--soft); font-weight: 600; } .evt .dia { color: var(--faint); font-size: 10px; }
+  .span { font-weight: 400; color: var(--soft); }
+  .tag { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--chipline); border-radius: 6px; padding: 1px 7px; margin-bottom: 10px; }
+  .ann { margin-top: 12px; padding: 9px 14px; border-left: 2px solid var(--gold-dim); background: var(--inset); color: var(--soft); font-size: 12px; line-height: 1.55; }
+  .ann b { color: var(--text); }
+  .ruler { position: relative; height: 15px; margin-top: 3px; }
+  .ruler span { position: absolute; top: 0; height: 15px; line-height: 15px; font-size: 10.5px; color: var(--soft); background: var(--panel2); border-radius: 3px; text-align: center; overflow: hidden; white-space: nowrap; }
+  .panel { background: var(--inset); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; padding: 12px 16px 14px; margin-bottom: 4px; display: grid; grid-template-columns: minmax(0, 1fr) 560px; gap: 22px; }
+  .panel .words { font-size: 12.5px; line-height: 1.55; color: var(--soft); }
+  .panel .words b { color: var(--text); }
+  .verdict { font-size: 15px; font-weight: 650; }
+  table.st { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 6px; }
+  table.st th { color: var(--faint); font-weight: 500; font-size: 11.5px; text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  table.st td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line2); white-space: nowrap; }
+  table.st .l { text-align: left; } table.st tr.sel td { background: var(--gold-bg); } table.st tr.tot td { color: var(--text); font-weight: 600; border-bottom: 0; }
+  .home { display: grid; grid-template-columns: 1fr 470px; gap: 16px; align-items: start; }
+  .lbl { color: var(--muted); font-size: 12.5px; }
+  .bigtrio { font-size: 26px; font-weight: 650; margin-top: 2px; }
+  .biglv { font-size: 26px; font-weight: 650; } .biglv small { font-size: 15px; color: var(--faint); font-weight: 500; }
+  .climbs { display: grid; grid-template-columns: auto auto 1fr; gap: 3px 14px; font-size: 12.5px; margin-top: 8px; }
+  .climbs a { color: var(--soft); text-decoration: underline dotted; }
+  .mem { display: grid; grid-template-columns: 44px 120px 64px 1fr; gap: 6px 10px; align-items: center; font-size: 12.5px; margin-top: 8px; }
+  .bar { height: 6px; background: var(--track); border-radius: 3px; position: relative; } .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--soft); border-radius: 3px; }
+  .h2 { font-size: 15px; font-weight: 650; }
+</style></head>
+<body>
+<script>
+const HUE = { "New Sebilis": "#8ea8e8", "Befallen": "#6fa3ee", "Unrest": "#8fd18f", "Mistmoore": "#c7a2ef", "Kedge": "#5ec9bf", "Hate": "#e7a46a" };
+const pct = (l, top) => ((l - 1) / (top - 1) * 100).toFixed(2);
+function seg(a, b, place, d, top) {
+  const c = HUE[place], left = (a - 1) / (top - 1) * 100, width = (b - a) / (top - 1) * 100;
+  const bg = d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c;
+  const lab = place + (d !== 4 ? " D" + d : "");
+  return `<div class="rseg" style="left: calc(${left.toFixed(2)}% + 1px); width: calc(${width.toFixed(2)}% - 2px); background: ${bg}">${width >= 9 ? lab : ""}</div>`;
+}
+function ticks(top) { const ls = [1, 10, 20, 30, 40, top];
+  return `<div class="rticks">${ls.map((l, i) => `<span class="num" style="${i === 0 ? "left: 0" : i === ls.length - 1 ? "right: 0" : `left: ${pct(l, top)}%; transform: translateX(-50%)`}">${i === 0 ? "level " : ""}${l}</span>`).join("")}</div>`; }
+function ruler(parts, top) {
+  return `<div class="ruler">${parts.map(([a, b, t]) => `<span style="left: calc(${pct(a, top)}% + 1px); width: calc(${((b - a) / (top - 1) * 100).toFixed(2)}% - 2px)">${t}</span>`).join("")}</div>`;
+}
+function row(o, top = 50) {
+  const gold = o.now || o.best ? "; color: var(--gold)" : "";
+  return `<div class="relrow${o.open ? " open" : ""}">
+    <div><div style="font-weight: 600${gold}">${o.best ? "★ " : ""}${o.name} <span class="span">· ${o.span}</span></div>
+      <div class="dim" style="font-size: 11.5px; margin-top: 2px">${o.line}</div></div>
+    <div style="text-align: right"><div class="num" style="font-weight: 600">${o.h} h${o.eta ? ` <span class="dim">+≈${o.eta}</span>` : ""}</div><div class="dim num" style="font-size: 11.5px; margin-top: 2px">${o.sub ?? ""}</div></div>
+    <div class="num" style="text-align: right">${o.ks ? `<span class="${o.ks[1]}">${o.ks[0]}</span>` : '<span class="dim">·</span>'}</div>
+    <div style="min-width: 0"><div class="rstrip">${o.segs.map(s => seg(s[0], s[1], s[2], s[3], top)).join("")}${(o.joins ?? []).map(l => `<div class="rhere" style="left: ${pct(l, top)}%"></div>`).join("")}</div>
+      ${o.ruler ? ruler(o.ruler, top) : ""}${o.words ? `<div class="rwords">${o.words}</div>` : ""}${o.help ? `<div class="rwords">${o.help}</div>` : ""}</div>
+    <span class="num" style="text-align: right">${o.t5}</span><span class="num" style="text-align: right">${o.deaths ?? ""}</span></div>`;
+}
+const evt = (who, day) => `<div class="evt"><span class="dia">◆</span><b>Reincarnated</b> ${who} to 1 · ${day}</div>`;
+function card(head, sub, rows) {
+  return `<section class="card" style="padding: 14px 20px 12px">
+    <div class="between" style="gap: 10px"><div><div class="h">Every relevel</div><div class="sub" style="margin-top: 2px">${sub}</div></div>
+      <div style="display: flex; gap: 8px"><div class="seggroup"><button class="on">Routes</button><button>Splits</button></div>
+      <div class="seggroup"><button class="on">By level</button><button>By hours</button></div>
+      <div class="seggroup"><button>Fastest</button><button class="on">Newest</button></div></div></div>
+    <div class="relrow head"><span>${head}</span><span style="text-align: right">Active</span><span style="text-align: right">Kill speed</span>${ticks(50)}<span style="text-align: right">T5-eq</span><span style="text-align: right">Deaths</span></div>
+    ${rows}</section>`;
+}
+// a race chart: x = level, y = active hours from the race's first level
+function race(from, top, ymax, s, opt = {}) {
+  const W = 540, H = 210, L = 34, R = 10, T = 10, B = 26;
+  const x = l => L + (l - from) / (top - from) * (W - L - R), y = h => T + (1 - h / ymax) * (H - T - B);
+  const path = pts => pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+  let g = "";
+  for (let h = 0; h <= ymax; h += ymax > 12 ? 5 : 2) g += `<line x1="${L}" x2="${W - R}" y1="${y(h)}" y2="${y(h)}" stroke="#252e38"/><text x="${L - 6}" y="${y(h) + 4}" fill="#8d959e" font-size="10.5" text-anchor="end">${h} h</text>`;
+  const lv = []; for (let l = Math.ceil(from / 10) * 10; l <= top; l += 10) lv.push(l); if (!lv.includes(from)) lv.unshift(from);
+  for (const l of lv) g += `<text x="${x(l)}" y="${H - 8}" fill="#8d959e" font-size="10.5" text-anchor="middle">${l}</text>`;
+  for (const [a, b, t] of opt.bands ?? []) g += `<rect x="${x(a)}" y="${T}" width="${x(b) - x(a)}" height="${H - T - B}" fill="#ffffff08"/><text x="${(x(a) + x(b)) / 2}" y="${T + 13}" fill="#a9b1ba" font-size="10.5" text-anchor="middle">${t}</text>`;
+  for (const [l, t] of opt.marks ?? []) g += `<line x1="${x(l)}" x2="${x(l)}" y1="${T}" y2="${H - B}" stroke="#a9b1ba" stroke-dasharray="2 3"/><text x="${x(l) + 4}" y="${H - B - 6}" fill="#a9b1ba" font-size="10.5">${t}</text>`;
+  if (s.mid) g += `<path d="${path(s.mid)}" fill="none" stroke="#8d959e" stroke-width="2"/>`;
+  if (s.best) g += `<path d="${path(s.best)}" fill="none" stroke="#8d959e" stroke-width="1.6" stroke-dasharray="1.5 3.5"/>`;
+  g += `<path d="${path(s.you)}" fill="none" stroke="#ece7da" stroke-width="2.4"/>`;
+  if (s.proj) g += `<path d="${path(s.proj)}" fill="none" stroke="#ece7da" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+  const e = s.you[s.you.length - 1]; g += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="3.5" fill="#ece7da"/>`;
+  return `<svg width="${W}" height="${H}" style="display: block">${g}</svg>`;
+}
+const leg = (best) => `<div class="legend" style="margin-top: 4px"><span><i style="background: var(--text)"></i>You · dashed = projected</span><span><i style="background: var(--faint)"></i>Your usual at the same difficulties</span>${best ? `<span><i style="background: repeating-linear-gradient(90deg, var(--faint) 0 2px, transparent 2px 5px)"></i>${best}</span>` : ""}</div>`;
+
+// ---- the stories (made-up numbers), newest first ----
+// 1. Your example with the helping case in it: Nov 19 Human, BRD, SHM, ROG reincarnate. WAR/DRU/BRD takes HUM, BRD 1->25.
+//    CLR/ENC/SHM takes the SHM 1->10 (HUM helps at 25). SHD/SHM/BRD: SHM 10->25 while HUM and BRD help at 25, then all three 25->38, now.
+// 2. A trio leveling three classes together: MNK/SHM/MAG, Wood Elf, 1->50.
+// 3. Case 34: WAR/CLR/ROG, ENC/DRU/MNK, SHD/WIZ/BRD each 1->10, then WAR/DRU/BRD 10->50.
+const Z1 = [[1, 11, "New Sebilis", 4], [11, 21, "Befallen", 1], [21, 25, "Unrest", 0]];
+const Z1b = [[25, 28, "Unrest", 4], [28, 38, "Mistmoore", 4]];
+const ZM = [[1, 11, "New Sebilis", 4], [11, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 46, "Kedge", 2], [46, 50, "Hate", 4]];
+const Z34 = [[10, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 46, "Kedge", 4], [46, 50, "Hate", 4]];
+const NS = [[1, 10, "New Sebilis", 4]];
+
+const A = {
+  now: { now: 1, open: 1, name: "SHD/SHM/BRD", span: "SHM 10→38", line: "Human · Nov 23 · now, level 38", h: "8.3", eta: "7.4", sub: "11 h wall", ks: ["104%", "good"], t5: "241",
+    segs: [[10, 20, "Befallen", 4], [20, 25, "Unrest", 4], ...Z1b], joins: [25], words: "D4 10–38 · +45% XP to level", help: "HUM and BRD helped at 25 while SHM climbed 10→25 · all three climb from 25" },
+  shm: { name: "CLR/ENC/SHM", span: "SHM 1→10", line: "Human · Nov 22 · stopped at 10", h: "0.7", sub: "0.8 h wall", t5: "40", segs: NS, words: "D4 1–10", help: "HUM helped at 25" },
+  brd: { name: "WAR/DRU/BRD", span: "HUM, BRD 1→25", line: "Human · Nov 19 · stopped at 25", h: "8.6", sub: "10 h wall", ks: ["97%", ""], t5: "160", segs: Z1, words: "D4 1–11 · D1 11–21 · D0 21–25" },
+  mag: { best: 1, name: "MNK/SHM/MAG", span: "1→50", line: "Wood Elf · Nov 12", h: "7.6", sub: "7.0 h played", ks: ["120%", "good"], t5: "331", deaths: "1", segs: ZM, words: "D4 1–38 · D2 38–46 · D4 46–50" },
+  k10: { name: "WAR/DRU/BRD", span: "10→50", line: "Human · Nov 6", h: "6.1", sub: "6.6 h played", ks: ["99%", ""], t5: "260", deaths: "1", segs: Z34, words: "D4 10–50" },
+  b10: { name: "SHD/WIZ/BRD", span: "BRD 1→10", line: "Human · Nov 6 · stopped at 10", h: "0.4", t5: "48", segs: NS, words: "D4 1–10", help: "HUM helped at 10" },
+  d10: { name: "ENC/DRU/MNK", span: "DRU 1→10", line: "Human · Nov 5 · stopped at 10", h: "0.4", t5: "50", segs: NS, words: "D4 1–10", help: "HUM helped at 10" },
+  w10: { name: "WAR/CLR/ROG", span: "HUM, WAR 1→10", line: "Human · Nov 5 · stopped at 10", h: "0.4", t5: "52", segs: NS, words: "D4 1–10" },
+};
+const B = {
+  shm: { now: 1, name: "SHM", span: "1→38", line: "Human · Nov 22 · now, level 38 · 2 trios", h: "9.0", eta: "7.4", ks: ["104%", "good"], t5: "281",
+    segs: [[1, 10, "New Sebilis", 4], [10, 20, "Befallen", 4], [20, 25, "Unrest", 4], ...Z1b], ruler: [[1, 10, "CLR/ENC/SHM"], [10, 38, "SHD/SHM/BRD"]], words: "CLR/ENC/SHM 1→10, 0.7 h · SHD/SHM/BRD 10→38, 8.3 h" },
+  brd: { now: 1, open: 1, name: "HUM, BRD", span: "1→38", line: "Human · Nov 19 · now, level 38 · 2 trios", h: "13.8", eta: "7.4", ks: ["100%", ""], t5: "282",
+    segs: [...Z1, ...Z1b], ruler: [[1, 25, "WAR/DRU/BRD"], [25, 38, "SHD/SHM/BRD"]], joins: [25], words: "WAR/DRU/BRD 1→25, 8.6 h · SHD/SHM/BRD 25→38, 5.2 h", help: "Helped at 25 while SHM climbed 10→25 (3.1 h, not in these hours)" },
+  mag: { best: 1, name: "ELF, MNK, SHM, MAG", span: "1→50", line: "Wood Elf · Nov 12 · 1 trio", h: "7.6", ks: ["120%", "good"], t5: "331", deaths: "1",
+    segs: ZM, ruler: [[1, 50, "MNK/SHM/MAG"]], words: "MNK/SHM/MAG 1→50, 7.6 h" },
+  war: { name: "HUM, WAR", span: "1→50", line: "Human · Nov 5 · 2 trios", h: "6.5", ks: ["99%", ""], t5: "312", deaths: "1",
+    segs: [...NS, ...Z34], ruler: [[1, 10, "WAR/CLR/ROG"], [10, 50, "WAR/DRU/BRD"]], words: "WAR/CLR/ROG 1→10, 0.4 h · WAR/DRU/BRD 10→50, 6.1 h" },
+  dru: { name: "DRU", span: "1→50", line: "Human · Nov 5 · 2 trios", h: "6.5", ks: ["99%", ""], t5: "310", deaths: "1",
+    segs: [...NS, ...Z34], ruler: [[1, 10, "ENC/DRU/MNK"], [10, 50, "WAR/DRU/BRD"]], words: "ENC/DRU/MNK 1→10, 0.4 h · WAR/DRU/BRD 10→50, 6.1 h" },
+  brd34: { name: "BRD", span: "1→50", line: "Human · Nov 6 · 2 trios", h: "6.5", ks: ["99%", ""], t5: "308", deaths: "1",
+    segs: [...NS, ...Z34], ruler: [[1, 10, "SHD/WIZ/BRD"], [10, 50, "WAR/DRU/BRD"]], words: "SHD/WIZ/BRD 1→10, 0.4 h · WAR/DRU/BRD 10→50, 6.1 h" },
+};
+const youS = [[10, 0], [15, 0.9], [20, 1.9], [25, 3.1], [30, 5.0], [35, 6.9], [38, 8.3]], projS = [[38, 8.3], [44, 11.9], [50, 15.7]];
+const midS = [[10, 0], [20, 2.1], [25, 3.3], [30, 5.3], [38, 8.7], [45, 12.3], [50, 15.5]], bestS = [[10, 0], [20, 1.8], [25, 3.0], [30, 4.7], [38, 7.9], [45, 11.1], [50, 13.9]];
+const stretchRace = (title) => `<div class="h2">${title}</div>
+  <div class="verdict good" style="margin-top: 4px">24 min ahead of your usual <span style="border: 1px solid var(--line); border-radius: 50%; padding: 0 5px; font-size: 10px; color: var(--faint)">i</span></div>
+  <div class="words" style="font-size: 12.5px; color: var(--soft); margin: 4px 0 6px; line-height: 1.5">8.3 h from 10 to 38. Your usual at these levels and difficulties: 8.7 h. Your best played this way: 7.9 h (MNK/SHM/MAG, its 10→38).</div>
+  ${race(10, 50, 16, { you: youS, proj: projS, mid: midS, best: bestS }, { bands: [[10, 25, "HUM and BRD helped"]] })}
+  ${leg("Your best played this way: MNK/SHM/MAG, from its 10")}`;
+
+const reincA = `<section class="card" style="padding: 14px 18px">
+  <div class="lbl">Reincarnations</div><div style="font-size: 22px; font-weight: 650; margin-top: 2px">13 <span class="dim" style="font-size: 14px; font-weight: 500">of 48 reincarnations made</span></div>
+  <div style="margin-top: 10px; font-weight: 600">13 · Human · BRD, SHM, ROG <span class="dim" style="font-weight: 400">· Nov 19</span></div>
+  <div style="font-size: 12.5px; color: var(--soft); margin-top: 4px">Below 50: HUM 38, BRD 38, SHM 38, ROG 1</div>
+  <div style="font-size: 12.5px; color: var(--soft); margin-top: 4px">Its relevels so far: <u style="text-decoration-style: dotted">WAR/DRU/BRD · HUM, BRD 1→25</u>, <u style="text-decoration-style: dotted">CLR/ENC/SHM · SHM 1→10</u>, <u style="text-decoration-style: dotted">SHD/SHM/BRD · SHM 10→38</u> (now)</div>
+  <div style="margin-top: 12px; font-size: 12.5px; color: var(--soft)">Next: reincarnation 14 · HUM · PAL/DRU/ROG, at +30% XP to level</div></section>`;
+const memRow = (m, lv, w) => `<b>${m}</b><div class="bar"><i style="width: ${lv / 50 * 100}%"></i></div><span class="num">${lv} / 50</span><span class="dim">${w}</span>`;
+const reincB = `<section class="card" style="padding: 14px 18px">
+  <div class="lbl">Reincarnations</div><div style="font-size: 22px; font-weight: 650; margin-top: 2px">13 <span class="dim" style="font-size: 14px; font-weight: 500">of 48 reincarnations made</span></div>
+  <div style="margin-top: 10px; font-weight: 600">13 · Human · BRD, SHM, ROG <span class="dim" style="font-weight: 400">· Nov 19</span></div>
+  <div class="mem">${memRow("HUM", 38, "<u style='text-decoration-style: dotted'>its climb</u> · climbing")}${memRow("BRD", 38, "<u style='text-decoration-style: dotted'>its climb</u> · climbing")}${memRow("SHM", 38, "<u style='text-decoration-style: dotted'>its climb</u> · climbing")}${memRow("ROG", 1, "not leveled since it reincarnated")}</div>
+  <div style="margin-top: 12px; font-size: 12.5px; color: var(--soft)">Next: reincarnation 14 · HUM · PAL/DRU/ROG, at +30% XP to level</div></section>`;
+
+document.body.innerHTML = `
+<div class="view" id="a-history"><div class="tag">A · Trio first · History → Relevels, Newest, one row opened</div>
+  ${card("Trio", "One row per trio's unbroken leveling · hours re-figured to each one's XP to level · +≈ is hours still to go",
+    row(A.now) + `<div class="panel"><div class="words"><b>SHD/SHM/BRD · SHM 10→38</b>, raced from 10, where this trio started.<br>
+      Its own numbers: 8.3 h, 3.4 levels/h, 241 T5-eq, +45% XP to level.<br>HUM and BRD helped 10→25 and climb with it from 25.<br><br>
+      <span class="dim">The BRD's 1→25 is another row (WAR/DRU/BRD). No row says how long the BRD took from 1.</span></div>
+      <div>${stretchRace("The race from 10 to 50, all at your +45% XP to level")}</div></div>`
+    + row(A.shm) + row(A.brd) + evt("Human, BRD, SHM, ROG", "Nov 19") + row(A.mag) + evt("Wood Elf, MNK, SHM, MAG", "Nov 12")
+    + row(A.k10) + row(A.b10) + row(A.d10) + row(A.w10) + evt("Human, WAR, DRU, BRD", "Nov 5"))}
+  <div class="ann"><b>Trio first.</b> A row is one trio's leveling. Your BRD example is two rows (WAR/DRU/BRD 1→25, then its 25→38 inside SHD/SHM/BRD's row, named by the SHM, the lowest). Case 34 is four rows. MNK/SHM/MAG is one. Every number on a row is its trio's.</div>
+</div>
+
+<div class="view" id="b-history"><div class="tag">B · Class first · History → Relevels, Newest, one row opened</div>
+  ${card("Class", "One row per class's climb (the race beside it when it climbed the same way) · hours it earned in · +≈ is hours still to go",
+    row(B.shm) + row(B.brd) + `<div class="panel"><div class="words"><b>HUM, BRD · 1→38</b>: 13.8 h active on 2 trios, +≈7.4 h to 50.
+      <table class="st"><thead><tr><th class="l">Trio</th><th>Levels</th><th>Active</th><th>Levels/h</th><th class="l">Against your usual</th><th>XP to level</th></tr></thead><tbody>
+      <tr><td class="l">WAR/DRU/BRD</td><td class="num">1→25</td><td class="num">8.6 h</td><td class="num">2.8</td><td class="l good">12 min ahead</td><td class="num">+30%</td></tr>
+      <tr><td class="l dim">helped SHM 10→25</td><td></td><td class="num dim">3.1 h</td><td></td><td class="l dim">not in the BRD's hours</td><td></td></tr>
+      <tr class="sel"><td class="l">SHD/SHM/BRD · now</td><td class="num">25→38</td><td class="num">5.2 h</td><td class="num">2.5</td><td class="l good">4 min ahead</td><td class="num">+45%</td></tr>
+      <tr class="tot"><td class="l">The BRD's climb</td><td class="num">1→38</td><td class="num">13.8 h</td><td class="num">2.7</td><td class="l dim">each trio is raced on its own</td><td></td></tr></tbody></table>
+      <div class="dim" style="margin-top: 6px">Click a trio to race it. SHD/SHM/BRD is raced from 10, where it started (the SHM's level then).</div></div>
+      <div>${stretchRace("SHD/SHM/BRD's race from 10 to 50, at your +45% XP to level")}</div></div>`
+    + evt("Human, BRD, SHM, ROG", "Nov 19") + row(B.mag) + evt("Wood Elf, MNK, SHM, MAG", "Nov 12")
+    + row(B.brd34) + row(B.war) + row(B.dru) + evt("Human, WAR, DRU, BRD", "Nov 5"))}
+  <div class="ann"><b>Class first.</b> A row is a class's way from its reincarnation to 50 (or where it is), drawn by place as today, with the trios that carried it on the bar under the strip. Your BRD example is one row, "HUM, BRD · 1→38". The SHM climbing with it now has its own row: it came another way. Case 34 is three rows that share WAR/DRU/BRD 10→50. MNK/SHM/MAG is one row for all four. Open a row for each trio's own numbers.</div>
+</div>
+
+<div class="view" id="a-home"><div class="tag">A · Trio first · Home while leveling, and Reincarnations</div>
+  <div class="home"><section class="card" style="padding: 16px 20px">
+    <div class="between"><div><div class="lbl">Leveling now · SHM from 10</div><div class="bigtrio">SHD/SHM/BRD</div>
+      <div class="dim" style="font-size: 12.5px; margin-top: 2px">HUM and BRD climb with it from 25</div></div><div class="biglv">38 <small>/ 50</small></div></div>
+    <div style="margin-top: 14px">${stretchRace("The race from 10 to 50, all at your +45% XP to level")}</div>
+    <div style="margin-top: 12px"><div class="lbl">Parked</div><div class="parked"><b>ROG</b><span class="num">1 / 50</span><span class="dim">not leveled since it reincarnated</span></div></div>
+    </section>${reincA}</div>
+  <div class="ann"><b>Trio first.</b> Home names the relevel on: the trio, and the lowest climber from where this trio started (the SHM from 10). The race is this trio's, from 10. The BRD's 1→25 on WAR/DRU/BRD isn't on Home. Reincarnations lists its classes' levels and the trio relevels they rode, by name.</div>
+</div>
+
+<div class="view" id="b-home"><div class="tag">B · Class first · Home while leveling (race: the trio on now), and Reincarnations</div>
+  <div class="home"><section class="card" style="padding: 16px 20px">
+    <div class="between"><div><div class="lbl">Leveling now · on SHD/SHM/BRD</div><div class="bigtrio">HUM, BRD, SHM</div></div><div class="biglv">38 <small>/ 50</small></div></div>
+    <div class="climbs"><b>BRD</b><span class="num">1→38 · 13.8 h</span><a>WAR/DRU/BRD 1→25, then this trio</a><b>SHM</b><span class="num">1→38 · 9.0 h</span><a>CLR/ENC/SHM 1→10, then this trio</a></div>
+    <div style="margin-top: 14px">${stretchRace("This trio's race from 10 to 50, at your +45% XP to level")}</div>
+    <div style="margin-top: 12px"><div class="lbl">Parked</div><div class="parked"><b>ROG</b><span class="num">1 / 50</span><span class="dim">not leveled since it reincarnated</span></div></div>
+    </section>${reincB}</div>
+  <div class="ann"><b>Class first, the trio raced.</b> Home names the classes climbing and each one's climb so far (hours it earned, the trios before). The race and verdict are the trio on now, from where it started, as in A: what you're doing now is what's judged. Reincarnations shows each class of the reincarnation as a bar to 50, linked to its climb in History.</div>
+</div>
+
+<div class="view" id="b-home-climb"><div class="tag">B · Class first · Home while leveling (race: the class's climb from 1)</div>
+  <div class="home"><section class="card" style="padding: 16px 20px">
+    <div class="between"><div><div class="lbl">Leveling now · on SHD/SHM/BRD</div><div class="bigtrio">HUM, BRD, SHM</div></div><div class="biglv">38 <small>/ 50</small></div></div>
+    <div style="margin-top: 14px"><div class="h2">The BRD's race from 1 to 50</div>
+      <div class="verdict good" style="margin-top: 4px">16 min ahead of your usual</div>
+      <div style="font-size: 12.5px; color: var(--soft); margin: 4px 0 6px; line-height: 1.5">13.8 h from 1 to 38 on 2 trios. Your usual at these levels and difficulties: 14.1 h. No BRD climb of yours played this way to compare.</div>
+      ${race(1, 50, 22, { you: [[1, 0], [10, 2.6], [20, 6.2], [25, 8.6], [30, 10.4], [38, 13.8]], proj: [[38, 13.8], [44, 17.4], [50, 21.2]], mid: [[1, 0], [10, 2.4], [20, 6.4], [25, 8.8], [30, 10.9], [38, 14.1], [50, 21.0]] }, { marks: [[25, "SHD/SHM/BRD from 25"]] })}
+      ${leg(null)}
+      <div class="dim" style="font-size: 12px; margin-top: 6px">The SHM climbs too, but came another way (CLR/ENC/SHM 1→10): its race is in History.</div></div>
+    </section>
+    <div class="ann" style="margin-top: 0"><b>Class first, the climb raced.</b> The verdict covers the BRD's whole climb, the 1→25 on WAR/DRU/BRD included, which nothing you do now can change. With two classes climbing that came different ways (here, and case 34's four), Home has to race one and send you to History for the others. The best line needs a climb played the same way on every level, which few are.</div></div>
+</div>`;
+// ---- the planning page (Campaign today): reincarnations, leveling, and where they meet ----
+const reincList = (meet) => `<section class="card" style="padding: 14px 18px">
+  <div class="lbl">Reincarnations</div><div style="font-size: 22px; font-weight: 650; margin-top: 2px">13 <span class="dim" style="font-size: 14px; font-weight: 500">of 48 reincarnations made</span></div>
+  <div class="dim" style="font-size: 12px; margin-top: 2px">Which race and classes, in what order, and the AAs each earns.</div>
+  <div style="margin-top: 10px; font-size: 12.5px; display: grid; grid-template-columns: 26px 1fr auto; gap: 7px 10px">
+    <span class="dim">12</span><span>Erudite · PAL, SHD, WIZ <span class="dim">· Nov 24</span></span><span class="dim">PAL 2/3</span>
+    <span style="font-weight: 650">13</span><span style="font-weight: 650">Human · BRD, SHM, ROG <span class="dim" style="font-weight: 400">· Nov 19</span></span><span class="dim">BRD 3/3</span>
+    <span></span><span style="grid-column: 2 / 4">${meet}</span>
+    <span class="dim">14</span><span>Human · PAL, DRU, ROG <span class="dim">· next, at +30% XP to level</span></span><span class="dim">DRU 2/3</span>
+    <span class="dim">15</span><span>Human · CLR, ENC, MNK</span><span class="dim">ENC 3/3</span></div></section>`;
+const meetBox = (inner) => `<div style="border: 1px dashed var(--chipline); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; color: var(--soft); line-height: 1.6"><div class="dim" style="font-size: 11px; margin-bottom: 2px">Where they meet</div>${inner}</div>`;
+const trioRow = (t, what, st, cls = "") => `<div class="between" style="padding: 7px 0; border-bottom: 1px solid var(--line2); align-items: center"><div><b class="${cls}">${t}</b> <span class="span">· ${what}</span></div><span class="dim num">${st}</span></div>`;
+const climbRow = (c, lv, trios, cls = "") => `<div style="padding: 7px 0; border-bottom: 1px solid var(--line2)"><div class="between"><b class="${cls}">${c}</b><span class="num">${lv} / 50</span></div>
+  <div class="bar" style="margin: 4px 0"><i style="width: ${lv / 50 * 100}%"></i></div><div style="font-size: 12px; color: var(--soft)">${trios}</div></div>`;
+const roles = `<div class="dim" style="font-size: 12px; margin-top: 2px">Trios built from your class roles: a tank, a healer, a third.</div>`;
+document.body.insertAdjacentHTML("beforeend", `
+<div class="view" id="a-plan"><div class="tag">A · Trio first · the planning page (Campaign today): Reincarnations | Leveling, and where they meet</div>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start">
+  ${reincList(meetBox("Reincarnation 13 put HUM, BRD, SHM and ROG at 1.<br>Leveled by 3 trios: WAR/DRU/BRD, CLR/ENC/SHM, SHD/SHM/BRD (now) · ROG not yet"))}
+  <section class="card" style="padding: 14px 18px"><div class="lbl">Leveling</div><div style="font-size: 15px; font-weight: 650; margin-top: 2px">Trios to level with, for reincarnation 13</div>${roles}
+    <div style="margin-top: 8px">${trioRow("WAR/DRU/BRD", "HUM, BRD 1→25", "done · 8.6 h")}${trioRow("CLR/ENC/SHM", "SHM 1→10", "done · 0.7 h")}${trioRow("SHD/SHM/BRD", "SHM 10→50", "now, 38 · HUM, BRD from 25", "gold")}${trioRow("PAL/CLR/ROG", "ROG 1→50", "planned")}</div>
+    <div class="dim" style="font-size: 12px; margin-top: 8px">Each line is one trio's leveling: the same rows History lists when it's played.</div></section></div>
+  <div class="ann"><b>Trio first.</b> The leveling part plans trio relevels, and History records them: a planned line and a played row are the same thing, one to one. The meeting point is a reincarnation's list of the trios that level its classes. Which class each trio finishes is in its words (SHM 10→50); the BRD's way to 50 is spread over two lines.</div>
+</div>
+<div class="view" id="b-plan"><div class="tag">B · Class first · the planning page (Campaign today): Reincarnations | Leveling, and where they meet</div>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start">
+  ${reincList(meetBox("Reincarnation 13 put HUM, BRD, SHM and ROG at 1: four climbs to 50, on the right.<br>HUM, BRD 38 · SHM 38 · ROG 1"))}
+  <section class="card" style="padding: 14px 18px"><div class="lbl">Leveling</div><div style="font-size: 15px; font-weight: 650; margin-top: 2px">Climbs to 50, and the trios that carry them</div>${roles}
+    <div style="margin-top: 8px">${climbRow("HUM, BRD", 38, "WAR/DRU/BRD 1→25 <span class='dim'>done, 8.6 h</span> · <span class='gold'>SHD/SHM/BRD</span> 25→50 <span class='dim'>now</span>")}${climbRow("SHM", 38, "CLR/ENC/SHM 1→10 <span class='dim'>done, 0.7 h</span> · <span class='gold'>SHD/SHM/BRD</span> 10→50 <span class='dim'>now</span>")}${climbRow("ROG", 1, "PAL/CLR/ROG 1→50 <span class='dim'>planned</span>")}</div>
+    <div style="font-size: 12px; color: var(--soft); margin-top: 10px">Trios: <b>SHD/SHM/BRD</b> carries HUM, BRD, SHM now · <b>WAR/DRU/BRD</b> carried HUM, BRD · <b>CLR/ENC/SHM</b> carried SHM · <b>PAL/CLR/ROG</b> planned for ROG</div></section></div>
+  <div class="ann"><b>Class first.</b> The class is the meeting point: a reincarnation starts each of its classes' climbs at 1, and the leveling part plans the trios that carry each climb. A trio that carries several climbs (SHD/SHM/BRD) is on each, and listed once under them with what it carries. History's rows are these climbs.</div>
+</div>`);
+document.getElementById((location.hash || "#a-history").slice(1)).classList.add("on");
+</script>
+</body></html>

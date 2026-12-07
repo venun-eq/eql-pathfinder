@@ -63,6 +63,18 @@ internal static class RouteExplore
         return m == 0 ? null : $"≈ {(m > 0 ? "+" : "−")}{Math.Abs(m)} min";
     }
 
+    /// <summary>
+    /// A next best way's price, plain text: "+20 min", and with <paramref name="t5"/> (Most motes and Balanced) "+20 min · −6 Major-eq";
+    /// "about the same" when both round to nothing. <see cref="PriceWords(double)"/> is a try's.
+    /// </summary>
+    public static string PriceWords(double hours, double? t5)
+    {
+        int m = (int)Math.Round(hours * 60), q = (int)Math.Round(t5 ?? 0);
+        string time = m == 0 ? "" : (m > 0 ? "+" : "−") + RouteWords.Minutes(Math.Abs(m));
+        string eq = q != 0 ? $"{(q > 0 ? "+" : "−")}{Math.Abs(q)} Major-eq" : "";
+        return time == "" && eq == "" ? "about the same" : string.Join(" · ", new[] { time, eq }.Where(x => x != ""));
+    }
+
     public static string KnowWords(int ownVisits) => ownVisits switch { 0 => "new to you", 1 => "been once", 2 => "been twice", _ => $"been {ownVisits} times" };
 
     private static bool Thin(RouteCell c) => c.OwnVisits + c.SharedVisits is >= 1 and < RouteModel.ThinVisits;
@@ -80,7 +92,7 @@ internal static class RouteExplore
         {
             // Thin where it began; at the later levels of the draw (up to its end, else the crawl's) thin or no cell at all (0 visits). Levels past the draw's end are the player's own.
             int end = rangeEnd(c.Place, c.From) ?? c.To;
-            var cells = Enumerable.Range(c.From, Math.Max(1, Math.Min(c.To, end) - c.From)).Select(l => before.FirstOrDefault(x => x.Level == l && x.Place == c.Place)).ToList();
+            var cells = Enumerable.Range(c.From, Math.Max(1, Math.Min(c.To, end) - c.From)).Select(l => before.FirstOrDefault(x => !x.ClearOnly && x.Level == l && x.Place == c.Place)).ToList();
             if (cells[0] == null || !Thin(cells[0]!) || cells.Skip(1).Any(x => x != null && !Thin(x))) continue;
             var least = cells.Where(x => x != null).MinBy(x => x!.OwnVisits + x.SharedVisits)!;
             return (true, new RouteTryHeld(c.Place, least!.Difficulty, c.From, Math.Max(c.To, end), least.OwnVisits + least.SharedVisits, RouteModel.SourceOf(least.OwnVisits, least.SharedVisits)));
@@ -187,12 +199,12 @@ internal static class RouteExplore
         return (held, stretches);
     }
 
-    /// <summary>"0.7 h longer and 32 T5-eq less than Balanced": each number says its own way; "the same as Balanced" when both round to nothing.</summary>
+    /// <summary>"0.7 h longer and 32 Major-eq less than Balanced": each number says its own way; "the same as Balanced" when both round to nothing.</summary>
     public static string VsWords(double dh, double dt)
     {
         double h = Math.Round(Math.Abs(dh), 1, MidpointRounding.AwayFromZero), t = Math.Round(Math.Abs(dt), MidpointRounding.AwayFromZero);
         return h == 0 && t == 0 ? "the same as Balanced"
-            : $"{h.ToString("0.0", CultureInfo.InvariantCulture)} h {(dh < 0 ? "quicker" : "longer")} and {t} T5-eq {(dt <= 0 ? "less" : "more")} than Balanced";
+            : $"{h.ToString("0.0", CultureInfo.InvariantCulture)} h {(dh < 0 ? "quicker" : "longer")} and {t} Major-eq {(dt <= 0 ? "less" : "more")} than Balanced";
     }
 
     /// <summary>The words for See the world's route against Balanced's: the same route, or places you've been least.</summary>
@@ -202,7 +214,7 @@ internal static class RouteExplore
         bool same = balanced.Plan.Steps.Count == route.Plan.Steps.Count && balanced.Plan.Steps.All(s => mine.TryGetValue(s.Level, out var c) && c == s.Cell);
         bool noneOwn = route.Plan.Steps.All(s => s.Cell.OwnVisits == 0);
         string kind = same && noneOwn ? "new" : same && stretches.Count > 0 && stretches.All(s => s.Known) ? "known" : "mix";
-        double dh = route.Hours - balanced.Hours, dt = route.T5 - balanced.T5;
+        double dh = route.HoursReaching(to) - balanced.HoursReaching(to), dt = route.T5Reaching(to) - balanced.T5Reaching(to);   // the hours both routes reach, as the card words them
         string vs = VsWords(dh, dt);
         return kind switch
         {

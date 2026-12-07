@@ -13,8 +13,12 @@ public sealed partial class TrackerService
     private List<Journey>? _journeys;
     private string? _journeysKey;
     private DateTime _journeysBuilt;
+    private (List<TrioRelevel> Relevels, List<MemberState> Members)? _trio;
+    private string? _trioKey;
+    private DateTime _trioBuilt;
     private (string? Key, List<LevelingSegment>? Segments, int LeftOut, int OpenLeftOut, int BonusLeftOut, List<(string Reason, LevelingSegment Segment)>? Out) _askCache;
     private (string? Key, PlayFacts? Facts) _facts;
+    private (string? Key, PlayFacts? Facts) _sentFacts;
     private (PlayFacts? Facts, TrioTimeline? Timeline) _timeline;
 
     /// <summary>The game's spell → classes table, once the background read has finished (null until then, or without the file).</summary>
@@ -27,18 +31,54 @@ public sealed partial class TrackerService
     /// </summary>
     public List<Journey> Journeys()
     {
-        int n;
-        lock (_historyLock) n = _history.Count;
         var s = _engine.State;
-        var key = $"{n}|{s.Level}|{s.Trio}|{s.Loadout}|{s.Stints.Count}|{s.Roster.Classes.Values.Sum(i => i.Rank)}|{s.Race}|{s.Current?.Id}|{SpellClasses != null}|{SettingsKey()}";
+        var key = PlayKey();
         if (_journeys == null || _journeysKey != key || (DateTime.Now - _journeysBuilt).TotalSeconds >= 30)
         {
             _journeys = WithLoadoutLevel(Analysis.Journeys.Build(Facts(), s, _options), s);
             _journeysKey = key;
             _journeysBuilt = DateTime.Now;
         }
-        return _journeys;
+        return WithPlace(_journeys);
     }
+
+    /// <summary>What <see cref="Journeys"/> and <see cref="TrioRelevels"/> are cached under: a crawl closing, the level, the loadout, the roster's ranks, the settings.</summary>
+    private string PlayKey()
+    {
+        int n;
+        lock (_historyLock) n = _history.Count;
+        var s = _engine.State;
+        return $"{n}|{s.Level}|{s.Trio}|{s.Loadout}|{s.Stints.Count}|{s.Roster.RanksKey}|{s.Race}|{s.Current?.Id}|{SpellClasses != null}|{SettingsKey()}";
+    }
+
+    private (List<TrioRelevel> Relevels, List<MemberState> Members) TrioState()
+    {
+        var key = PlayKey();
+        if (_trio == null || _trioKey != key || (DateTime.Now - _trioBuilt).TotalSeconds >= 30)
+        {
+            _trio = Analysis.TrioRelevels.Both(Facts(), _engine.State, _options);
+            _trioKey = key;
+            _trioBuilt = DateTime.Now;
+        }
+        return _trio.Value;
+    }
+
+    /// <summary>Every relevel as the user defined it (one trio's unbroken leveling, <see cref="Analysis.TrioRelevels"/>), oldest first: one answer under <see cref="Journeys"/>'s key, on the tracker's thread. Branches 2 to 4 draw it; nothing reads it yet.</summary>
+    public List<TrioRelevel> TrioRelevels() => TrioState().Relevels;
+
+    /// <summary>
+    /// History's rows: the classes that leveled together, each class's own hours, its state and the reincarnations between (<see cref="Analysis.ClassClimbs"/>), made from <see cref="TrioRelevels"/>
+    /// when asked and never stored. The hours to go on the trio on now are Home's (<see cref="NowFor"/>), so <paramref name="saved"/> and <paramref name="routes"/> are Home's own; off the beta they are none.
+    /// Nothing reads it yet: the page and relevel-words do.
+    /// </summary>
+    public ClassHistory ClassHistory(RoutePrefs? saved, bool routes)
+    {
+        var s = _engine.State;
+        return Analysis.ClassClimbs.Of(TrioRelevels(), s.Roster, s.Trio is { } t ? ClassNames.TrioKey(t) : null, NowFor(saved, routes).Hours);
+    }
+
+    /// <summary>Every class and race the log knows, with its level, rank and the trio it last earned on, from the same pass as <see cref="TrioRelevels"/>.</summary>
+    public List<MemberState> TrioMembers() => TrioState().Members;
 
     /// <summary>Kunark day one: the play past the old cap as one leveling, with the levels the route has no hours for (the beta's route answer, else Ask's route).</summary>
     private Leveling? PastCapLeveling(HomeNow home, int level, RouteAnswer? route, AskAnswer ask)
@@ -49,6 +89,9 @@ public sealed partial class TrackerService
         return lv.WithNoUsual(covered, level, CapNow);
     }
 
+    /// <summary>The trio a visit is shown and priced under: the inferred one (<see cref="Trios"/>) when there is one, else the visit's own. The one rule for History, Home and Next.</summary>
+    private static string? TrioOf(Visit v, IReadOnlyDictionary<string, TrioCall> trios) => trios.GetValueOrDefault(v.Id)?.Trio ?? v.Trio;
+
     public List<VisitStats> History(int limit)
     {
         List<Visit> visits;
@@ -58,14 +101,25 @@ public sealed partial class TrackerService
         var judged = Judged();
         var rows = visits.AsEnumerable().Reverse().Select(v =>
         {
-            var st = VisitStats.From(v, now, _options);
-            if (trios.TryGetValue(v.Id, out var c)) st = st with { Trio = c.Trio, Race = c.Race, TrioSource = c.Source };
-            st = Verdicts.Apply(st, judged.GetValueOrDefault(v.Id)).WithLost(CapBank.LostAt(v, _engine.State.Roster, _options));
-            return st;
+            trios.TryGetValue(v.Id, out var c);
+            var st = VisitStats.From(v, now, _options, roster: _engine.State.Roster, trio: TrioOf(v, trios));
+            if (c != null) st = st with { Trio = c.Trio, Race = c.Race, TrioSource = c.Source };
+            st = Verdicts.Apply(st, judged.GetValueOrDefault(v.Id)).WithLost(CapBank.LostAt(v, _engine.State.Roster, _options)) with { LostClasses = CapBank.LostClasses(v, _engine.State.Roster, _options) };
+            return WithFightUsual(v, st);
         }).ToList();
         Verdicts.AssignStops(rows);
         Stretches.Assign(rows, Journeys(), CapNow);   // each row's stretch and its stop's kill pace, for the pages to draw
         return rows;
+    }
+
+    /// <summary>The row with your usual Fight DPS at its place (<see cref="Analysis.FightUsual"/>): none for a visit with no Fight DPS or the older count.</summary>
+    private VisitStats WithFightUsual(Visit v, VisitStats st)
+    {
+        if (st.FightDps == null || st.FightOldCount || st.OpenWorld) return st;
+        var (_, byId, byPlace) = PaceData();
+        var run = byId.GetValueOrDefault(v.Id) ?? LevelingSegment.From(st, 0, Facts().PartyShare(v.Id));
+        return Analysis.FightUsual.For(run, byPlace.GetValueOrDefault(run.Place) ?? []) is { } u
+            ? st.WithUsual(u.Dps, u.Runs, u.Levels) : st;
     }
 
     public List<HighTierDrop> HighTierHistory(int limit)
@@ -73,7 +127,7 @@ public sealed partial class TrackerService
         lock (_storeLock) return _store.HighTierDrops(_logs.Key, limit);
     }
 
-    /// <summary>Every fragment and every drop above T5, newest first.</summary>
+    /// <summary>Every fragment and every drop above Major, newest first.</summary>
     public List<HighTierDrop> NotableDrops(int limit)
     {
         lock (_storeLock) return _store.NotableDrops(_logs.Key, limit);
@@ -146,6 +200,7 @@ public sealed partial class TrackerService
     {
         s._engine.State.Roster.Apply(s._options.EnteredCounts);
         s._journeys = null;
+        s._trio = null;
         s._nextCache = default;
         s._revision++;
         s._dirty = true;
@@ -224,17 +279,23 @@ public sealed partial class TrackerService
 
         // Precompute race curves for the open relevel, Home's comparison kind, and the campaign's next run.
         HomeRelevel Numbered(HomeRelevel h) => h.PastCap != null ? h : h with { Number = numbers.For(h.EventAt, h.Number) };
-        var homeNow = HomeState.Of(s.Level, s.Trio, s.Race, CapNow, s.Roster, journeys, s.Loadout, _options.Expansions);
+        var homeNow = HomeOn(journeys);
         homeNow = homeNow with { Now = homeNow.Now is { } hn ? Numbered(hn) : null, Parked = homeNow.Parked.Select(Numbered).ToList(), NextNumber = numbers.Next };
         // Before the next cap's day: what Campaign does with the trio on now (and its bar at the cap) and with each leveling run's trio.
         var capRuns = campaignView.Runs;
-        homeNow = homeNow with { CapFill = CapFillNow(homeNow, rows, journeys, capRuns, campaignView.Before, routeAnswer), Leveling = PastCapLeveling(homeNow, lvl, routeAnswer, home) };
+        homeNow = homeNow with { CapFill = CapFillNow(homeNow, rows, capRuns, campaignView.Before, routeAnswer), Leveling = PastCapLeveling(homeNow, lvl, routeAnswer, home) };
+        var (allRelevels, memberStates) = TrioState();   // relevel-words: the same pass History and Home's loadout read
         campaignView = campaignView with
         {
-            Runs = capRuns.Select(r => r.State != "leveling" ? r
-                : r with { CapFill = CapFills.For(ClassNames.TrioKey(r.Classes), capRuns, campaignView.Before, CapNow, _options.Expansions, Now) }).ToList(),
+            Runs = RelevelWords.Annotate(capRuns.Select(r => r.State != "leveling" ? r
+                : r with { CapFill = CapFills.For(ClassNames.TrioKey(r.Classes), capRuns, campaignView.Before, CapNow, _options.Expansions, Now) }).ToList(), memberStates, s.Roster),
         };
-        campaignView = campaignView with { CapDeadline = CapDeadlines.Of(_options.Expansions, Now, CapNow, campaignView.Runs, journeys, s.FirstTime) };
+        var trioRelevels = routeAnswer == null ? null : allRelevels;
+        campaignView = campaignView with
+        {
+            CapDeadline = CapDeadlines.Of(_options.Expansions, Now, CapNow, campaignView.Runs, journeys, s.FirstTime,
+            trioRelevels == null ? null : () => LevelRaces.Between(trioRelevels, CapNow, _ => 1.0, _ => null).Hours)
+        };
         int curRank = s.Roster.TrioRank(s.Trio?.Split('/'));
         var strip = routeAnswer?.Strip;
         // Past the first cap each bar has its own count: the trio's now, and the next run's (every class one more; the race never counts).
@@ -250,10 +311,19 @@ public sealed partial class TrackerService
             routeAnswer != null ? (strip!.Count > 0 ? routeAnswer.Hours * 60 : null) : home.Route.Legs.Count > 0 ? home.Route.Minutes : null,
             routeAnswer != null ? (strip!.Count > 0 ? routeAnswer.T5 : null) : home.Route.Legs.Count > 0 ? home.Route.T5 : null,
             routeAnswer != null ? strip!.Select(b => b.Hours * 60).ToList() : home.Route.Legs.Select(l => l.Minutes).ToList(), racePast);
+        // The race by levels (the beta; docs/specs/relevel-race-by-levels.md): the relevel on now, else the latest, from its first level; and the typical relevel between relevels.
+        var racedIndex = trioRelevels == null ? -1 : RacedRelevel(trioRelevels, s.Trio);
+        var levelRace = racedIndex < 0 ? null : LevelRaces.Of(trioRelevels!, racedIndex, CapNow);
+        var levelRaceHome = LevelRaces.HomeRace(levelRace, homeNow.Now?.JourneyIndex is { } hj ? journeys[hj] : null);
+        var levelRaceBetween = trioRelevels == null ? null : LevelRaces.Between(trioRelevels, CapNow,
+            L => racePast?.NextAt?.Invoke(L) ?? nextRun?.Xp ?? JourneyRace.XpOf(curRank),
+            L => routeAnswer!.Stops.FirstOrDefault(x => x.From <= L && L < x.To)?.Difficulty);
+        var classHistory = ClassHistoryFor(rows, campaignView.Runs, route, routes);   // the beta's rows of classes that leveled together (docs/specs/relevel-history.md)
         return new
         {
             levelCap = CapNow,
             newLevels = NewLevels(),
+            historyBelowCap = VisitStats.NewestBelowCap(rows),   // which side of the cap History's Columns start on
             capNotOwned = CapNotOwned,   // the name of the next cap's expansion when the player has not bought it: pages without a capFill pick its words
             kunark = KunarkNow(lvl),   // the choice's page data: the answer, its proof, and whether Home asks (kunark-owned-choice)
             xpByRank = Planner.XpByRank,
@@ -271,21 +341,37 @@ public sealed partial class TrackerService
             home,
             homeKind,
             homeNow,
+            trioNow = TrioNow,   // sure, best effort or unknown, and what makes it exact: the bar's "≈", its (i) and the /who cards read it
             currentTrio = s.Trio,
             trioRank = curRank,   // the trio's count: Home's XP chip reads it
             currentLevel = s.Level,
             era,
             logStart = s.FirstTime,
-            paces = RelevelPaceData(journeys),
+            paces = PacesNow(RelevelPaceData(journeys), homeNow.Now?.JourneyIndex is { } nowAt && nowAt < journeys.Count ? journeys[nowAt] : null, classHistory),
+            classHistory,   // the beta's rows of classes that leveled together (docs/specs/relevel-history.md)
             campaign = campaignView,
+            relevelWords = RelevelWords.Of(RelevelWords.Made(campaignView.Before, campaignView.Done, campaignView.Runs.Count, campaignView.Leveling), CapNow, s.Trio, allRelevels, memberStates, s.Roster, nextRun?.Classes, Now, nextRun?.RankAfter),
             journeyRaces,
-            now = routeAnswer == null ? null : NowPage(where, CapNow),   // the beta: where you are, as the answer says it
+            levelRace,
+            levelRaceHome,   // Home's: the open relevel's race when the journey Home draws started at the same level (else null)
+            levelRaceBetween,
+            levelingBoard = routes ? LevelingBoardFor(where, journeys, memberStates, homeNow.CapFill, numbers.Next, campaignView.Done + campaignView.Before > 0, planner.Leveling) : null,   // Plan → Leveling's board, the beta only (docs/specs/plan-leveling-board.md)
+            now = routeAnswer == null ? null : NowPage(where, CapNow, PlaceInLevel()),   // the beta: where you are, as the answer says it
             bandHome = routeAnswer == null ? null : BandHomeFor(journeys, homeNow, routeAnswer, route),   // the beta's routes (docs/specs/compare-by-band.md)
         };
     }
 
+    /// <summary>The relevel the race follows: the last one still going on the trio that is on now, else the latest; -1 with none.</summary>
+    internal static int RacedRelevel(IReadOnlyList<TrioRelevel> relevels, string? trio)
+    {
+        var key = trio == null ? null : ClassNames.TrioKey(trio);
+        for (int i = relevels.Count - 1; i >= 0; i--)
+            if (relevels[i].Ended == RelevelEnd.Open && relevels[i].TrioKey == key) return i;
+        return relevels.Count - 1;
+    }
+
     /// <summary>Home's <see cref="CapFill"/>: the farming trio's with its bar (a loadout a /who named), or the open relevel's trio's without one.</summary>
-    private CapFill? CapFillNow(HomeNow home, IReadOnlyList<VisitStats> rows, IReadOnlyList<Journey> journeys, IReadOnlyList<CampaignRun> runs, int before, RouteAnswer? route)
+    private CapFill? CapFillNow(HomeNow home, IReadOnlyList<VisitStats> rows, IReadOnlyList<CampaignRun> runs, int before, RouteAnswer? route)
     {
         var s = _engine.State;
         _capLegInputs = null;
@@ -298,15 +384,20 @@ public sealed partial class TrackerService
             _capLegInputs = li;
             return open with { Leg = LegFor(li, c0, f0, m0) };
         }
-        if (home.Mode != "farming" || s.Trio == null || s.Loadout is { State: not "known" }) return null;
+        if (home.Mode != "farming" || s.Trio == null || TrioNow.State == "unknown") return null;   // no trio, no bar: the held XP is the hero's line
         var key = ClassNames.TrioKey(s.Trio);
         if (CapFills.For(key, runs, before, CapNow, _options.Expansions, Now) is not { } fill) return null;
+        // The bar is the model's (Tracker.PlaceInLevel, the overlay's number too); the strip's places are crawls' gains in its window.
+        if (PlaceInLevel() is not { } place || place.Whole < CapNow) return fill;
         var barRows = rows.Select(CapRowOf).ToList();
-        var dings = journeys.Where(j => j.Done && j.TrioKey == key).Select(j => j.End).ToList();
-        var withBar = CapFills.WithBar(fill, CapFills.Bar(barRows, key, dings));
+        // The crawl in progress is a place on the strip too: History holds a visit only once it closes. Rates stay on finished crawls (CapRatesFrom(rows) below).
+        if (s.Current is { } cur && rows.All(r => r.Id != cur.Id))
+            barRows.Insert(0, CapRowOf(VisitStats.From(cur, Now, _options, isCurrent: true, roster: s.Roster, trio: TrioOf(cur, Trios()))));   // newest first, as History lists them
+        double bar = place.Full ? 100 : place.Percent;
+        var withBar = CapFills.WithBar(fill, (bar, place.ChestHeld && !place.Full, place.Floor));
         if (route == null) return withBar;
         var (c, f, m) = LegAsk(route);
-        var inputs = new CapLegInputs(withBar, "farming", CapRatesFrom(rows), _options.XpAt(s.Roster, s.Trio.Split('/'), CapNow), CapFills.Since(barRows, key, dings));
+        var inputs = new CapLegInputs(withBar, "farming", CapRatesFrom(rows), _options.XpAt(s.Roster, s.Trio.Split('/'), CapNow), CapFills.Since(barRows, place.Setter ?? "", place.From, place.Floor, bar));
         _capLegInputs = inputs;
         return withBar with { Leg = LegFor(inputs, c, f, m) };
     }
@@ -386,7 +477,9 @@ public sealed partial class TrackerService
     /// </summary>
     public SharePayload SharePayload(string appVersion, byte[] salt, DateTime? since = null)
     {
-        var journeys = Journeys();
+        // What is sent keeps its trios as they were: not the pages' fill-back (docs/specs/trio-from-next-who.md).
+        var sent = SentFacts();
+        var journeys = WithLoadoutLevel(Analysis.Journeys.Build(sent, _engine.State, _options), _engine.State);
         var from = since ?? DateTime.MinValue;
         // Rows still in the batch reach the store at the next checkpoint (a few seconds).
         List<KillRecord> kills;
@@ -397,7 +490,7 @@ public sealed partial class TrackerService
             events = _store.LevelEventsSince(_logs.Key, from);
         }
         return ShareBuilder.Build(appVersion, _logs.Server, _logs.Key, salt, AllVisits(), journeys,
-            kills, events, _engine.State, _options, since, Facts());
+            kills, events, _engine.State, _options, since, sent, _checkpoint.KeptFrom);
     }
 
     /// <summary>
@@ -409,7 +502,11 @@ public sealed partial class TrackerService
         new(SharePayload(appVersion, salt, since), HasHistory && !Importing && !NeedsRebuild && !_importFailed);
 
     /// <summary>The Ask page's tables from every source, solo and grouped together.</summary>
-    public AskData AskData() => Analysis.AskData.From(AskSegments().Segments, RouteAnalysis.FarmPatch, Now, onlyWithRate: true);
+    public AskData AskData()
+    {
+        var (segments, _, _, _, outs) = AskSegments();
+        return Analysis.AskData.From(segments, RouteAnalysis.FarmPatch, Now, onlyWithRate: true, clears: outs.Where(o => o.Reason == "ddd" && o.Segment.Completed).Select(o => o.Segment));
+    }
 
     /// <summary>
     /// Every stretch of leveling the Ask page answers from: closed instance visits (crawls and others) and open-world hunts,
@@ -418,12 +515,12 @@ public sealed partial class TrackerService
     /// played on a bard trio or an unknown one (damage isn't kept outside instances, so a bard's DDD can't be ruled out there).
     /// Rebuilt when a visit closes, a hunt grows, a reincarnation lands, or the hour turns (the fade moves on).
     /// </summary>
-    private (List<LevelingSegment> Segments, int LeftOut, int OpenLeftOut, int BonusLeftOut, List<(string Reason, LevelingSegment Segment)> Out) AskSegments()
+    internal (List<LevelingSegment> Segments, int LeftOut, int OpenLeftOut, int BonusLeftOut, List<(string Reason, LevelingSegment Segment)> Out) AskSegments()
     {
         int n;
         lock (_historyLock) n = _history.Count;
         var s = _engine.State;
-        string key = $"{n}|{s.Current?.Kills}|{s.Roster.Classes.Values.Sum(i => i.Rank)}|{SpellClasses != null}|{SettingsKey()}|{Now:yyyyMMddHH}";
+        string key = $"{n}|{s.Current?.Kills}|{s.Roster.RanksKey}|{SpellClasses != null}|{SettingsKey()}|{Now:yyyyMMddHH}";
         if (_askCache.Segments != null && _askCache.Key == key) return (_askCache.Segments, _askCache.LeftOut, _askCache.OpenLeftOut, _askCache.BonusLeftOut, _askCache.Out!);
 
         var outs = new List<(string Reason, LevelingSegment Segment)>();
@@ -455,14 +552,28 @@ public sealed partial class TrackerService
         int n;
         lock (_historyLock) n = _history.Count;
         var s = _engine.State;
-        var key = $"{n}|{SpellClasses != null}|{s.Trio}|{s.Loadout}|{s.Stints.Count}|{s.Roster.Classes.Values.Sum(i => i.Rank)}|{s.Current?.Id}|{(s.Current?.Casts.Values.Sum() ?? 0) / 10}";
+        var key = $"{n}|{SpellClasses != null}|{s.Trio}|{s.Loadout}|{s.Stints.Count}|{s.Roster.RanksKey}|{s.Current?.Id}|{(s.Current?.Casts.Values.Sum() ?? 0) / 10}";
         if (_facts.Facts == null || _facts.Key != key)
         {
             Dictionary<string, (int Kills, int Party)> party;
             lock (_historyLock) party = new(_party);
-            _facts = (key, PlayFacts.From(AllVisits(), s, SpellClasses, party));
+            _facts = (key, PlayFacts.From(AllVisits(), s, SpellClasses, party, forPages: true));
         }
         return _facts.Facts;
+    }
+
+    /// <summary><see cref="Facts"/> as sharing sends them: the trios without the pages' fill-back, cached under the same key.</summary>
+    private PlayFacts SentFacts()
+    {
+        Facts();
+        var key = _facts.Key;
+        if (_sentFacts.Facts == null || _sentFacts.Key != key)
+        {
+            Dictionary<string, (int Kills, int Party)> party;
+            lock (_historyLock) party = new(_party);
+            _sentFacts = (key, PlayFacts.From(AllVisits(), _engine.State, SpellClasses, party));
+        }
+        return _sentFacts.Facts;
     }
 
     /// <summary>
@@ -473,9 +584,7 @@ public sealed partial class TrackerService
     {
         var facts = Facts();
         if (_timeline.Facts != facts || _timeline.Timeline == null)
-            _timeline = (facts, new TrioTimeline(facts.Visits.Select(v => (v.Start, Trio: facts.Trio(v.Id).Trio))
-                .Where(x => x.Trio != null).Select(x => (x.Start, (string?)x.Trio))
-                .Concat(_engine.State.Stints.Select(x => (x.From, x.Trio)))));
+            _timeline = (facts, facts.Timeline(_engine.State.Stints));
         return _timeline.Timeline;
     }
 
@@ -493,7 +602,27 @@ public sealed partial class TrackerService
         catch (AggregateException) { return false; }
     }
 
+    /// <summary>
+    /// The beta's words on like-for-like and where the hours went: the line of the relevel the trio on now is playing (so one set down never says "leveling now"),
+    /// and each line named as History's trio lines are (<paramref name="names"/>, null off the beta).
+    /// </summary>
+    internal static RelevelPaceResult PacesNow(RelevelPaceResult paces, Journey? now, HistoryPage? names)
+    {
+        if (now == null && names == null) return paces;
+        var lines = paces.Paces.Select(p => p with
+        {
+            Now = now != null && p.TrioKey == now.TrioKey && p.Number == now.Number,
+            Name = names == null ? null : ClassHistoryPage.NameOf(names, p.TrioKey, p.Start, p.End) ?? p.Trio,
+        }).ToList();
+        var detours = names == null ? paces.Detours : paces.Detours.Select(d => d with
+        {
+            Line = lines.FirstOrDefault(p => p.TrioKey == d.TrioKey && p.Number == d.Number)?.Name is { } n ? $"{n}: {d.Rest}" : null,
+        }).ToList();
+        return paces with { Paces = lines, Detours = detours };
+    }
+
     /// <summary>History → Relevels: each relevel's pace against your others in the same places, and where the hours went.</summary>
     public RelevelPaceResult RelevelPaceData(List<Journey>? journeys = null) =>
         RelevelPaces.Build(Facts(), journeys ?? Journeys(), _options);
 }
+

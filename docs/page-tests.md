@@ -48,3 +48,11 @@ priority at normal; CPU can stay low. `RaiseToNormal` (now in `PageLimits`) ther
 and leaves the CPU class and affinity as inherited. The slots count the cores the run may use (its affinity), half of them,
 and 4 at most while `eqgame.exe` runs. Everything dev work starts is pinned to the E-cores plus 2 P-cores:
 docs/developing-while-playing.md.
+
+**When two full checks ran at once (12-03).** A whole class of page tests went red at one instant, with no message, three times when two checks ran at once; each was
+green alone. The cause is not found. Ruled out: the slot wait (10 minutes): the classes failed 42 s and 83 s into their
+test runs by xUnit's timestamps; and load alone: three filtered page-test runs at once (371 tests each) all passed. What
+was silent: the check's `dotnet test -v q` printed only `[FAIL]` lines, never a failure's message (it now adds
+`--logger "console;verbosity=minimal"`, which prints each failed test's message and nothing for passes; the exit code is
+unchanged), and a fixture whose runs failed threw only the first failure. `PageRuns.AtOnce` now throws one `PageFailed`
+naming every failed run ("run 2 of 5: ...") and its message, so the next red class says why.

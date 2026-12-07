@@ -13,7 +13,7 @@ internal static class RouteHelp
     public const string NoSimple = "Your pins, token places and travel shape this route more than the trade does, so there's no simple example.";
 
     /// <summary>
-    /// "D4 at 40 earns 95 more T5-eq than D2 for each extra hour it takes. Balanced keeps D4 while that beats twice the farm rate (2 × 50 T5-eq/h = 100), so Balanced leaves D4 at 40."
+    /// "D4 at 40 earns 95 more Major-eq than D2 for each extra hour it takes. Balanced keeps D4 while that beats twice the farm rate (2 × 50 Major-eq/h = 100), so Balanced leaves D4 at 40."
     /// Balanced's route is the card's (<see cref="RouteCards"/>: its pins, token places, travel and try already in it): it leaves D4 at the level after its last
     /// step at D4 or above (<see cref="RouteAnswer.CardHighTo"/>), keeps it to the cap when that is the cap, or never uses it. The other difficulty is Balanced's pick at
     /// that level, else the quickest option there. Always a sentence: <see cref="NoDataYet"/>, <see cref="NoTrade"/> or <see cref="NoSimple"/> when there is nothing to say that is true.
@@ -53,7 +53,7 @@ internal static class RouteHelp
                 : level == preferred && leaves ? $"Balanced leaves {d} at {level}"
                 : plays ? $"Balanced plays {d} at {level}" : $"at {level} Balanced plays {o} instead";
             string rate = F(decimals ? farmRate : Math.Round(farmRate)), shown = F(decimals ? exact : k * Math.Round(farmRate));
-            return $"{d} at {level} earns {earns} more T5-eq than {o} for each extra hour it takes. Balanced keeps {d} while that beats {times} the farm rate ({k:0} × {rate} T5-eq/h = {shown}), so {end}.";
+            return $"{d} at {level} earns {earns} more Major-eq than {o} for each extra hour it takes. Balanced keeps {d} while that beats {times} the farm rate ({k:0} × {rate} Major-eq/h = {shown}), so {end}.";
         }
         return sawTrade ? NoSimple : NoTrade;
     }

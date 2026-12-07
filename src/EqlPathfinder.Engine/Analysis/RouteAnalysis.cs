@@ -23,11 +23,11 @@ public sealed record LevelBand(int Low, int High)
 /// <param name="Kind">How the visit is judged (<see cref="VisitKinds"/>).</param>
 /// <param name="Run">Leveling: kill speed and XP per kill like for like (<see cref="RunPace"/>).</param>
 /// <param name="Place">Leveling: another place clearly better at this level, or null.</param>
-/// <param name="Farm">A farming or grouped visit's T5-eq an hour against your usual (<see cref="FarmPace"/>).</param>
+/// <param name="Farm">A farming or grouped visit's Major-eq an hour against your usual (<see cref="FarmPace"/>).</param>
 /// <param name="Boss">The boss slain in a raid so far.</param>
 public sealed record PaceCheck(string? Kind, RunPace? Run, PlaceCheck? Place, FarmPace? Farm, string? Boss)
 {
-    /// <summary>A farmed or grouped crawl below the cap, also judged by levels an hour (rule 19): its own verdict beside T5-eq/h.</summary>
+    /// <summary>A farmed or grouped crawl below the cap, also judged by levels an hour (rule 19): its own verdict beside Major-eq/h.</summary>
     public LevelsToo? Levels { get; init; }
 }
 
@@ -112,14 +112,14 @@ public static class RouteAnalysis
         return Rank(Group(pool, o, leveling: true, farmRate), o.Goal, leveling: true);
     }
 
-    /// <summary>Farming options at the cap, best first: T5-eq per hour, or drops above T5 when that's your goal.</summary>
+    /// <summary>Farming options at the cap, best first: Major-eq per hour, or drops above Major when that's your goal.</summary>
     public static List<RouteOption> FarmingOptions(IEnumerable<Visit> visits, TrackerOptions o, DateTime? since) =>
         Rank(Group(visits.Where(v => Usable(v, o.CapOn(v)) && (since == null || v.Start >= since) && v.LevelStart >= o.CapOn(v)), o, leveling: false, farmRate: 0), // farming rows carry no cost, so no rate
             o.Goal, leveling: false);
 
     /// <summary>
     /// Orders options by a goal: balanced = cost per level (levels against the motes you'd farm instead), speed = levels per
-    /// hour, motes = T5-eq per hour, rare = T5-eq per hour from drops above T5. Ties go to the option with more crawls.
+    /// hour, motes = Major-eq per hour, rare = Major-eq per hour from drops above Major. Ties go to the option with more crawls.
     /// </summary>
     public static List<RouteOption> Rank(IEnumerable<RouteOption> options, string goal, bool leveling)
     {
@@ -196,7 +196,7 @@ public static class RouteAnalysis
         return new(typed ? "set" : "default", o.FarmRateManual, null, info.Crawls, true, info.Unrated, Samples.MinFarmCrawls, info.Difficulties, info.NotFarmed);
     }
 
-    /// <summary>Levels cost against the motes you would farm instead: (farm rate - T5-eq an hour) over levels an hour; null when leveling is too slow to say. The one formula and the one guard: the overlay, Where next and the Ask page all call it. Levels an hour is already for the XP your trio needs.</summary>
+    /// <summary>Levels cost against the motes you would farm instead: (farm rate - Major-eq an hour) over levels an hour; null when leveling is too slow to say. The one formula and the one guard: the overlay, Where next and the Ask page all call it. Levels an hour is already for the XP your trio needs.</summary>
     public static double? CostPerLevel(double farmRate, double t5PerHour, double levelsPerHour) =>
         levelsPerHour > 0.05 ? (farmRate - t5PerHour) / levelsPerHour : null;
 
@@ -208,5 +208,15 @@ public static class RouteAnalysis
         var a = xs.Where(x => !double.IsNaN(x)).Order().ToArray();
         if (a.Length == 0) return 0;
         return a.Length % 2 == 1 ? a[a.Length / 2] : (a[a.Length / 2 - 1] + a[a.Length / 2]) / 2;
+    }
+
+    /// <summary>The <paramref name="p"/> (0 to 1) percentile, linear between neighbours; 0 for none. 0.5 is <see cref="Median(IEnumerable{double})"/>.</summary>
+    public static double Percentile(IEnumerable<double> xs, double p)
+    {
+        var a = xs.Where(x => !double.IsNaN(x)).Order().ToArray();
+        if (a.Length == 0) return 0;
+        double at = Math.Clamp(p, 0, 1) * (a.Length - 1);
+        int lo = (int)Math.Floor(at), hi = (int)Math.Ceiling(at);
+        return a[lo] + (a[hi] - a[lo]) * (at - lo);
     }
 }

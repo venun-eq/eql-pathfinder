@@ -192,6 +192,10 @@ public static partial class Campaign
         }
     }
 
+    /// <summary>The races still locked: one you've reincarnated as (rank 1 or more) is unlocked whatever the setting says (the setting itself is never rewritten).</summary>
+    public static List<string> StillLocked(IEnumerable<string> locked, IReadOnlyDictionary<string, int> raceRanks) =>
+        [.. locked.Where(r => raceRanks.GetValueOrDefault(r) < 1)];
+
     /// <summary>
     /// The plan played out from your ranks now: which runs are done, and for the rest, the rank each relevels at, its XP to
     /// level and the passive ranks it earns.
@@ -239,7 +243,7 @@ public static partial class Campaign
 
         var goals = BuildGoals(plan, classRanks, raceRanks, pc, pr);
         var (played, unseen) = History(plan, classRanks, raceRanks, events, off, openEventTimes, relevels);
-        return new CampaignView(plan, rows, runs, reincarnated, runs.Count(r => r.State is "next" or "planned"),
+        return new CampaignView(plan, rows, runs, reincarnated, runs.Count(r => r.ToPlay),
             Math.Round(totalXp, 2), lastXp, goals, compNow, Completionist(), off, presets ?? [],
             Abbrevs.ToDictionary(c => c, c => classRanks.GetValueOrDefault(c)), ClassNames.Races.ToDictionary(r => r, r => raceRanks.GetValueOrDefault(r)),
             Floor(plan, classRanks, raceRanks), classesAt, Played: played, Unseen: unseen, Leveling: runs.Count(r => r.State == "leveling"))

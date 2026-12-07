@@ -134,6 +134,26 @@ if ($parsed) {
         if ($out.Player -ne $true) { $rt += "player: false is read: a note without the key came back with Player '$($out.Player)', want true" }
     }
 }
+# bump: major (docs\specs\ship-major-bump.md): read as Major, and only it; minor and patch read as they always have.
+$parsed = Read-SampleNotes "bump: major is read" @(
+    @{ Front = "$rtNo`nbump: major"; Body = "Major." }, @{ Front = "$rtNo`nbump: minor"; Body = "Minor." },
+    @{ Front = "$rtNo`nbump: patch"; Body = "Patch." }, @{ Front = $rtNo; Body = "No bump line." }, @{ Front = "$rtNo`nbump: Major"; Body = "Capital." })
+if ($parsed) {
+    $got = ($parsed | ForEach-Object { "$($_.Name):major=$([bool]$_.Major),minor=$([bool]$_.Minor)" }) -join "; "
+    $want = "note1:major=True,minor=False; note2:major=False,minor=True; note3:major=False,minor=False; note4:major=False,minor=False; note5:major=True,minor=False"
+    if ($got -ne $want) { $rt += "bump: major is read: got '$got', want '$want'" }
+}
+# A bump the ship doesn't know (a typo) refuses the note, naming it, rather than shipping it as a patch.
+$dir = Join-Path ([IO.Path]::GetTempPath()) "eqlp-bump-$(Get-Random)"
+New-Item -ItemType Directory -Force (Join-Path $dir "docs\releases\next") | Out-Null
+[IO.File]::WriteAllText((Join-Path $dir "docs\releases\next\typo.md"), "---`ntitle: Typo`n$rtNo`nbump: mayor`n---`nText.`n", (New-Object Text.UTF8Encoding $false))
+try { $null = @(Get-PendingNotes $dir); $rt += "bump: mayor was read without a word; want a refusal that names typo.md and the bumps there are" }
+catch { if ($_.Exception.Message -notmatch 'typo\.md' -or $_.Exception.Message -notmatch 'major') { $rt += "bump: mayor was refused as '$($_.Exception.Message)'; want typo.md and the bumps there are (patch, minor, major) named" } }
+finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+Test-SampleReleaseText "a bump: major note leads, ahead of a minor and a small fix written before it" @(
+    @{ Front = $rtNo; Body = "Small fix.`n`n- F1." }, @{ Front = "$rtNo`nbump: minor"; Body = "New feature.`n`n- N1." },
+    @{ Front = "$rtNo`nbump: major"; Body = "Pathfinder 1.0.`n`n- M1." }) `
+    "Pathfinder 1.0.`n`n- M1.`n`nNew feature.`n`n- N1.`n`nSmall fix.`n`n- F1."
 # ship.ps1 must put its text together through Format-ReleaseText, or the samples above prove nothing about a release.
 # Read as source because ship.ps1 can't run here without publishing; this guards the wiring only.
 $shipText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "ship.ps1"))
@@ -142,6 +162,31 @@ if ($shipText.Contains("No re-read.")) { $rt += "ship.ps1 still writes 'No re-re
 # The app's What's new drops the notes' shipped re-read line while it shows its own: notices.js must hold the exact sentence.
 $noticesText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\src\EqlPathfinder.App\web\js\notices.js"))
 if (-not $noticesText.Contains($rtReread)) { $rt += "notices.js doesn't hold the exact re-read sentence Format-ReleaseText writes" }
+# A release to everyone collects every beta since the last (docs\specs\collected-releases.md): the window with its
+# default 14:00 UTC, 8 hours, and the joined text. Pure functions, so they run here as they are.
+function Test-Window([string]$Case, [string]$Run, [string[]]$Shipped, [bool]$Want) {
+    $got = try { Test-ShipWindowOpen ([datetime]::Parse($Run, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)) $Shipped } catch { "threw: $($_.Exception.Message)" }
+    if ($got -ne $Want) { $script:rt += "window ${Case}: got '$got', want $Want" }
+}
+Test-Window "13:59 is before it" "2026-12-02T13:59:00Z" @() $false
+Test-Window "14:00 opens it" "2026-12-02T14:00:00Z" @() $true
+Test-Window "21:59 is inside" "2026-12-02T21:59:00Z" @("2026-12-01T15:00:00Z") $true
+Test-Window "22:00 is after it" "2026-12-02T22:00:00Z" @() $false
+Test-Window "a release since it opened closes it" "2026-12-02T15:00:00Z" @("2026-12-01T15:00:00Z", "2026-12-02T14:05:00Z") $false
+Test-Window "a note with no shipped counts as long ago" "2026-12-02T15:00:00Z" @("", $null) $true
+Test-Window "a clock offset is read as UTC" "2026-12-02T16:00:00+02:00" @() $true
+try { $null = Test-ShipWindowOpen ([datetime]::Parse("2026-12-02T15:00:00Z")) @("yesterday"); $rt += "window: a malformed shipped opened or closed it without throwing" } catch { }
+$ct = Get-CollectedText @(
+    [pscustomobject]@{ Version = "0.17.4-beta.1"; Body = "First.`n`n- F1.`n- After this update, Pathfinder re-reads your logs once. It takes a few minutes, and History fills back in when it's done."; Job = $true },
+    [pscustomobject]@{ Version = "1.0.0-beta.1"; Body = "Pathfinder 1.0.`n`n- M1."; Job = $false },
+    [pscustomobject]@{ Version = "1.0.1-beta.1"; Body = "Small fixes and improvements."; Job = $false })
+if ($ct.Text -ne "Pathfinder 1.0.`n`n- M1.`n`nFirst.`n`n- F1.`n- $rtReread") { $rt += "collected text: got '$($ct.Text)'" }
+if (-not $ct.Reread -or -not $ct.Job -or $ct.JobFrom -ne "0.17.4-beta.1") { $rt += "collected flags: Reread $($ct.Reread), Job $($ct.Job), JobFrom '$($ct.JobFrom)'" }
+$one = (Get-CollectedText @([pscustomobject]@{ Version = "0.2.1-beta.1"; Body = "Small fixes and improvements."; Job = $false })).Text
+if ($one -ne "Small fixes and improvements.") { $rt += "a beta of only small fixes reads '$one'" }
+$pend = @("0.3.1", "0.3.2", "0.3.3") | ForEach-Object { [pscustomobject]@{ Version = "$_-beta.1"; Shipped = "2026-12-01T$(10 + [int]$_.Substring(4)):00:00Z" } }
+$col = Get-CollectedRelease $pend ([datetime]::Parse("2026-12-02T16:00:00Z", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)) @{ "0.3.3-beta.1" = [pscustomobject]@{ ErrorSpike = "spike"; Copies = 3 }; "0.3.2-beta.1" = [pscustomobject]@{ ErrorSpike = ""; Copies = 2 } }
+if ($col.Candidate.Version -ne "0.3.2-beta.1" -or ($col.Passes.Version -join ",") -ne "0.3.1-beta.1" -or $col.Copies -ne 2 -or $col.Blocked.Version -ne "0.3.3-beta.1") { $rt += "collected release: candidate '$($col.Candidate.Version)', passes '$($col.Passes.Version -join ",")', copies $($col.Copies)" }
 if ($rt) { throw "check failed: release text (docs\specs\ship-notes-wording.md):`n  - " + ($rt -join "`n  - ") }
 
 # The cores dev work may use (tools\dev-limits.ps1), on a sample topology like this PC's: 8 P-cores with two threads, 8 E-cores.
@@ -612,11 +657,79 @@ try {
             @{ Want = 0; Call = (& $shell "cd $main-wt\some-feature; echo x > src\x.cs") },
             @{ Want = 0; Call = (& $shell "git -C $main log --oneline > $main-wt\some-feature\log.txt") },
             @{ Want = 0; Call = (& $shell "cat $main\CLAUDE.md") },
+            # Writes the first version let through (12-01): git and patch in main, cp/mv into it, a cd into main, a "cd" in a string.
+            @{ Want = 2; Call = (& $shell "git apply x.patch") },
+            @{ Want = 2; Call = (& $shell "git -C $main apply x.patch") },
+            @{ Want = 2; Call = (& $shell "git checkout -- src/x.cs") },
+            @{ Want = 2; Call = (& $shell "git restore src/x.cs") },
+            @{ Want = 2; Call = (& $shell "git stash") },
+            @{ Want = 2; Call = (& $shell "git commit -m 'x'") },
+            @{ Want = 2; Call = (& $shell "patch -p1 < x.patch") },
+            @{ Want = 2; Call = (& $shell "cp a.txt $main\src\x.cs") },
+            @{ Want = 2; Call = (& $shell "cp a.txt src/x.cs") },
+            @{ Want = 2; Call = (& $shell "mv a.txt $main\x.txt") },
+            @{ Want = 2; Call = (& $shell "mv $main\a.txt $main-wt\some-feature\a.txt") },
+            @{ Want = 2; Call = (& $shell "Copy-Item a.txt $main\x.txt") },
+            @{ Want = 2; Call = (& $shell "Move-Item -Path a.txt -Destination $main\x.txt") },
+            @{ Want = 2; Call = (& $shell "cd $main; sed -i s/a/b/ src/x.cs") },
+            @{ Want = 2; Call = (& $shell "cd $main-wt\some-feature && cd $main && git apply x.patch") },
+            @{ Want = 2; Call = (& $shell "cd src && echo x > y.cs") },
+            @{ Want = 2; Call = (& $shell "echo 'cd later' > src\x.cs") },   # a cd in a string
+            @{ Want = 0; Call = (& $shell "cd $main-wt\some-feature; git apply x.patch; cp a.txt b.txt; mv a b") },
+            @{ Want = 0; Call = (& $shell 'W=/c/x-wt/f; cd $W; git add -A; git commit -m x') },   # a cd to a variable leaves main unknown
+            @{ Want = 0; Call = (& $shell "cd ..\EQLPathfinder-wt\some-feature; sed -i s/a/b/ src/x.cs") },
+            @{ Want = 0; Call = (& $shell "git -C $main-wt\some-feature checkout -- src/x.cs") },
+            @{ Want = 0; Call = (& $shell "cp $main\CLAUDE.md $main-wt\some-feature\CLAUDE.md") },
+            # A heredoc or here-string message is text: its lines starting "git restore" or "Patch" aren't statements.
+            @{ Want = 0; Call = (& $shell "git -C $main-wt\some-feature commit -F - <<'EOF'`ntitle`ngit restore x`nPatch the thing`nEOF") },
+            @{ Want = 0; Call = (& $shell "git -C $main-wt\some-feature commit -m @'`ntitle`ngit restore x`nPatch the thing`n'@") },
+            @{ Want = 0; Call = (& $shell "git -C $main-wt\some-feature commit -m @`"`ngit restore x`n`"@") },
+            @{ Want = 2; Call = (& $shell "git -C $main-wt\some-feature commit -F - <<'EOF'`ntitle`nEOF`ngit restore x") },
+            @{ Want = 2; Call = (& $shell "echo hi`ngit restore x") },
+            @{ Want = 0; Call = (& $shell "git log --oneline -5; git status --short; git diff; git show HEAD; git fetch; git stash list; git branch") },
+            @{ Want = 0; Call = (& $shell ".\tools\feature.ps1 start x; .\tools\feature.ps1 list; .\tools\feature.ps1 ready x; .\tools\feature.ps1 finish x") },
+            @{ Want = 0; Call = (& $shell ".\tools\ship.ps1 -DryRun; .\tools\ship.ps1 -Pause; .\tools\ship.ps1 -Resume; .\tools\ship.ps1 -Promote 0.13.0") },
+            @{ Want = 0; Call = (& $shell ".\tools\check.ps1") },
+            @{ Want = 0; Call = (& $shell "cd server; npx cf d1 execute x --command 'select 1' > $main-wt\some-feature\out.txt") },
             @{ Want = 0; Call = "not json" })) {
+
         $r = Invoke-Hook $guard $c.Call
         if ($r.Exit -ne $c.Want) { throw "check failed: the main-checkout guard exited $($r.Exit), not $($c.Want), for $($c.Call)" }
     }
 
+    # The second layer: main's state before and after a call, on a scratch repository (never the real main).
+    $post = $hooks.PostToolUse[0].hooks[0].command
+    if (-not $post -or $hooks.PostToolUse[0].matcher -ne "Bash|PowerShell" -or $post -notmatch 'main-changes\.ps1" -Mode Compare') { throw "check failed: .claude\settings.json has no PostToolUse hook for Bash and PowerShell that runs main-changes.ps1 -Mode Compare" }
+    $r = Invoke-Hook $post '{"tool_use_id":"toolu_no_snapshot","tool_name":"Bash","tool_input":{"command":"ls"}}'
+    if ($r.Exit -ne 0) { throw "check failed: the after-call hook with no saved state exited $($r.Exit), not 0" }
+    $scratch = Join-Path $hookTmp "main"
+    New-Item -ItemType Directory -Force $scratch | Out-Null
+    & git -C $scratch init -q 2>$null
+    & git -C $scratch config user.email "check@example.test"; & git -C $scratch config user.name "check"
+    Set-Content "$scratch\a.txt" "one"; Set-Content "$scratch\dirty.txt" "one"
+    & git -C $scratch add -A; & git -C $scratch commit -q -m first
+    Set-Content "$scratch\dirty.txt" "two"   # dirty before the call, and not this call's
+    $save = "$root\.claude\hooks\main-changes.ps1"
+    $compare = "& '$save' -Mode Compare -Main '$scratch'; exit `$LASTEXITCODE"
+    $callJson = '{"tool_use_id":"toolu_ID","tool_name":"Bash","tool_input":{"command":"x"}}'
+    foreach ($step in @(
+            @{ Id = "toolu_quiet"; Act = { }; Want = 0; Says = $null },
+            @{ Id = "toolu_dirty_before"; Act = { Start-Sleep -Milliseconds 20 }; Want = 0; Says = $null },
+            @{ Id = "toolu_edit"; Act = { Set-Content "$scratch\a.txt" "changed by a script" }; Want = 2; Says = "a.txt" },
+            @{ Id = "toolu_new"; Act = { Set-Content "$scratch\new.txt" "x" }; Want = 2; Says = "new.txt" },
+            @{ Id = "toolu_finish"; Act = { Set-Content "$scratch\b.txt" "x"; & git -C $scratch add b.txt; & git -C $scratch commit -q -m "a finish or a release" }; Want = 0; Says = $null },
+            @{ Id = "toolu_again"; Act = { Set-Content "$scratch\dirty.txt" "three, longer" }; Want = 2; Says = "dirty.txt" })) {
+        & $save -Mode Save -Id $step.Id -Main $scratch
+        & $step.Act
+        $r = Invoke-Hook $compare $callJson.Replace("toolu_ID", $step.Id)
+        $err = "$(Get-Content "$hookTmp\out.txt" -Raw)"
+        if ($r.Exit -ne $step.Want) { throw "check failed: the after-call hook ($($step.Id)) exited $($r.Exit), not $($step.Want)" }
+    }
+    # The reason goes to stderr, which Invoke-Hook drops: ask for it once directly.
+    & $save -Mode Save -Id "toolu_msg" -Main $scratch
+    Set-Content "$scratch\a.txt" "changed again"
+    $msg = ($callJson.Replace("toolu_ID", "toolu_msg") | & cmd.exe /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$save`" -Mode Compare -Main `"$scratch`" 2>&1") -join " "
+    if ($msg -notmatch 'a\.txt' -or $msg -notmatch 'restore') { throw "check failed: the after-call hook's message for a changed a.txt was: $msg" }
     $session = "check-$(Get-Random)"
     $reply = '{"isSidechain":false,"message":{"role":"assistant","content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":READ,"output_tokens":12}},"type":"assistant"}'
     $ask = @{ session_id = $session; transcript_path = "$hookTmp\t.jsonl"; hook_event_name = "UserPromptSubmit" } | ConvertTo-Json -Compress
@@ -629,11 +742,70 @@ try {
         if ($r.Out) { $null = $r.Out | ConvertFrom-Json }   # what it says must be JSON, or Claude Code shows it raw
     }
     Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "eqlp-context-$session.txt") -ErrorAction SilentlyContinue
+
+    # In the middle of a turn: the same hook, run by PostToolUse after every tool call, speaks at 150k and again at each
+    # band up from 200k, once each, and an agent's own transcript is the one it reads.
+    $midCommand = @($hooks.PostToolUse | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'context-size\.ps1' })[0].command
+    if (-not $midCommand) { throw "check failed: .claude\settings.json has no PostToolUse hook that runs context-size.ps1" }
+    $mid = @{ session_id = $session; transcript_path = "$hookTmp\t.jsonl"; hook_event_name = "PostToolUse"; tool_name = "Read" } | ConvertTo-Json -Compress
+    foreach ($step in @(@{ Read = 100000; Says = $false }, @{ Read = 160000; Says = $true }, @{ Read = 170000; Says = $false }, @{ Read = 250000; Says = $true },
+            @{ Read = 260000; Says = $false }, @{ Read = 60000; Says = $false }, @{ Read = 155000; Says = $true })) {
+        [IO.File]::WriteAllText("$hookTmp\t.jsonl", $reply.Replace("READ", "$($step.Read)") + "`n", (New-Object Text.UTF8Encoding $false))
+        $r = Invoke-Hook $midCommand $mid
+        if ($r.Exit -ne 0 -or [bool]$r.Out -ne $step.Says) { throw "check failed: the mid-turn context hook with $($step.Read) tokens behind it: exit $($r.Exit), said '$($r.Out)'" }
+        if ($r.Out) {
+            $o = $r.Out | ConvertFrom-Json
+            if ($o.hookSpecificOutput.hookEventName -ne "PostToolUse" -or -not $o.hookSpecificOutput.additionalContext) { throw "check failed: the mid-turn context hook's JSON has no PostToolUse additionalContext: $($r.Out)" }
+        }
+    }
+    # A prompt at 170k, after the middle of a turn told at 150k, says nothing and leaves that told: the next call at 170k is quiet too.
+    [IO.File]::WriteAllText("$hookTmp\t.jsonl", $reply.Replace("READ", "170000") + "`n", (New-Object Text.UTF8Encoding $false))
+    foreach ($call in @(@{ Cmd = $context; Json = $ask; What = "a prompt" }, @{ Cmd = $midCommand; Json = $mid; What = "the next call" })) {
+        $r = Invoke-Hook $call.Cmd $call.Json
+        if ($r.Exit -ne 0 -or $r.Out) { throw "check failed: at 170k after the mid-turn 150k warning, $($call.What) said '$($r.Out)' (it would repeat every turn)" }
+    }
+    # A long tail of other lines after the last reply: the hook reads further back until it finds the usage.
+    $filler = ('{"type":"user","message":{"content":"' + ("x" * 4000) + '"}}' + "`n") * 120
+    [IO.File]::WriteAllText("$hookTmp\t.jsonl", $reply.Replace("READ", "300000") + "`n" + $filler, (New-Object Text.UTF8Encoding $false))
+    $r = Invoke-Hook $midCommand $mid
+    if ($r.Exit -ne 0 -or -not $r.Out) { throw "check failed: the mid-turn context hook didn't find a reply 480 KB back from the end of the transcript: exit $($r.Exit), said '$($r.Out)'" }
+    # An agent: its calls carry agent_id, and its own transcript (all lines isSidechain) says its size, not the lead's.
+    New-Item -ItemType Directory -Force "$hookTmp\$session\subagents" | Out-Null
+    [IO.File]::WriteAllText("$hookTmp\t.jsonl", $reply.Replace("READ", "20000") + "`n", (New-Object Text.UTF8Encoding $false))
+    $mine = $reply.Replace('"isSidechain":false', '"isSidechain":true')
+    $agentCall = @{ session_id = $session; agent_id = "a1b2"; transcript_path = "$hookTmp\t.jsonl"; hook_event_name = "PostToolUse"; tool_name = "Read" } | ConvertTo-Json -Compress
+    foreach ($step in @(@{ Read = 90000; Says = $false }, @{ Read = 160000; Says = $true }, @{ Read = 165000; Says = $false })) {
+        [IO.File]::WriteAllText("$hookTmp\$session\subagents\agent-a1b2.jsonl", $mine.Replace("READ", "$($step.Read)") + "`n", (New-Object Text.UTF8Encoding $false))
+        $r = Invoke-Hook $midCommand $agentCall
+        if ($r.Exit -ne 0 -or [bool]$r.Out -ne $step.Says) { throw "check failed: the context hook for an agent with $($step.Read) tokens behind it: exit $($r.Exit), said '$($r.Out)'" }
+        if ($r.Out -and ($r.Out | ConvertFrom-Json).hookSpecificOutput.additionalContext -notmatch 'hand back') { throw "check failed: an agent's context warning doesn't tell it to hand back: $($r.Out)" }
+    }
+    Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "eqlp-context-$session*.txt") -ErrorAction SilentlyContinue
 }
 finally {
     $env:CLAUDE_PROJECT_DIR = $projectDir
     Remove-Item -Recurse -Force $hookTmp -ErrorAction SilentlyContinue
 }
+
+# Reading-size copies of a render's shots (tools\shots-to-read.ps1): scaled to the width, never enlarged, and an
+# up-to-date copy is left alone.
+Write-Host "== shots to read"
+$shotDir = Join-Path ([IO.Path]::GetTempPath()) "eqlp-shots-$(Get-Random)"
+New-Item -ItemType Directory -Force $shotDir | Out-Null
+try {
+    Add-Type -AssemblyName System.Drawing
+    foreach ($size in @(@(2000, 1000), @(600, 300))) {
+        $bmp = New-Object Drawing.Bitmap $size[0], $size[1]
+        $bmp.Save((Join-Path $shotDir "main-$($size[0]).png"), [Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
+    }
+    $first = & (Join-Path $PSScriptRoot "shots-to-read.ps1") $shotDir -Width 1000
+    $second = & (Join-Path $PSScriptRoot "shots-to-read.ps1") $shotDir -Width 1000
+    $dims = @("main-2000.png", "main-600.png" | ForEach-Object { $i = [Drawing.Image]::FromFile((Join-Path $shotDir "read\$_")); "$($i.Width)x$($i.Height)"; $i.Dispose() })
+    if ("$dims" -ne "1000x500 600x300") { throw "check failed: shots-to-read made $dims, not 1000x500 600x300" }
+    if ($first -notmatch '^2 shots .*\(0 already up to date\)' -or $second -notmatch '\(2 already up to date\)') { throw "check failed: shots-to-read said '$first' then '$second'" }
+}
+finally { Remove-Item -Recurse -Force $shotDir -ErrorAction SilentlyContinue }
 
 # The session's own model, effort and compaction window (docs\roles.md, "The week of 11-17"). Claude Code ignores a
 # setting it can't read and says nothing: sessions here would run on this PC's default model and effort, and be
@@ -902,7 +1074,7 @@ if ($SamplesOnly) { Write-Host "check: the samples and the code map are green (n
 # While the game runs MSBuild uses 2 threads, not every core.
 Invoke-Step "build (Release)" { dotnet build (Join-Path $root "EQLPathfinder.slnx") -c Release --nologo -v q --disable-build-servers (Get-BuildThreads) }
 Invoke-Step "C# format" { dotnet format (Join-Path $root "EQLPathfinder.slnx") --no-restore --verify-no-changes --verbosity quiet }
-Invoke-Step "engine tests" { dotnet test (Join-Path $root "tests\EqlPathfinder.Engine.Tests") -c Release --no-build --nologo -v q }
+Invoke-Step "engine tests" { dotnet test (Join-Path $root "tests\EqlPathfinder.Engine.Tests") -c Release --no-build --nologo -v q --logger "console;verbosity=minimal" }
 # A retry of a hung page test is logged to artifacts\page-retries.log, which goes with a clean copy (finish) and isn't in the -v q output.
 $retryLog = Join-Path $root "artifacts\page-retries.log"
 if (Test-Path $retryLog) { Get-Content $retryLog | Where-Object { $_ -match 'PAGE-RETRY' } | ForEach-Object { Write-Host $_ } }

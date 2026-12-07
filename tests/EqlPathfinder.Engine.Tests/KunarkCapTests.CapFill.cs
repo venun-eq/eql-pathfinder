@@ -66,7 +66,7 @@ public partial class KunarkCapTests
         Assert.Equal("levelsOn", Prop(fill, "plan").GetString());
         Assert.Equal("Kunark", Prop(fill, "expansion").GetString());
         Assert.True(sessionBar > 0);
-        Assert.True(Prop(fill, "bar").GetDouble() >= sessionBar - 1e-9, "the bar counts the visit still in progress");
+        Assert.True(Math.Abs(Prop(fill, "bar").GetDouble() - sessionBar) < 1e-6, $"the bar is the one crawl in progress, counted once: {Prop(fill, "bar").GetDouble():0.###}% against the chip's {sessionBar:0.###}%");
         Assert.NotNull(Prop(fill, "barWords").GetString());
     }
 

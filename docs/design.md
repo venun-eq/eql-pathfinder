@@ -1,4 +1,4 @@
-# Design: what the app owes the player
+﻿# Design: what the app owes the player
 
 The `designer` agent's page. It designs what players see before code is written, and checks the rendered result
 afterwards (docs/roles.md). Every rule here came from something that went wrong, and its case is beside it. When the
@@ -58,6 +58,9 @@ Check every screen as each of these. Most design mistakes so far were right for 
 13. **Explain a number where the player is looking**, with an (i) beside it, and keep the long version in Help.
 14. **Use the game's words.** Motes, fragments, +9, and the game's race abbreviations (HUM, BAR, ERU, ELF, HIE,
     DEF, HEF, DWF, TRL, OGR, HFL, GNM, IKS, KRN, FRG, HDE) where space is tight.
+    A trio is written one way, in the game's order ("PAL/ROG/BER"), and the race follows the classes, never among
+    them ("PAL, ROG, BER 44→50 · High Elf 44→50"). The beta showed the same trio three ways, and BAR among 13
+    classes at 50 (the user, 12-01).
 15. **Names, chat and clock times never leave the PC** (CLAUDE.md). Anything that sends or captures the screen is
     designed around that first.
 16. **Home follows the character that's on, and only what's known about it.** Home showed "relevel 7, WAR/CLR/RNG
@@ -71,8 +74,9 @@ Check every screen as each of these. Most design mistakes so far were right for 
 18. **Compare like for like, band by band, and never fold loot into hours.** Home said "To beat: 7.3 h" from
     a relevel played 71% at D0 to a player on a D4 motes route (report #5). Each level band is compared with your
     usual at that band and the difficulty you played it, whatever the rest of the relevel was; where your visits are
-    thin, the players who share fill in, said so. No relevel carries one word ("mostly D4", "mixed"): a finished one
-    describes itself by its bands ("D4 1–41 · D1 41–50"). Hours stay plain hours with T5-eq beside them. Net hours
+    thin, it says so, and players who share may stand beside it, named as theirs and never as your usual (rule 42).
+    *Replaced 12-06:* "the players who share fill in, said so". No relevel carries one word ("mostly D4", "mixed"): a finished one
+    describes itself by its bands ("D4 1–41 · D1 41–50"). Hours stay plain hours with Major-eq beside them. Net hours
     (loot turned into farming time saved) went to −116 h on 11-18, because a D4 relevel loots ten times what an hour
     of this player's farming does. *Replaced 11-25:* "the route's difficulty picks the relevels it's compared with
     (mostly D4: over half the active hours there)". A relevel played D4 to 35 and then fast had nothing to race (#23,
@@ -81,7 +85,7 @@ Check every screen as each of these. Most design mistakes so far were right for 
     Fastest | Counting motes switch (0.10.10) and Settings' goal were scrapped on 11-18: "that should be inferred by
     the behavior of the character through logs". **Below the cap, levels/h is always shown and judged**, at every
     difficulty, against your usual at those levels and that difficulty; at difficulties the player farms (default D3,
-    D4), in grouped play and in unfinished instances, T5-eq/h is judged beside it. At the cap, T5-eq/h alone; raids by
+    D4), in grouped play and in unfinished instances, Major-eq/h is judged beside it. At the cap, Major-eq/h alone; raids by
     boss kills. *Replaced 11-25 (the user, routes):* "Because the goal is ALWAYS releveling … Levels/h should always be
     prominently tracked no matter the goal … Even if I'm doing D4 content, I want to know how my levels/h compare to
     other D4 runs." It replaces "difficulties the player farms, grouped play, unfinished instances and the cap are
@@ -152,9 +156,9 @@ Check every screen as each of these. Most design mistakes so far were right for 
 29. **A gold border or fill means chosen, and only that:** the Try range, the route's way, a token place on the
     route. Things side by side that are both true (two sources, two kinds of count) look alike, in plain labels. Ask's
     gold "Your logs" chip beside a grey "Community" read as one source picked over the other (the user, 11-26: "make it
-    looks like it's 'picked' or chosen OVER community"). Gold numbers for motes and T5-eq stay: that is a unit's
+    looks like it's 'picked' or chosen OVER community"). Gold numbers for motes and Major-eq stay: that is a unit's
     colour, not a border.
-30. **Track each race and class as it levels; the trio is only who's paired today.** A kill's XP goes to the
+30. **Track each race and class as it levels.** A kill's XP goes to the
     lowest-level member or members of the loadout that can earn it, and the others wait: with a BRD 15, ENC 20 and
     WAR 25, the BRD alone levels 15→20, then the BRD and ENC together 20→25, then all three. Members level apart only
     while one is below another; the lowest always catch up first. The race and each class keep their own level, XP
@@ -164,6 +168,20 @@ Check every screen as each of these. Most design mistakes so far were right for 
     "The trio itself means nothing. It's just an ephemeral pairing of characters. The campaign can be useful as an
     abstraction to track reincarnation pairs, but it must not override the core mechanics of the game"
     ([character-relevels-design](specs/character-relevels-design.md)).
+    **Revised 12-01 (the user): a relevel is the trio that levels, and every character in it counts.** WAR and DRU
+    at 50 carrying a BRD 1→23 is one relevel, "WAR/DRU/BRD · BRD 1→23", and its levels/h, motes/h and every number
+    belong to that trio. Campaign plans the relevels History records: one concept, one name and one number. A
+    reincarnation is only an event (a character to 1, its penalty rank up); grouping by reincarnations made
+    together, above, no longer makes a relevel. The user: "The relevel is the TRIO that goes from 1 -> 50 or from
+    ANY level to ANY other level." Who earns XP is unchanged. When a relevel ends or resumes is open:
+    [relevel-model](specs/relevel-model.md).
+    **Revised again 12-01 (the user): classes relevel; trios are how.** "The core of this is that CLASSES relevel.
+    Trios are simply mechanisms to do that. The trios can be fluid and ephemeral." A relevel is one trio’s unbroken
+    leveling, from where its climbers start to where they stop, and every number in it is that trio’s. It ends when
+    another trio earns XP or its climbers reach the cap, and never resumes: "Once trios are swapped around, the
+    relevel shouldn’t try to resume itself days, weeks or even months later." A member below the cap that earns
+    nothing is shown helping. A reincarnation is an event: it groups nothing and makes no relevel; Campaign plans
+    reincarnations, History records relevels.
 31. **A zone is played three ways, and each counts the same.** The open world; a normal instance, which respawns and
     has no end until you quit it or stay away long enough for it to close; and a dungeon crawl, where killing a share
     of the mobs and a number of rares ends it with a Reward Chest (outside zones offer it only for the planes). Each
@@ -204,3 +222,83 @@ screenshots arrive with reports (the `app-feedback` skill).
   changed and why.
 - **A review** is a short list ranked **must fix** (breaks a rule here, or the player can't tell what happened),
   **should fix**, and **idea**. Each names the screenshot, the place on it, the rule and the fix.
+
+32. **The end-to-end path (the user, 12-01).** "Planning reincarnations, and planning trios, and ask routes, all connect for an end-to-end experience to get users from where they are to where they want to be. Our mission statement is to provide EFFICIENT paths/routes to re-leveling, so it's important to find a smooth transition and integration point between all of these, without building a complex abstraction over the core game mechanics and semantics." So: plan the reincarnation, then the trios that carry the classes back up, then Ask's route for the trio on now, each handing to the next. Every word and unit on screen is one the game already has (class level, reincarnation, trio, zone, difficulty).
+
+33. **Ahead or behind is always against your usual (the user, 12-01).** Every sentence and verdict that says ahead or behind compares with your usual: Home's verdict, History's line for a relevel and its race card, the chart legend. The race chart keeps its dashed best line, labelled as your best, and no sentence next to a verdict says "behind your best".
+
+34. **The loot unit names the game's mote and always reads as an equivalent of it: Major-eq, never "Majors".** Every
+    tier of mote and fragment that drops is converted into one measure, counted in Major motes (a Major is 1, a Greater
+    2, an Infinite 32), so a night's loot is one number to compare. The unit is "Major-eq" ("Major-eq/h" for a rate,
+    "Major-equivalent" where it is explained), with no plural: "120 Major-eq". A bare "Majors" reads as a count of
+    Major motes that dropped, so "Majors" and "Major motes" are only for real Major motes ("50 Major motes → 25
+    Greater"). Tiers above it are "above Major" (Greater and up). The user, 11-30, on "T5-eq": "They say major I
+    think"; and 12-01: "still needs to be major 'equivalent' or some other way of saying it. We're trying to find a
+    single number or way to represent the variety of motes that drop as a bearing/measurement."
+
+35. **Words about play time fit any hour, because players play at any time of day.** A card, a label or a line about
+    the play ahead says what to do and how long it takes, never when: no "tonight", "this evening" or "today". "Today"
+    also breaks for a session past midnight and for a route that runs over several days. The case: the queue's
+    "Tonight" card (the user, 12-01: ""Tonight" implies most people play at night"), which became "Where to level",
+    a name that also keeps the next place to play apart from "Up next", the next relevel.
+
+36. **A rebuilt card keeps what the old one showed, or the spec says what it drops.** When a change rebuilds or
+    replaces a card or a page section, the review renders the old one and the new one at the same made-up state and
+    lists everything the old one showed, each marked kept or dropped by a decision in the spec. Rule 26 keeps the
+    numbers players already read when a new one needs room; this holds a rebuild to the same. The case: a rebuilt card
+    left out something the old card showed and the spec's picture had, with no decision behind it (report #48, 12-02:
+    Home's Where to level card left out the played part of its strip).
+
+37. **A suggestion answers three questions from facts the app has: why here, what else, and can I manage it.** Each
+    stop says whose runs it rests on, in counts, and a stop no run of yours backs shows the next best way and its
+    price; a level with no numbers gets no reason. Another way covers the stop's whole levels and may be several
+    places. The case: Ask offered the Ruins of Old Guk at 18 with no reason (report #51); the user, 12-02: "It could
+    be that 'an' alternative, is actually multiple places to change over the overall route."
+38. **A token run is offered at a difficulty you have finished there, else the easiest; a time borrowed from other
+    places says so.** A place you have finished crawls of at D0 and D2 offers the run at those, never at a D4 you
+    only hunted; a place you have finished none of offers D0. When the run's minutes come from your crawls at other
+    places, its line says "a guess from your crawls at other places near level 44" (the reach is borrowed too), never "your visits". A clear from
+    before the DDD nerf counts at its own raw minutes. The case: report #53 offered Paineel D4 at 13 minutes, borrowed
+    from short crawls elsewhere, beside a 68-minute clear of the same place; the user, 12-02: "only offer a token run
+    at a difficulty I have finished at that place, or the easiest one if I have finished none there. When a time comes
+    from my crawls at other places, say so."
+
+
+39. **A source line says what its number is made from, and gives levels as a span.** "Counted from your 9 runs here
+    at levels 9–15", or "a guess from your one run here at level 12" when the source is thin; never a bare "your 9 runs
+    here near 10", which leaves the player to work out that this is where the count comes from (the user, 12-03, on
+    routes-count-crawls' choices page: "this reads a little confusing. I assume that means that's where the estimates
+    are coming from?").
+
+40. **Check a relevel comparison against mixed play before it's built.** Draw Home for each of these, and make the
+    line, the legend and the reason line hold for all of them without naming one difficulty for the whole relevel:
+    one difficulty all the way (each of D0 to D4); D4 to 25, then fast; D4 and D3 to 25, then D0, going up to D1 near
+    the top of a zone's levels; and a first stretch at a difficulty the player has never relevelled at. Where the
+    model breaks for a case, change the model, not only the words. The case: option C's Home legend read "Your usual:
+    your relevels at D4" and "dashed blue: D3 at 20–29", which can't describe a relevel that changes difficulty (the
+    user, 12-05: "the designer should try different use cases to ensure they line up";
+    [relevel-compare](specs/relevel-compare.md)).
+
+41. **A comparison may leave old play out; History keeps all of it, as progress.** Home's usual may count only recent
+    relevels, said in its footnote. History lists every relevel, each judged against what was usual when it was
+    played, and shows how much faster the player has become. The case: the proposal to drop relevels from before the
+    11-10 patch (the user, 12-05: "The ratio shrinking month by month 2.5 -> 2.2 -> 1.25 speaks to the player's
+    progress: they got stronger (AAs, gear) and better (more efficient runs, less downtime). Do we truly want to hide
+    this history?").
+
+42. **Your usual is only your own play; a number from players who share always says so.** Where you have no usual
+    yet, the screen says that, and a number from players who share sits beside it with their name on it ("players who
+    share take 1.2–3.4 h here"). It never stands in for your usual, and you are never ahead of it or behind it: ahead
+    and behind stay against your own usual (rule 33). The case: range-not-behind's draft let players who share stand in
+    where you had no usual, and a fresh character read "behind" night after night (the user, 12-06: "Your usual should
+    be YOUR usual. If we want to show comparisons to community numbers, it should be explicitly stated as such, so the
+    user cannot be confused").
+
+43. **Every "usual" is the same earlier play: this place and difficulty, within 2 levels, any trio, solo apart from
+    grouped.** A DPS tick, a kill-speed tick, a levels/h verdict and Home's typical each read the one engine answer, so
+    two bars that disagree show something real (XP per kill, pulls), never two yardsticks. Not the exact trio: a player
+    who mixes trios would rarely have a usual. Not every level at once: a pass from 32 to 46 judged at 45 against its
+    level-32 fights tells you nothing. The case: the fight meter's DPS usual counted every fight at the place with the
+    exact trio while levels/h counted within 2 levels with any trio (the user, 12-06: "I'm ahead on leveling speed, but
+    behind on DPS, how?"; "Yes, do not keep meter to exact trio"). A setting to count only the exact trio may come
+    later (typical-setting).

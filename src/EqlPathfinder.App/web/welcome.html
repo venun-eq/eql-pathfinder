@@ -303,7 +303,7 @@
           <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4l2.5 2"/></svg></div>
             <div><b>Reincarnation planning</b><span>What each class and race has done, and the best next trio for you.</span></div></div>
           <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 4h10l4 5.5L12 20 3 9.5z"/><path d="M3 9.5h18M9.5 4L12 9.5 14.5 4"/></svg></div>
-            <div><b>Every mote counted</b><span>In T5-equivalent, with drops above T5 called out as they land.</span></div></div>
+            <div><b>Every mote counted</b><span>Each mote and fragment you loot counts as the Major motes it's worth, called Major-eq (a Greater is 2), and drops above Major are called out as they land.</span></div></div>
         </div>
         <div class="privacy"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
           It only reads your log file. It never touches the game or its memory, and your play stays on this PC unless you choose to share it.</div>
@@ -546,17 +546,17 @@ function render() {
   if (key === "ready") renderReady();
 }
 
-// The How you level step (the beta): Like I play is shown picked until a card is clicked; only a click writes anything.
-const HOW = [["likeYouPlay", "Like I play (recommended)", "Follows your relevels; Balanced until you've finished one"], ["mostMotes", "Most motes", "D4 all the way"],
-  ["balanced", "Balanced", "D4 while it pays, then fastest"], ["fastest", "Fastest", "The quickest places at each level"]];
+// The How you level step (the beta): Fastest is shown picked until a card is clicked; only a click writes anything.
+const HOW = [["fastest", "Fastest (recommended)", "The quickest places at each level"], ["balanced", "Balanced", "D4 while it pays, then fastest"],
+  ["mostMotes", "Most motes", "D4 all the way"], ["likeYouPlay", "Like I play", "Follows your relevels; Fastest until you've finished one"]];
 let howChoice = null, tourRoutes = null;   // tourRoutes: the engine's solve from the players who share (to, choices[{choice, hours, t5}]); null without their file
 const tourMinutes = m => { m = Math.round(Math.abs(m)); if (m < 1) return "under 1 min"; if (m < 60) return m + " min"; const h = m / 60; return Number(h.toFixed(1)) < 100 ? h.toFixed(1) + " h" : Math.round(h).toLocaleString("en-US") + " h"; };   // timeWords, as the app's pages write a time
 function renderHow() {
   const foot = $("#howFoot");
   foot.hidden = !tourRoutes;
   if (tourRoutes) foot.textContent = `From players who share: levels 1–${tourRoutes.to}, with no XP penalty.`;
-  $("#howChoices").innerHTML = HOW.map(([k, name, what]) => { const on = (howChoice ?? "likeYouPlay") === k;
-    const n = tourRoutes?.choices.find(c => c.choice === k); if (n) what += ` · ${`≈ ${tourMinutes(n.hours * 60)}, ${Math.round(n.t5)} T5-eq`.replaceAll(" ", " ")}`;   // no-break spaces: "≈" never parts from its numbers at a line's end
+  $("#howChoices").innerHTML = HOW.map(([k, name, what]) => { const on = (howChoice ?? "fastest") === k;
+    const n = tourRoutes?.choices.find(c => c.choice === k); if (n) what += ` · ${`≈ ${tourMinutes(n.hours * 60)}, ${Math.round(n.t5)} Major-eq`.replaceAll(" ", " ")}`;   // no-break spaces: "≈" never parts from its numbers at a line's end
     return `<button class="opt${on ? " sel" : ""}" type="button" role="radio" aria-checked="${on}" data-how="${k}"><span class="radio"></span><span><b>${esc(name)}</b><span>${esc(what)}</span></span></button>`; }).join("");
 }
 
@@ -873,7 +873,7 @@ function renderArt(key) {
   if (key === "overlay") {
     const size = settings.overlaySize;
     const row = (k, v, w, color) => `<div class="r"><span class="k">${k}</span><span class="m"><i style="width: ${w}%; background: ${color}"></i><b></b></span><span class="v">${v}</span></div>`;
-    const lead = row("T5-eq/h", "41", 84, "#8fd18fcc");
+    const lead = row("Major-eq/h", "41", 84, "#8fd18fcc");
     el.innerHTML = `<div class="scene-game"></div><div class="ov" style="position: relative">
       <div class="h"><span>Plane of Fear D4</span><span>12:41</span></div>
       ${lead}
@@ -963,7 +963,7 @@ document.addEventListener("click", e => {
   }
   if (t.closest("#useLog")) { post("countsReset"); return; }
   const sz = t.closest("[data-size]");
-  if (sz) { settings.overlaySize = sz.dataset.size; post("setting", { key: "overlaySize", value: sz.dataset.size }); renderSizes(); renderArt("overlay"); return; }
+  if (sz) { settings.overlaySize = sz.dataset.size; post("setting", { key: "overlay.crawl.size", value: sz.dataset.size }); renderSizes(); renderArt("overlay"); return; }
   const pick = t.closest("[data-choice]");
   if (pick && !pick.disabled) {
     const k = pick.dataset.choice;

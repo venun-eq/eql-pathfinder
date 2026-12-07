@@ -26,7 +26,8 @@ checkout, which is read-only for you: aim every command at the worktree with an 
    an empty `## Reviews`. Each "Done when" line is something a player or a test can observe, and ends with its
    proof. Go down quality.md's cases one by one and write down each that applies, with what should happen: that
    list is where the bugs have come from. Leave "What the player sees" to the designer and "Decisions" to the
-   architect. A case is a line or two, and a part with nothing to say is left out.
+   architect. A case is a line or two, and a part with nothing to say is left out. For each number or fact the change shows
+   or changes, add a "Readers" line: the one engine member that owns it and every place that shows or uses it.
 4. **Write the tests** the "Done when" lines name, in the layer quality.md gives. Run them. Each must fail on its
    assertion, because the feature is missing. When a test needs a member that isn't there yet, add the smallest stub
    that compiles and only that. When nothing is broken yet (a refactor, a guard against a slip), a test that
@@ -45,6 +46,11 @@ Write the spec for the answer you recommend, and put the question in your report
 - **About 35 steps.** Send independent reads and searches in one message, read ranges and not whole files, and
   read each thing once. A change that needs more than that is more than one branch: write
   the spec for the first part, and say in your report what the rest is.
+- **Hand back by step 32, or as soon as a note says your context is past 150k.** At 40 steps the harness
+  stops you mid-work and nothing you found reaches the lead: 57 agents ended that way from 11-19 to 12-02, 7.8M
+  tokens with no report, and a fresh agent paid again to find where they stopped. Commit what works, write in the
+  spec what's done and what's left.
+  Make the hand-back your last step.
 - **End when you need an answer.** The question goes in your report and you end.
 - **This PC is the user's, and they may be playing on it.** Start the app only as a render (`--snapshot` with a
   copy of the database) or in an isolated copy (`EQLPATHFINDER_DATA=<a scratchpad folder>`), so the real data

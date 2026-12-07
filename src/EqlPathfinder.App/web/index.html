@@ -25,11 +25,11 @@
   <section class="page" id="page-home">
     <!-- One-time notices across the top of Home (notices.js): shown until answered, then never again. -->
     <section class="card notice" id="homeNotice" role="status" hidden></section>
-    <!-- The beta's off-route notice (home.js renderOffRoute), gold: play has left your route. -->
-    <section class="card notice" id="homeOffRoute" role="status" style="border-color: var(--gold-dim)" hidden></section>
     <div class="home">
       <div class="stack">
         <section class="card hero" id="homeHero" aria-label="Where you are"><div class="empty">Reading your history…</div></section>
+        <!-- The 1.0 card (notices.js renderHomeRelease): once, the first time Where to level draws a place. -->
+        <section class="card notice" id="homeRelease" role="status" style="margin-bottom: 0" hidden></section>
         <!-- By what you're doing (home.js): the race while releveling, your relevels between them, drops while farming. -->
         <div class="stack" id="homeMain"></div>
       </div>
@@ -89,12 +89,14 @@
       <div class="seggroup" role="group" aria-label="Kind of visit" id="visitKindSeg"></div>
       <label><input type="checkbox" id="hideShort" checked> Hide visits too short to judge</label>
       <span class="count" id="crawlCount"></span>
+      <div class="colsrow"><span class="dim">Columns</span> <span id="colsSeg"></span></div>
     </div>
     <div class="tablewrap tall"><table id="crawlTable"><thead></thead><tbody></tbody></table></div>
-    <p class="note">Time runs from zoning in to zoning out; hover it to see where the minutes went. Rates use active minutes: time inside the instance (or in the zone, in the open world) until the crawl completed, minus idle (any gap with no kills, from zoning in to the end, beyond 3 minutes).
+    <p class="note">Time runs from zoning in to zoning out; hover it to see where the minutes went. Rates use active minutes: time inside the instance (or in the zone, in the open world) until the crawl completed, minus idle (any gap with no kills, from zoning in to the end, beyond 3 minutes). Fighting counts the time you or your pet were in a fight, as the fight meter does; Fight DPS and Taken/s divide by it; Between s is the rest of Active, a kill.
       Levels = kill XP + crawl reward XP. The log never says how big a reward is, so until your next level dings it's
       <span class="dim">≈</span> a fifth of the XP the crawl's kills gave. At the cap the XP still fills the bar, but no level follows:
-      those visits show the share of the bar, kept for the next cap unless the trio reincarnates first. Without Kunark, that cap waits until you buy it, and the bar with it.</p>
+      those visits show the share of the bar, kept for the next cap unless the trio reincarnates first. Without Kunark, that cap waits until you buy it, and the bar with it.
+      <span id="crawlOldNote" hidden><span class="dim">≈</span>: counted the older way, because the logs for that visit are gone.</span></p>
   </section>
 
   <!-- ============================================================ Loot -->
@@ -113,7 +115,7 @@
         <div><span style="font-weight: 650">Distribution by tier</span> <span class="dim" style="font-size: 12px" id="lootScaleNote"></span></div>
         <div class="row" style="gap: 16px">
           <span class="legend"><span><i style="background: #7d8894"></i>motes</span><span><i style="background: var(--gold)"></i>fragments</span></span>
-          <div class="seggroup" role="group" aria-label="Measure" id="lootMeasureSeg"><button data-v="count">Count</button><button data-v="t5">T5-eq</button></div>
+          <div class="seggroup" role="group" aria-label="Measure" id="lootMeasureSeg"><button data-v="count">Count</button><button data-v="t5">Major-eq</button></div>
         </div>
       </div>
       <div class="chart" id="lootChart"></div>
@@ -125,13 +127,13 @@
     <div class="filters" style="margin-top: 16px">
       <span style="font-weight: 650">Drops</span>
       <div class="seggroup" role="group" aria-label="Which drops" id="dropSeg">
-        <button data-drops="frag">Every fragment</button><button data-drops="high">Above T5</button><button data-drops="all">Everything</button>
+        <button data-drops="frag">Every fragment</button><button data-drops="high">Above Major</button><button data-drops="all">Everything</button>
       </div>
       <span class="count" id="dropCount"></span>
     </div>
     <div class="tablewrap tall"><table id="dropTable"><thead></thead><tbody></tbody></table></div>
     <div id="dropMore" style="margin-top: 8px"></div>
-    <p class="note">Each drop is what you looted, before any condensing at Constructed Potential. T5-eq: Major 1,
+    <p class="note">Each drop is what you looted, before any condensing at Constructed Potential. Major-eq: Major 1,
       doubling each tier up and halving each tier down; a fragment counts as a same-tier mote times its value in Settings (how high you take mote-fed gear). Totals are
       what you looted: the log doesn't record spending fragments, so your in-game currency can be lower.</p>
   </section>
@@ -148,8 +150,9 @@
     <div class="plan" style="margin-top: 12px">
       <div class="stack">
         <section class="card" style="padding: 16px 20px 10px" aria-label="What to raise">
-          <div class="between" style="align-items: center"><span class="h">What to raise</span>
-            <div class="seggroup" role="group" aria-label="Item or spell" id="upTarget"><button data-v="gear">Item</button><button data-v="spell">Spell</button></div></div>
+          <div class="between" style="align-items: center; flex-wrap: wrap; gap: 8px; min-height: 35px"><span class="h">What to raise</span>
+            <div style="display: flex; align-items: center; gap: 12px"><button class="btn" id="upClear" hidden>Clear</button>
+              <div class="seggroup" role="group" aria-label="Item or spell" id="upTarget"><button data-v="gear">Item</button><button data-v="spell">Spell</button></div></div></div>
           <div class="upform">
             <div id="upItemRow"><label for="upItem">Item</label>
               <div class="combo"><input type="search" id="upItem" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="upItems"
@@ -168,7 +171,7 @@
     </div>
     <p class="note">A mote or fragment goes into items up to one tier below its own (a Fragment of Grand fits up to +7); spells have no limit.
       Fragments condense 2:1 like motes, so a fragment is worth most condensed up and put into your highest gear: the plan uses them on +8 → +9 when a
-      Void-Touched Potential does +9 → +10, and on +9 → +10 when none does. It doesn't spend them on spells or lower gear. Motes are counted at their T5-eq and fragments at that best use. Points past the goal carry into the next tier. The numbers come from the in-game preview (docs: motes and fragments).</p>
+      Void-Touched Potential does +9 → +10, and on +9 → +10 when none does. It doesn't spend them on spells or lower gear. Motes are counted at their Major-eq and fragments at that best use. Points past the goal carry into the next tier. The numbers come from the in-game preview (docs: motes and fragments).</p>
   </section>
 
   <!-- ============================================================ Help -->
@@ -291,6 +294,10 @@
 
       <section class="card wide" id="help-pace" aria-label="Am I going at a proper speed?"><div class="h">Am I going at a proper speed?</div>
         <p>Levels an hour can't say on its own: it falls every level, and your reincarnation XP, a group or a different place move it too. So Pathfinder splits it into the part you control and the part the place decides, and compares each like for like. Your numbers are always shown as they happened; only the comparison adjusts.</p>
+        <div id="helpRaceByLevels" hidden>
+          <p><b>The race by levels.</b> A WAR 1→10 counts at 1–10. A 10→50 counts from 10. One still going counts for the levels it has finished. Each level's typical is the middle of your relevels that played it at the same difficulty, each re-figured to this relevel's XP to level at that level. A range's typical adds its levels.</p>
+          <p>Your best is one real relevel: the fastest that played every level from this one's first at the same difficulty (D0 to D2 count as one), timed from its own first level here. It's never pieced together from several.</p>
+        </div>
         <div class="paceeq" aria-label="Levels an hour equals kill speed times XP per kill">
           <div><b class="num">2.9</b> levels/h<div class="dim">what happened</div></div><span aria-hidden="true">=</span>
           <div><b class="num">4.0</b> kills/min<div class="dim">kill speed · you</div></div><span aria-hidden="true">×</span>
@@ -314,16 +321,16 @@
           <span class="chip xp">+20% XP to level</span><span>Your reincarnation penalty, beside any time that's compared: each level needs that much more XP. Mobs give the same XP; the bar is bigger.</span>
           <span class="chip">No usual yet</span><span>Under 3 runs near that level there. Once 3 players share the place, theirs show beside it, as context, never as a verdict.</span>
         </div>
-        <p>On the overlay, a bar is green or red only when a verdict judges its number: Kill speed against your usual, XP per kill against what the place gives, T5-eq/h against your usual when you farm. Green is on pace, usual or better; red is below by more than a run's normal swing. The other rows, Levels/h among them, stay grey: their tick still shows where your usual sits.</p>
+        <p>On the overlay, a bar is green or red only when a verdict judges its number: Kill speed against your usual, XP per kill against what the place gives, Major-eq/h against your usual when you farm. Green is on pace, usual or better; red is below by more than a run's normal swing. The other rows, Levels/h among them, stay grey: their tick still shows where your usual sits.</p>
         <p><b>Mostly D4.</b> More than half of a relevel&#39;s active hours were in crawls at that difficulty. Home compares a relevel only with yours played mostly at the same difficulty as Ask&#39;s route: a D4 relevel loots far more and levels slower than a D0 one, so their hours don&#39;t compare. When no difficulty has more than half, the relevel is mixed, and compares only with other mixed ones. Ask&#39;s route counts motes when this relevel, or your last, was mostly at difficulties you farm <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>), and is the fastest otherwise. Home says which, with a link to ask it the other way.</p>
       </section>
 
       <div class="group">Motes</div>
-      <section class="card wide" id="help-motes"><div class="h">Motes, fragments and T5-equivalent</div>
-        <p>T5-equivalent (T5-eq) puts every mote on one scale: spell points ÷ 16. A Major mote is 1, and each tier is worth twice the one below.</p>
+      <section class="card wide" id="help-motes"><div class="h">Motes, fragments and Major-equivalent</div>
+        <p>Major-equivalent (Major-eq) puts every mote on one scale, counted in Major motes: spell points ÷ 16. A Major mote is 1, and each tier is worth twice the one below.</p>
         <div class="tablewrap" style="margin-top: 12px">
           <table>
-            <thead><tr><th class="l">Tier</th><th>T5-eq per mote</th><th>Mote → spell</th><th>Fragment → spell</th><th>Mote → gear</th><th>Fragment → gear</th><th>Fits items up to</th></tr></thead>
+            <thead><tr><th class="l">Tier</th><th>Major-eq per mote</th><th>Mote → spell</th><th>Fragment → spell</th><th>Mote → gear</th><th>Fragment → gear</th><th>Fits items up to</th></tr></thead>
             <tbody>
               <tr><td class="l">1 Infinitesimal</td><td>1/16</td><td>1</td><td>2</td><td>1</td><td>2</td><td>+0</td></tr>
               <tr><td class="l">2 Minor</td><td>1/8</td><td>2</td><td>4</td><td>2</td><td>3</td><td>+1</td></tr>
@@ -343,14 +350,14 @@
           <div><div class="sub">The rules</div>
             <ul>
               <li>Going from +t to +t+1 costs 2<sup>t</sup> points, on items and spells: +4 → +5 costs 16, +9 → +10 costs 512.</li>
-              <li>On a spell, a fragment adds what one mote of the next tier does: 2 same-tier motes. On gear it beats a mote by more the higher the item, up to 4.5 at +9 → +10, and fragments condense 2:1, so they belong on your highest gear. T5-eq counts a fragment at the value you pick in <button class="link" data-go="settings" data-anchor="fragmentSetting">Settings → Counting</button>; the next card, <button class="link" data-go="help" data-anchor="help-fragment">What's a fragment worth?</button>, says which to pick.</li>
-              <li>Condensing at Constructed Potential turns 2 motes into 1 of the next tier. Nothing is lost on spells, a lot on gear: 2 Majors are 10 gear points, the Greater they make is 6. Fragments condense the same way (since the 11-17 patch).</li>
+              <li>On a spell, a fragment adds what one mote of the next tier does: 2 same-tier motes. On gear it beats a mote by more the higher the item, up to 4.5 at +9 → +10, and fragments condense 2:1, so they belong on your highest gear. Major-eq counts a fragment at the value you pick in <button class="link" data-go="settings" data-anchor="fragmentSetting">Settings → Counting</button>; the next card, <button class="link" data-go="help" data-anchor="help-fragment">What's a fragment worth?</button>, says which to pick.</li>
+              <li>Condensing at Constructed Potential turns 2 motes into 1 of the next tier. Nothing is lost on spells, a lot on gear: 2 Major motes are 10 gear points, the Greater they make is 6. Fragments condense the same way (since the 11-17 patch).</li>
               <li>Reward Chest motes count.</li>
             </ul></div>
           <div><div class="sub">The upgrade plan</div>
             <ul>
-              <li>The cheapest mix of your motes, your fragments and Majors still to farm.</li>
-              <li>A mote costs its T5-eq and a Void-Touched Potential takes a whole top tier. A fragment costs its best use up to +9, the recommendation: condensed to a Fragment of Ascendant in a +8 item. So the plan keeps fragments for your highest gear: +8 → +9, or +9 → +10 when no VTP does that tier.</li>
+              <li>The cheapest mix of your motes, your fragments and Major-eq still to farm.</li>
+              <li>A mote costs its Major-eq and a Void-Touched Potential takes a whole top tier. A fragment costs its best use up to +9, the recommendation: condensed to a Fragment of Ascendant in a +8 item. So the plan keeps fragments for your highest gear: +8 → +9, or +9 → +10 when no VTP does that tier.</li>
               <li>Your mote counts come from you (Upgrades): the log shows loot and condensing, but not motes going into items or spells.</li>
             </ul></div>
         </div></section>
@@ -378,24 +385,24 @@
           <div><div class="sub">Not sure? Keep Recommended: +9, 3.56×</div>
             <ul>
               <li>Take gear to +9 with motes and fragments, and save Void-Touched Potentials for +9 → +10.</li>
-              <li>A VTP adds one whole tier, and +9 → +10 is the costliest: 512 points, about 1,640 Majors' worth of Infinite motes. That's where a VTP saves the most.</li>
+              <li>A VTP adds one whole tier, and +9 → +10 is the costliest: 512 points, about 1,640 Major-eq in Infinite motes. That's where a VTP saves the most.</li>
               <li>With VTPs doing +9 → +10, a fragment's best place is +8 → +9, condensed to Ascendant.</li>
               <li>Take gear higher or lower with motes? Pick that in <button class="link" data-go="settings" data-anchor="fragmentSetting">Settings → Counting</button>.</li>
-              <li>The setting only changes how loot counts in T5-eq: on Loot, Home, Ask and the drop banner.</li>
+              <li>The setting only changes how loot counts in Major-eq: on Loot, Home, Ask and the drop banner.</li>
             </ul></div>
         </div></section>
 
       <div class="group">Planning</div>
       <section class="card" id="help-farm"><div class="h">How you play and the farm rate</div>
-        <p><span id="helpFarmRule">Pathfinder judges a visit at the difficulties you farm <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>) by T5-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at the level cap are always judged by T5-eq per hour.</span> On Ask, Rank by decides what "best" means:</p>
+        <p><span id="helpFarmRule">Pathfinder judges a visit at the difficulties you farm <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>) by Major-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at the level cap are always judged by Major-eq per hour.</span> On Ask, Rank by decides what "best" means:</p>
         <div class="tablewrap" style="margin-top: 10px">
           <table>
             <thead><tr><th class="l">Rank by</th><th class="l">"Best" means</th></tr></thead>
             <tbody>
               <tr><td class="l"><b>Levels and motes</b> (default)</td><td class="l wrap">Each level weighed against the motes you'd farm in the same time</td></tr>
               <tr><td class="l"><b>Fastest leveling</b></td><td class="l wrap">Levels per hour, nothing else</td></tr>
-              <tr><td class="l"><b>Most motes</b></td><td class="l wrap">T5-eq per hour</td></tr>
-              <tr><td class="l"><b>Rare drops</b></td><td class="l wrap">Only drops above T5</td></tr>
+              <tr><td class="l"><b>Most motes</b></td><td class="l wrap">Major-eq per hour</td></tr>
+              <tr><td class="l"><b>Rare drops</b></td><td class="l wrap">Only drops above Major</td></tr>
             </tbody>
           </table>
         </div>
@@ -403,7 +410,7 @@
         <ul>
           <li>What an hour at the cap is worth in motes, used to weigh levels against motes.</li>
           <li>Taken from your own crawls at the cap since the 11-10 patch, at the difficulties you farm for motes <span style="white-space:nowrap">(<button class="link" data-go="settings" data-anchor="howYouPlay">Settings → How you play</button></span>; D3 and D4 unless you change them): your best place or your typical, once three of them have a rate.</li>
-          <li>Until then, or if you prefer, a rate you type yourself: pick Set it under <button class="link" data-go="settings" data-anchor="farmRateSetting">Settings → Counting → Farm rate</button>. Without either, a default of 50 T5-eq/h. Ask and Upgrades say which one they use.</li>
+          <li>Until then, or if you prefer, a rate you type yourself: pick Set it under <button class="link" data-go="settings" data-anchor="farmRateSetting">Settings → Counting → Farm rate</button>. Without either, a default of 50 Major-eq/h. Ask and Upgrades say which one they use.</li>
         </ul></section>
       <section class="card wide" id="help-routes" aria-label="How your route is picked" hidden><div class="h">How your route is picked <span class="chip" id="routesBetaTag">beta</span></div>
         <p>Your route is the difficulty you level at, level by level. Home compares each stretch with your usual there.</p>
@@ -411,16 +418,16 @@
         <p id="routesExample"></p>
         <p class="small" id="routesFarm"></p>
         <ul>
-          <li><b>Most motes</b>: whatever earns the most T5-eq, however long it takes.</li>
+          <li><b>Fastest</b>: the fewest hours, at every level. Your route until you pick another.</li>
           <li><b>Balanced</b>: a harder difficulty stays while each extra hour earns more than twice your farm rate, then the quicker one.</li>
-          <li><b>Fastest</b>: the fewest hours, at every level.</li>
-          <li><b>Like you play</b>: the difficulty you chose at each level in your own relevels.</li>
+          <li><b>Most motes</b>: whatever earns the most Major-eq, however long it takes.</li>
+          <li><b>Like you play</b>: the difficulty you chose at each level in your own relevels, Fastest until you've finished one. Ask and Settings show how much longer it takes than Fastest.</li>
           <li><b>See the world</b>: Balanced's route, with the places you've been to least first, at a cost it tells you in hours.</li>
         </ul>
         <p class="small">Places you know little are also tried now and then, on any choice, so nobody keeps playing the same place without knowing whether another is better. A stop that is a try says so, with what it costs.</p>
         <details><summary>The math</summary>
           <ul>
-            <li>At each level your route takes the option with the most T5-eq after charging each hour at k × your farm rate. In other words, D4 stays at a level while extra T5-eq ÷ extra hours ≥ k × your farm rate.</li>
+            <li>At each level your route takes the option with the most Major-eq after charging each hour at k × your farm rate. In other words, D4 stays at a level while extra Major-eq ÷ extra hours ≥ k × your farm rate.</li>
             <li>k is 0 for Most motes (hours cost nothing), 2 for Balanced, and Fastest never keeps D4: it takes the fewest hours.</li>
             <li>The numbers are your visits to each place and, where yours are thin, players who share. Your visits and theirs are weighed by count, theirs as at most 3 visits: at your 3rd visit it's half yours, and more yours with each after.</li>
             <li>Players who share are used where at least 2 of them have been. Travel between places comes from your logs.</li>
@@ -504,6 +511,7 @@
 <script src="js/home.js"></script>
 <script src="js/notices.js"></script>
 <script src="js/campaign.js"></script>
+<script src="js/leveling.js"></script>
 <script src="js/campcombos.js"></script>
 <script src="js/campfirst.js"></script>
 <script src="js/classroles.js"></script>

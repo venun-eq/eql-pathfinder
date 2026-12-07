@@ -12,8 +12,8 @@ namespace EqlPathfinder.Engine.Analysis;
 /// </summary>
 internal static class RelevelLevelings
 {
-    private sealed record Seg(DateTime Start, Visit? V, FieldStretch? F, int At, VisitStats? S = null);
-    private sealed record Who(IReadOnlyList<string> Earners, IReadOnlyList<string> On, IReadOnlyList<Wait> Waits, int? Level, int? LevelEnd, int At);
+    internal sealed record Seg(DateTime Start, Visit? V, FieldStretch? F, int At, VisitStats? S = null);
+    internal sealed record Who(IReadOnlyList<string> Earners, IReadOnlyList<string> On, IReadOnlyList<Wait> Waits, int? Level, int? LevelEnd, int At);
 
     public static void Apply(List<(Journey j, List<Visit> visits, List<FieldStretch> hunts, List<VisitStats> stats)> built,
         IReadOnlyDictionary<string, (string? Trio, string? Race)> who, Roster roster, TrackerOptions o)
@@ -65,19 +65,12 @@ internal static class RelevelLevelings
             int? levelEnd = s.V != null ? s.V.LevelEnd ?? s.V.LevelStart : s.F?.LevelEnd ?? s.F?.Level;
             int cap = o.CapOn(s.Start);
             var lb = loadout.Where(classes.Contains).Concat(raceNow != null && raceNow == race ? [raceNow] : []).ToList();
-            var open = lb.Where(m => lv[m] < cap).ToList();
-            // The lowest open members earn the kill's XP; nobody left to level: the play carries on the leveling before it, if that was this journey's.
-            List<string> earners = open.Count > 0 ? open.Where(m => lv[m] == open.Min(x => lv[x])).ToList()
-                : prev is { } p && p.At == s.At ? p.Earners.ToList() : [];
-            // A member who catches up with another and play continues levels on with it: everyone open below the level reached earns too.
-            int? reached = levelEnd ?? level;
-            if (reached is { } r)
-                foreach (var m in open.Where(m => !earners.Contains(m) && lv[m] < Math.Min(cap, r))) earners.Add(m);
+            var (earners, open) = Lowest(lb, lv, cap, levelEnd ?? level, prev is { } p && p.At == s.At ? p.Earners : Array.Empty<string>());
             var on = loadout.Concat(raceNow != null ? [raceNow] : []).Distinct().Where(m => !earners.Contains(m) && !open.Contains(m)).Order(StringComparer.Ordinal).ToList();
             var waits = open.Where(m => !earners.Contains(m)).OrderBy(m => m, StringComparer.Ordinal).Select(m => new Wait(m, lv[m])).ToList();
             prev = new Who(Ordered(earners, race), on, waits, level, levelEnd, s.At);
             by[s] = prev;
-            if (reached is { } up)
+            if ((levelEnd ?? level) is { } up)
                 foreach (var m in prev.Earners) lv[m] = Math.Max(lv[m], Math.Min(cap, up));
         }
 
@@ -92,7 +85,7 @@ internal static class RelevelLevelings
                 var first = by[mine[a]];
                 int b = a + 1;
                 while (b < mine.Count && Same(by[mine[b]], first)) b++;
-                levelings.Add(One(built[i], mine.GetRange(a, b - a), first, o));
+                levelings.Add(One(built[i].j.TrioKey, built[i].j.LevelFrom, mine.GetRange(a, b - a), first, o));
                 a = b;
             }
             built[i] = (built[i].j with { Levelings = levelings }, built[i].visits, built[i].hunts, built[i].stats);
@@ -105,23 +98,36 @@ internal static class RelevelLevelings
         }
     }
 
-    private static IReadOnlyList<string> Ordered(List<string> earners, string? race) =>
+    /// <summary>
+    /// Design rule 30 for one kill, the one place it is written (this and <see cref="TrioRelevels"/> call it): the lowest-level open members of a loadout earn its XP
+    /// (<paramref name="whenNoneOpen"/> when none is open), and a member who catches up with the level <paramref name="reached"/> earns on with them: everyone open below it too.
+    /// </summary>
+    internal static (List<string> Earners, List<string> Open) Lowest(IEnumerable<string> loadout, IReadOnlyDictionary<string, int> lv, int cap, int? reached, IEnumerable<string> whenNoneOpen)
+    {
+        var open = loadout.Where(m => lv[m] < cap).ToList();
+        var earners = open.Count > 0 ? open.Where(m => lv[m] == open.Min(x => lv[x])).ToList() : whenNoneOpen.ToList();
+        if (reached is { } r)
+            foreach (var m in open.Where(m => !earners.Contains(m) && lv[m] < Math.Min(cap, r))) earners.Add(m);
+        return (earners, open);
+    }
+
+    internal static IReadOnlyList<string> Ordered(List<string> earners, string? race) =>
         earners.OrderBy(m => m == race ? 0 : 1).ThenBy(m => m, StringComparer.Ordinal).ToList();
 
-    private static bool Same(Who a, Who b) => a.Earners.SequenceEqual(b.Earners) && a.On.SequenceEqual(b.On);
+    internal static bool Same(Who a, Who b) => a.Earners.SequenceEqual(b.Earners) && a.On.SequenceEqual(b.On);
 
-    private static Leveling One((Journey j, List<Visit> visits, List<FieldStretch> hunts, List<VisitStats> stats) b, List<Seg> segs, Who who, TrackerOptions o)
+    internal static Leveling One(string trioKey, int fallbackFrom, List<Seg> segs, Who who, TrackerOptions o)
     {
         var vs = segs.Where(s => s.V != null).Select(s => s.V!).ToList();
         var hunts = segs.Where(s => s.F != null).Select(s => s.F!).ToList();
         var stats = segs.Where(s => s.V != null).Select(s => s.S!).ToList();
         int from = vs.Where(v => v.LevelStart != null).Select(v => v.LevelStart!.Value).Concat(hunts.Where(f => f.Level != null).Select(f => f.Level!.Value))
-            .DefaultIfEmpty(who.Level ?? b.j.LevelFrom).Min();
+            .DefaultIfEmpty(who.Level ?? fallbackFrom).Min();
         int to = Math.Max(from, vs.Select(v => v.LevelEnd ?? v.LevelStart ?? from).Concat(hunts.Select(f => f.LevelEnd ?? f.Level ?? from)).Max());
         double minutes = stats.Sum(s => s.ActiveMinutes) + hunts.Sum(f => f.Minutes);
         var starts = vs.Select(v => v.Start).Concat(hunts.Select(f => f.Start)).ToList();
         var ends = vs.Select(v => v.EndTime).Concat(hunts.Select(f => f.End)).ToList();
-        return new Leveling(b.j.TrioKey, who.Earners, from, to, starts.Min(), ends.Max(), minutes / 60, Journeys.Legs(vs, stats, hunts), Journeys.Curve(vs, stats, hunts, from, to, false, o))
+        return new Leveling(trioKey, who.Earners, from, to, starts.Min(), ends.Max(), minutes / 60, Journeys.Legs(vs, stats, hunts), Journeys.Curve(vs, stats, hunts, from, to, false, o))
         {
             CrawlIds = vs.Select(v => v.Id).ToList(),
             Kills = vs.Sum(v => v.Kills) + hunts.Sum(f => f.Kills),

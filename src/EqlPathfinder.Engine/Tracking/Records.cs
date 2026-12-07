@@ -29,7 +29,7 @@ public sealed class LootTally
     public double T5(double fragmentValue) => MoteT5 + FragmentBaseT5 * fragmentValue;
     public double ChestT5(double fragmentValue) => ChestMoteT5 + ChestFragmentBaseT5 * fragmentValue;
 
-    /// <summary>T5-eq from drops above T5 only (Greater and up).</summary>
+    /// <summary>Major-eq from drops above Major only (Greater and up).</summary>
     public double HighTierT5(double fragmentValue)
     {
         double s = 0;
@@ -56,7 +56,7 @@ public sealed class LootTally
     }
 }
 
-/// <summary>A drop above T5, as looted (before any condensing at Constructed Potential).</summary>
+/// <summary>A drop above Major, as looted (before any condensing at Constructed Potential).</summary>
 public sealed class HighTierDrop
 {
     public DateTime Time { get; set; }
@@ -77,10 +77,20 @@ public sealed class DamageTally
     public long Crits { get; set; }
     public Dictionary<string, long> BySource { get; set; } = new();
     public Dictionary<string, long> ByAbility { get; set; } = new();
-    /// <summary>Seconds with damage flowing: consecutive hits under the fight gap are joined.</summary>
+    /// <summary>The seconds you and your pet were fighting. Counted the fight meter's way when <see cref="FightRule"/> is <see cref="MeterRule"/> (<see cref="Combat.FightClock"/>); a tally with no rule is the older count, hits up to 10 s apart joined across kills.</summary>
     public double FightSeconds { get; set; }
-    public DateTime? LastAt { get; set; }
     public long Taken { get; set; }
+    /// <summary>Which rule counted <see cref="FightSeconds"/>: absent is the old joining, <see cref="MeterRule"/> the meter's. Set when the visit is made.</summary>
+    public int? FightRule { get; set; }
+    public const int MeterRule = 1;
+    /// <summary>What the count keeps between lines (open fights, the spans an overlap may still change); null once the visit closes, which stores the seconds alone.</summary>
+    public Combat.FightClock? Clock { get; set; }
+
+    /// <summary>The seconds are the meter's count and some damage was dealt (what is sent as <c>fightingSeconds</c>).</summary>
+    public bool MeterCounted => FightRule == MeterRule;
+
+    /// <summary>The clock to count a line on: made with the visit, so null for a tally an older version stored (it keeps its count) and for a closed visit.</summary>
+    public Combat.FightClock? ClockToCount() => FightRule == MeterRule ? Clock : null;
 }
 
 /// <summary>A Dungeon Crawl reward inside a visit. The log gives no amount: it is sized when its level dings.</summary>
@@ -169,6 +179,10 @@ public sealed class Visit
     public Dictionary<int, double> KillPercentByLevel { get; set; } = new();
     /// <summary>When the ding to that day's cap was read inside the visit: levels an hour stop there (at-cap-levels).</summary>
     public DateTime? CapDingAt { get; set; }
+    /// <summary>The first XP line with no percent at the cap, read inside the visit: the game's sign that the bar is full (per-character-xp).</summary>
+    public DateTime? CapFullAt { get; set; }
+    /// <summary>The id of the XP segment the visit began in (<see cref="XpSegment"/>); 0 when none.</summary>
+    public int Segment { get; set; }
     /// <summary>Kills whose XP line was read at the cap: left out of XP per kill's divisor, since their percent is not levels.</summary>
     public int CapKills { get; set; }
     public int Deaths { get; set; }

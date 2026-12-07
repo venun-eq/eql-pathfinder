@@ -24,9 +24,9 @@ public static partial class Campaign
         IReadOnlyList<ReincarnationEvent> events, Func<IReadOnlyList<string>, double>? quality, IReadOnlyList<Relevel>? relevels = null)
     {
         var v = Evaluate(plan, classRanks, raceRanks, events, relevels);
-        double prefer = quality == null ? 0 : v.Runs.Where(r => r.State is "next" or "planned").Sum(r => quality(r.Classes));
+        double prefer = quality == null ? 0 : v.Runs.Where(r => r.ToPlay).Sum(r => quality(r.Classes));
         var combos = plan.Combos ?? [];
-        double kept = combos.Where(c => !c.Apart).Sum(c => v.Runs.Count(r => r.State is "next" or "planned" && c.Classes.All(r.Classes.Contains)));
+        double kept = combos.Where(c => !c.Apart).Sum(c => v.Runs.Count(r => r.ToPlay && c.Classes.All(r.Classes.Contains)));
         IReadOnlySet<int>? broken = combos.Count == 0 ? null : Broken(plan, v).Select(b => b.Combo).ToHashSet();
         var skip = plan.Loadouts.Select((l, k) => k < v.Loadouts.Count ? Math.Min(l.Times, v.Loadouts[k].Done) : 0).ToArray();
         var zoneXp = MeasurePlanCost(plan.Loadouts, 0, skip, Abbrevs.Select(c => classRanks.GetValueOrDefault(c)).ToArray(),

@@ -47,6 +47,22 @@ public class AppPageTests
         Assert.True(left.Count == 0, "Still on the page:\n" + string.Join("\n", left));
     }
 
+    [Fact]
+    public void OnlyTheUpdateFeedTheUpdatesSettingTheSharingCardAndTheToursChoiceReadJoinTheBeta()
+    {
+        // Routes follow the one switch (settings.routes, docs/specs/release-1-0.md): with routes on and Join the beta off a
+        // player gets the route and its words, so no page decides a route's words from settings.beta.
+        var files = Directory.GetFiles(WebDir(), "*.html").Concat(Directory.GetFiles(Path.Combine(WebDir(), "js"), "*.js")).ToList();
+        Assert.Contains(files, f => Path.GetFileName(f) == "core.js");
+        var reads = (from f in files
+                     from line in File.ReadAllLines(f).Select((t, i) => (t, i))
+                     where Regex.IsMatch(line.t, @"settings\??\.beta")
+                     select $"{Path.GetFileName(f)}:{line.i + 1} {line.t.Trim()}").ToList();
+        // Home's sharing card (home.js, its what === "beta" line only) and the tour's choice (welcome.html) are the early versions' Join the beta.
+        var routes = reads.Where(r => !(r.StartsWith("home.js:") && r.Contains("what === \"beta\"")) && !r.StartsWith("welcome.html:")).ToList();
+        Assert.True(routes.Count == 0, "A page reads settings.beta for something other than the early versions' Join the beta: " + string.Join(" | ", routes));
+    }
+
     private static IEnumerable<(string File, string Text)> Scripts() =>
         Directory.GetFiles(Path.Combine(WebDir(), "js"), "*.js").Select(f => (Path.GetFileName(f), File.ReadAllText(f)));
 

@@ -7,13 +7,13 @@ namespace EqlPathfinder.Engine.Analysis;
 /// <summary>How a visit is judged (<see cref="VisitKinds"/>): its kind, and the verdict that kind gets.</summary>
 public sealed record Verdict(string Kind, RunPace? Pace, PlaceCheck? Place, FarmPace? Farm, string? NotClear = null, LevelsToo? Levels = null);
 
-/// <summary>The leveling verdict a farmed or grouped visit below the cap carries beside its T5-eq/h one (rule 19, beta): kept apart from <see cref="Verdict.Pace"/>, so the Kill speed tile and a relevel's own pace read what they always did.</summary>
+/// <summary>The leveling verdict a farmed or grouped visit below the cap carries beside its Major-eq/h one (rule 19, beta): kept apart from <see cref="Verdict.Pace"/>, so the Kill speed tile and a relevel's own pace read what they always did.</summary>
 public sealed record LevelsToo(RunPace Pace, PlaceCheck? Place);
 
 /// <summary>
 /// The step that combines the pure numbers into the verdicts players read, with plain inputs and no service: a leveling visit
 /// like for like (<see cref="RunPace"/>) and whether another place at its difficulty was clearly better; a farming or grouped
-/// one by T5-eq an hour (<see cref="FarmPace"/>); a raid by its boss; and a stop of consecutive farming visits whole.
+/// one by Major-eq an hour (<see cref="FarmPace"/>); a raid by its boss; and a stop of consecutive farming visits whole.
 /// <c>TrackerService</c> keeps the thread, the store and the caches and calls these.
 /// </summary>
 public static class Verdicts
@@ -22,7 +22,7 @@ public static class Verdicts
     public static Verdict Judge(LevelingSegment run, IReadOnlyList<LevelingSegment> instances, IReadOnlyList<LevelingSegment> here, IReadOnlyCollection<int> farmed, int cap,
         Func<bool, CommunityView?>? community = null) => Judge(run, instances, here, farmed, (_, _) => cap, community, false);
 
-    /// <summary>The same, each visit read against the cap of its own day. <paramref name="levelsToo"/> forces the levels verdict beside T5-eq/h below the cap on or off; null follows the routes beta (History's rows). The live overlay asks for it always.</summary>
+    /// <summary>The same, each visit read against the cap of its own day. <paramref name="levelsToo"/> forces the levels verdict beside Major-eq/h below the cap on or off; null follows the routes beta (History's rows). The live overlay asks for it always.</summary>
     public static Verdict Judge(LevelingSegment run, IReadOnlyList<LevelingSegment> instances, IReadOnlyList<LevelingSegment> here, IReadOnlyCollection<int> farmed, Tracking.TrackerOptions o,
         Func<bool, CommunityView?>? community = null, bool? levelsToo = null) => Judge(run, instances, here, farmed, o.CapOn, community, levelsToo ?? o.Routes);
 

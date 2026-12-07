@@ -34,7 +34,7 @@ public class OverlayRowsTests
     [Fact]
     public void ACardAtTheCapFarmedWithNoLevelsBandHasNoLevelsRow()
     {
-        // A farm verdict with no "levels 18-22" band is a visit at the cap: T5-eq/h alone, on both cards.
+        // A farm verdict with no "levels 18-22" band is a visit at the cap: Major-eq/h alone, on both cards.
         var p = OverlayRows.Plan(false, VisitKinds.Farming, Farm(null));
         Assert.Equal([OverlayRow.T5, OverlayRow.Kills], p.Crawl);
         Assert.Equal([OverlayRow.T5], p.Done);
@@ -118,9 +118,43 @@ public class OverlayRowsTests
     public void TheLevelRowSaysOnRouteOnlyWhenTheSnapshotIsOnRoute()
     {
         var j = new JourneyView("t", null, 35, 50, 2, 3.74, "25% slower than your finished trios at these levels");
-        Assert.Equal("≈3.7 h to 50 on route", OverlayRows.Eta(j, true));
-        Assert.Equal("≈3.7 h to 50", OverlayRows.Eta(j, false));   // the model's long note is never drawn
+        Assert.Equal("≈ 3.7 h to 50 on route", OverlayRows.Eta(j, true));
+        Assert.Equal("≈ 3.7 h to 50", OverlayRows.Eta(j, false));   // the model's long note is never drawn
         Assert.Null(OverlayRows.Eta(new JourneyView("t", null, 35, 50, 2, null, null), true));
+    }
+
+    private static CrawlCount C(CrawlSource s, int? lo, int? hi) => new(s, lo, hi, 60, 47, 103, [], [], 4, 9, 15, 0, false);
+
+    [Fact]
+    public void WaitingReadsInRunsFromWhereThePlayerStands()
+    {
+        var kedge = new NowStop("Kedge Keep D0", 41, 43) { Count = C(CrawlSource.Here, 2, 2), RunsLeft = C(CrawlSource.Here, 1, 1) };
+        var fear = new NowStop("Plane of Fear D0", 43, 49) { Count = C(CrawlSource.OneRun, 2, 2), Guess = true };
+        var words = OverlayRows.Waiting([kedge, fear])!;
+        Assert.Equal(("Kedge Keep D0", "1 run to 43", "then Plane of Fear D0 · ≈ 2 runs to 49"), (words.Place, words.Right, words.Then));
+        Assert.Equal("a try · 2 to 3 runs to 24", OverlayRows.Waiting([new NowStop("Guk D1", 20, 24, Try: true) { Count = C(CrawlSource.Here, 2, 3), RunsLeft = C(CrawlSource.Here, 2, 3) }])!.Right);
+        Assert.Equal("to 24 · 9 min a level", OverlayRows.Waiting([new NowStop("Guk D1", 20, 24) { Count = C(CrawlSource.Here, 2, 3), MinutesPerLevel = 9 }])!.Right);   // no runs left from the engine: no count, no fallback to the stop's own
+    }
+
+    [Fact]
+    public void WaitingReadsAHuntAndPerLevelByTheirTime()
+    {
+        var hunt = new NowStop("Lake Rathetear", 24, 26) { Hunt = true, Hours = 25 / 60.0 };
+        var perLevel = new NowStop("Befallen D4", 10, 20) { Count = C(CrawlSource.PerLevel, null, null), Hours = 1.1 };
+        Assert.Equal("hunt to 26 · ≈ 25 min", OverlayRows.Waiting([hunt])!.Right);
+        Assert.Equal("to 20 · ≈ 1.1 h", OverlayRows.Waiting([perLevel])!.Right);
+        Assert.Equal("then Befallen D4 · to 20 · ≈ 1.1 h", OverlayRows.Waiting([hunt, perLevel])!.Then);
+    }
+
+    [Fact]
+    public void TheLevelRowDropsNextMinutesOnTheRouteButNotOnAHuntOrOff()
+    {
+        var j = new JourneyView("t", null, 35, 50, 2, 2.9, null);
+        Assert.Equal("≈ 2.9 h to 50 on route", OverlayRows.LevelRow(7, true, j, true, false, 1.2));
+        Assert.Equal("", OverlayRows.LevelRow(7, true, null, true, false, 1.2));
+        Assert.Equal("+20% XP to level", OverlayRows.LevelRow(7, true, null, true, true, 1.2));
+        Assert.Equal("next 7 min", OverlayRows.LevelRow(7, true, null, true, true, 1.0, hunt: true));
+        Assert.Equal("next 7 min", OverlayRows.LevelRow(7, true, null, false, true, 1.0));
     }
 
     [Fact]
@@ -128,13 +162,13 @@ public class OverlayRowsTests
     {
         Assert.Equal("NEXT ON YOUR ROUTE", OverlayRows.NextHeading(true, "Levels/h", "+20% XP to level"));
         Assert.Equal("NEXT · estimated Levels/h at +20% XP to level", OverlayRows.NextHeading(false, "Levels/h", "+20% XP to level"));
-        Assert.Equal("NEXT · estimated T5-eq/h", OverlayRows.NextHeading(false, "T5-eq/h", null));
+        Assert.Equal("NEXT · estimated Major-eq/h", OverlayRows.NextHeading(false, "Major-eq/h", null));
     }
 
     [Fact]
     public void BelowTheCapBothJudgedRowsShowBeforeAnyDrop()
     {
-        // A first visit below the cap: no drop, no usual. Levels/h leads, and T5-eq/h keeps its row and its word.
+        // A first visit below the cap: no drop, no usual. Levels/h leads, and Major-eq/h keeps its row and its word.
         Assert.True(OverlayRows.Shows(0, OverlayRow.Levels, true, null, null));
         Assert.True(OverlayRows.Shows(1, OverlayRow.T5, true, null, null));
         Assert.False(OverlayRows.Shows(2, OverlayRow.Kills, true, null, null));
@@ -191,10 +225,10 @@ public class OverlayRowsTests
     {
         var own = OverlayRows.Levels(4.0, Pace("pace", 1.0, 4.0, runs: 5), false);
         Assert.Equal("Against your usual here: your 5 finished solo visits.", OverlayRows.Foot(own, FarmOf("more", 5)));
-        Assert.Equal("Levels/h: your 5 visits. T5-eq/h: your 7 finished solo visits.", OverlayRows.Foot(own, FarmOf("more", 7)));
+        Assert.Equal("Levels/h: your 5 visits. Major-eq/h: your 7 finished solo visits.", OverlayRows.Foot(own, FarmOf("more", 7)));
         var others = OverlayRows.Levels(4.2, Pace("none", runs: 3, others: new OthersHere(5, 4.0, 4.0)), true);
-        Assert.Equal("Levels/h: 5 players who share. T5-eq/h: your 5 finished solo visits.", OverlayRows.Foot(others, FarmOf("less", 5)));
-        Assert.Equal("Levels/h: 5 players who share. T5-eq/h has no usual here yet: 1 of 3 earlier visits like this one at levels 18–22.", OverlayRows.Foot(others, FarmOf("none", 1)));
+        Assert.Equal("Levels/h: 5 players who share. Major-eq/h: your 5 finished solo visits.", OverlayRows.Foot(others, FarmOf("less", 5)));
+        Assert.Equal("Levels/h: 5 players who share. Major-eq/h has no usual here yet: 1 of 3 earlier visits like this one at levels 18–22.", OverlayRows.Foot(others, FarmOf("none", 1)));
         Assert.Equal(own.Foot, OverlayRows.Foot(own, null));
     }
 
@@ -212,12 +246,22 @@ public class OverlayRowsTests
     }
 
     [Fact]
+    public void TheLevelRowSaysAtLeastWhenTheBarIsAFloor()
+    {
+        Assert.Equal("at least 40%", OverlayRows.LevelRow(null, true, null, false, true, 1.0, floorPercent: 40));
+        Assert.Equal("", OverlayRows.LevelRow(null, true, null, false, true, 1.0));
+    }
+
+    [Fact]
     public void TheLevelRowCarriesThePenaltyInCompactOnly()
     {
         var j = new JourneyView("t", null, 35, 50, 2, 1.6, null);
         Assert.Equal("next 7 min · +20% XP to level", OverlayRows.LevelRow(7, true, null, false, true, 1.2));
         Assert.Equal("next 7 min", OverlayRows.LevelRow(7, true, null, false, true, 1.0));   // none at +0%
-        Assert.Equal("next 7 min · ≈1.6 h to 50", OverlayRows.LevelRow(7, true, j, false, false, 1.2));   // Standard has the penalty under the title
+        Assert.Equal("next 7 min · ≈ 1.6 h to 50", OverlayRows.LevelRow(7, true, j, false, false, 1.2));   // Standard has the penalty under the title
         Assert.Equal("% after the next ding", OverlayRows.LevelRow(null, false, null, false, false, null));
+        Assert.Equal("% after a /who", OverlayRows.LevelRow(null, false, null, false, false, null, trioUnknown: true));   // no trio: a /who gives the place
+        Assert.Equal("next 7 min", OverlayRows.LevelRow(7, true, null, false, true, 1.0, trioUnknown: true));   // a known place has nothing to ask
+        Assert.Equal("next ≈ 21 min", OverlayRows.LevelRow(21, true, null, false, true, 1.0, estimated: true));   // a chest's estimate is in the place
     }
 }

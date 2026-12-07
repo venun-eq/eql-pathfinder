@@ -164,6 +164,17 @@ public class RelevelPacesTests
     }
 
     [Fact]
+    public void ATrioWhoseLastLevelsToTheCapAreAnOpenWorldHuntIsSentAsPlayedToTheCapAndDone()
+    {
+        var s = Roster(Trio(T0, "RNG", "DRU", "BRD"));
+        var crawl = Crawl("RNG/DRU/BRD", T0.AddHours(1), "Befallen", 4, 1, 1, 9);   // 1 to 10
+        var hunt = new FieldStretch(crawl.EndTime.AddMinutes(5), crawl.EndTime.AddHours(3), 180, 40, 500, 0, "Befallen", 10, LevelEnd: 50);
+        var j = Assert.Single(Journeys.Build([crawl], s, new TrackerOptions(), [hunt]));
+        Assert.Equal(50, j.PlayedTo);
+        Assert.True(j.PlayedDone);
+    }
+
+    [Fact]
     public void OtherInstancesCountTowardTheRelevelButNotAsCrawls()
     {
         var (visits, s) = TwoRelevels();

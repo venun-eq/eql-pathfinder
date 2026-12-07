@@ -148,7 +148,7 @@ internal static class BandCompare
         foreach (var l in legs)
             if (runs.Count > 0 && runs[^1].Difficulty == l.Difficulty && runs[^1].To == l.From) runs[^1] = runs[^1] with { To = l.To };
             else runs.Add(new RouteRun(l.Difficulty, l.From, l.To));
-        return new RouteAhead(legs.Sum(l => l.Hours), legs, plan.Gaps.Count > 0 ? plan.Gaps.Min() + 1 : null, plan.Gaps.Count > 0 ? plan.Gaps.Max() + 1 : null,
+        return new RouteAhead(legs.Sum(l => l.Hours), legs, plan.Gaps.Count > 0 ? plan.Gaps.Min() : null, plan.Gaps.Count > 0 ? plan.Gaps.Max() + 1 : null,
             plan.Steps.Where(s => s.Cell.OwnVisits == 0).Select(s => s.Level).ToList(), runs, Math.Max(0, legs.Count - 1), Ask.SwitchMinutes);
     }
 }

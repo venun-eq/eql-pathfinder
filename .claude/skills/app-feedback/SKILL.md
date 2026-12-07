@@ -104,6 +104,7 @@ for how to query.
    - A reply holds an apostrophe as two in SQL (`it''s`).
    - Each triaged report gets a place in docs/queue.md: its own row, an existing row with its id in From, or Parked.
      Mark it `planned`. Reports not triaged yet wait in the Inbox there.
+     A bug report left `new` from a waiting beta holds every promotion to everyone, so triage it the day it arrives (docs/pipeline.md).
    - Ideas worth building go on the roadmap as `planned` (below).
 
    Auto mode can refuse this write, because it changes production. If it does, the write is the user's. Give

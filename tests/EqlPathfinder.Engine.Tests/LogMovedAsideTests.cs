@@ -153,14 +153,15 @@ public class LogMovedAsideTests
     public async Task TheFightMeterReadsAFightFromBeforeTheMoveOnce()
     {
         using var g = new Game();
-        var now = DateTime.Now;
+        var clock = new FixedClock(FixedClock.Day);
+        var now = clock.Now;
         string S(int secs) => now.AddSeconds(secs - 100).ToString("'['ddd MMM dd HH:mm:ss yyyy'] '", CultureInfo.InvariantCulture);
         string[] Fight(int at, string mob) => [S(at) + $"You crush {mob} for 50 points of damage.", S(at + 1) + $"You have slain {mob}!"];
         File.WriteAllLines(g.Live, [S(0) + "You have entered Befallen 4 (Refined).", .. Fight(1, "a zombie")]);
         var db = Path.Combine(g.Dir, "fights.db");
         try
         {
-            using (var first = new FightMeterService(LogDiscovery.FindCharacters(g.Logs).Single(), db))
+            using (var first = new FightMeterService(LogDiscovery.FindCharacters(g.Logs).Single(), db, clock))
             {
                 first.Start();
                 await WaitFor(() => first.Frame is { ImportPercent: null, Fights.Count: 1 });
@@ -168,7 +169,7 @@ public class LogMovedAsideTests
             // Played with the meter closed, then the log was moved aside and the game went on in a fresh one.
             File.AppendAllLines(g.Live, Fight(10, "a rat"));
             g.MoveAside([S(20) + "You have entered Befallen 4 (Refined).", .. Fight(21, "a bat")]);
-            using var meter = new FightMeterService(LogDiscovery.FindCharacters(g.Logs).Single(), db);
+            using var meter = new FightMeterService(LogDiscovery.FindCharacters(g.Logs).Single(), db, clock);
             Assert.False(meter.NeedsImport);
             meter.Start();
             await WaitFor(() => meter.Store.Count("Venun_oggok") >= 3);

@@ -18,15 +18,20 @@ public sealed partial class TrackerService
     private NowAnswer? _now;
 
     /// <summary>The beta's page data for <see cref="NowAnswer"/>: the relevel on, its hours to go and the route's strip below the cap (what Up next reads before a first crawl).</summary>
-    private static object NowPage(NowAnswer now, int cap) => new
+    internal static object NowPage(NowAnswer now, int cap, LevelPlace? place) => new
     {
         on = now.On,
         level = now.Level,
+        // The place inside the level, chest counted (the owner: Tracker.PlaceInLevel), for the relevel on when it is in the same level: a relevel with no crawl yet has no journey to carry it.
+        place = place is { } p && p.Whole == now.Level ? new { level = p.Level, estimated = p.Estimated, chestPercent = p.ChestPercent } : null,
         name = now.Route?.Name,
         hours = now.Hours,
+        reachesTo = now.HoursTo,
+        more = now.Route?.MoreAfterFirst,
+        first = now.Route is { } fr && fr.From < cap ? fr.First.Select(b => new { place = b.Place, from = b.From, to = b.To, hours = b.Hours, minutesPerLevel = b.MinutesPerLevel, token = b.Token, run = b.Run, @try = b.Try, know = b.Know, why = b.Why, nextBest = b.NextBest, count = b.Count, hunt = b.Hunt, guess = b.Guess, byOthers = b.ByOthers, sourceLine = b.SourceLine, runsLeft = b.RunsLeft }).ToList() : [],
         @try = now.Route?.Try?.Range,
         worldLine = now.Route?.World?.RouteLine,
-        strip = now.Route is { } r && r.From < cap ? r.Strip.Select(b => new { place = b.Place, from = b.From, to = b.To, hours = b.Hours, token = b.Token, run = b.Run, @try = b.Try, know = b.Know }).ToList() : [],
+        strip = now.Route is { } r && r.From < cap ? r.Strip.Select(b => new { place = b.Place, from = b.From, to = b.To, hours = b.Hours, minutesPerLevel = b.MinutesPerLevel, token = b.Token, run = b.Run, @try = b.Try, know = b.Know, count = b.Count, hunt = b.Hunt, guess = b.Guess, runsLow = b.RunsLow, runsHigh = b.RunsHigh, sourceLine = b.SourceLine }).ToList() : [],
     };
 
     /// <summary>
@@ -37,7 +42,8 @@ public sealed partial class TrackerService
     {
         var journeys = Journeys();
         var route = routes ? RouteAnswerFor(saved) : null;
-        var inputs = new NowInputs(_journeysKey ?? "", journeys, CapNow, route, RelevelOn(journeys));
+        var placed = journeys.FirstOrDefault(j => j.Place != null)?.Place;   // keyed by whole percent, the steps StartPercent takes: a kill inside one re-solves nothing
+        var inputs = new NowInputs($"{_journeysKey}|{(placed == null ? "" : placed.Whole + "." + (int)Math.Round(placed.Percent))}", journeys, CapNow, route, RelevelOn(journeys));
         return _now is { } n && n.Key == NowAnswers.KeyOf(inputs) ? n : _now = NowAnswers.Of(inputs);
     }
 
@@ -112,12 +118,21 @@ public sealed partial class TrackerService
         bool here = fromHere?.Choice == RoutePrefs.Fastest;
         string word = fromHere?.Choice ?? RoutePrefs.SavedWord(saved);
         string revision = RouteCellsFor(community, out var cells);
+        if (_routeCrawls.Revision != revision) _routeCrawls = (revision, CrawlFacts.Of(Facts(), _options));   // your crawls: what every stop's runs are counted from, kept as long as the cells
         // The inputs for a start level, cells and try state: the answer's own, and the draw the held try is read back from (TryStateFor).   The draw runs to the cap, never to a look's shorter end.
+        // The place inside the level, chest counted: the route's first level is what is left of it. Only the route from the level you are in starts part way.
+        int startPercent = range == null && PlaceInLevel() is { } place && place.Whole == from && from < cap ? (int)Math.Round(place.Percent) : 0;
         RouteInputs Draw(int lv, int upTo, IReadOnlyList<RouteCell> cs, string cellsRevision, bool tryPlayed, RouteTryHeld? tryHeld) => new()
         {
             From = lv,
+            StartPercent = lv == from ? startPercent : 0,
             To = upTo,
             XpByLevel = Enumerable.Range(lv, Math.Max(0, upTo - lv)).Select(xp.At).ToList(),
+            RankByLevel = Enumerable.Range(lv, Math.Max(0, upTo - lv)).Select(L => s.Roster.TrioRankAt(trio, L, _options.BaseCap)).ToList(),
+            BaseCap = _options.BaseCap,
+            Crawls = _routeCrawls.Crawls ?? [],
+            OwnHunts = AskData().Places.Where(p => p.Place.EndsWith(" · open world", StringComparison.Ordinal)).ToList(),
+            SharedHunts = community?.For("open", "either", _options.FragmentValue)?.Ask.Places.Where(p => p.Place.EndsWith(" · open world", StringComparison.Ordinal)).ToList() ?? [],
             FarmRate = TrackerOptions.DefaultFarmRate,
             Farmed = _options.FarmDifficulties.Order().ToList(),
             CellsRevision = cellsRevision,
@@ -144,22 +159,26 @@ public sealed partial class TrackerService
             Trio = s.Trio ?? "",
             Rank = (trio ?? []).Select(x => s.Roster.Classes.GetValueOrDefault(x)?.Rank ?? 0).DefaultIfEmpty(0).Max(),
         };
-        var (played, held) = TryStateFor(revision, community, Draw(from, to, cells, revision, false, null).Key, (lv, cs) => Draw(lv, cap, cs, revision + "|before", false, null));
+        // The try's read-back is the crawls' own draw: the place inside the level never enters it, or each whole percent would draw every closed crawl again.
+        var (played, held) = TryStateFor(revision, community, (Draw(from, to, cells, revision, false, null) with { StartPercent = 0 }).Key, (lv, cs) => Draw(lv, cap, cs, revision + "|before", false, null) with { StartPercent = 0 });
         return Draw(from, to, cells, revision, played, held is { } hd && from < hd.To ? hd : null);
     }
 
     /// <summary>The cells and what they were made from: kept until the segments, the community file or the hour changes (the clock's hour in the key is queue live-cache-keys).</summary>
+    private (string? Revision, IReadOnlyList<CrawlFact>? Crawls) _routeCrawls;
+
     private string RouteCellsFor(CommunityData? community, out IReadOnlyList<RouteCell> cells)
     {
         _ = AskSegments();   // brings _askCache.Key up to date
         string revision = $"{_askCache.Key}|{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(community)}|{Now:yyyyMMddHH}";
         if (_routeCells.Revision != revision)
-            _routeCells = (revision, RouteModel.Cells(AskData().Places, community?.For("instances", "either", _options.FragmentValue)?.Ask.Places ?? []));
+            _routeCells = (revision, RouteModel.Cells(AskData().Places, community?.For("instances", "either", _options.FragmentValue)?.Ask.Places ?? [], community?.For("instances", "solo", _options.FragmentValue)?.Ask.Places ?? []));
         cells = _routeCells.Cells;
         return revision;
     }
 
     private (string Key, bool Played, RouteTryHeld? Held) _tryState = ("", false, null);
+    internal string TryStateKey => _tryState.Key;
 
     /// <summary>
     /// The relevel on's try, from facts (docs/specs/routes-explore.md): its closed crawls only (the open one is not counted), each against the place's visits as of the relevel's start,
@@ -226,9 +245,13 @@ public sealed partial class TrackerService
         var fromHere = FromHereIn(prefs, RelevelOn(journeys), journeys);
         var savedInputs = answer.Inputs with { Choice = RoutePrefs.SavedWord(prefs), SwitchLevel = prefs?.SwitchLevel, FastestFromHere = false };
         var savedStrategy = RouteStrategies.Resolve(savedInputs);
-        string savedName = savedStrategy.Word == RoutePrefs.Row ? RouteShape.SwitchWords(savedInputs.SwitchLevel, answer.From, answer.To) : savedStrategy.Name;
+        // Like you play picked before a finished relevel reads as Fastest in force, but the saved word stays Like you play, so Ask and Settings show the click (time-first-default)
+        bool likeAsked = RoutePrefs.SavedWord(prefs) == RoutePrefs.LikeYouPlay;
+        string savedWord = likeAsked ? RoutePrefs.LikeYouPlay : savedStrategy.Word;
+        string savedName = savedWord == RoutePrefs.Row ? RouteShape.SwitchWords(savedInputs.SwitchLevel, answer.From, answer.To) : likeAsked ? RouteStrategies.All.First(s => s.Word == RoutePrefs.LikeYouPlay).Name : savedStrategy.Name;
         var here = fromHere == null ? null : new RouteFromHereView(fromHere.Choice, fromHere.Level, $"{RouteStrategies.All.First(s => s.Word == fromHere.Choice).Name} from {(fromHere.Level is { } lv ? lv.ToString() : "here")}");
-        return RoutePage.Of(answer, RouteCards.Of(CardsFor(answer.Inputs), AnswerOf(answer.Inputs with { Choice = RoutePrefs.SeeTheWorld, SwitchLevel = null, FastestFromHere = false })), prefs == null, range == null ? CapLegsFor(answer) : null,
-            savedStrategy.Word, savedName, here, savedInputs.SwitchLevel);   // a moved range is another route: Ask reads as it does today
+        return RoutePage.Of(answer, RouteCards.Of(CardsFor(answer.Inputs), AnswerOf(answer.Inputs with { Choice = RoutePrefs.SeeTheWorld, SwitchLevel = null, FastestFromHere = false }),
+            answer.Inputs.FinishedCount > 0 ? AnswerOf(answer.Inputs with { Choice = RoutePrefs.LikeYouPlay, SwitchLevel = null, FastestFromHere = false }) : null), prefs == null, range == null ? CapLegsFor(answer) : null,
+            savedWord, savedName, here, savedInputs.SwitchLevel);   // a moved range is another route: Ask reads as it does today
     }
 }

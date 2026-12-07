@@ -18,6 +18,7 @@ public static class RoutePage
         {
             var leg = c.Done ? null : route.Plan.Legs.FirstOrDefault(l => RouteShape.SamePlace(c.Place, RouteShape.BaseName(l.Place)));
             var fit = c.Done ? null : route.TokenFits.FirstOrDefault(f => RouteShape.SamePlace(f.Place, c.Place));
+            var stop = c.Done ? null : a.Stops.Where(s => s.Token && RouteShape.SamePlace(c.Place, RouteShape.BaseName(s.Place))).OrderBy(s => s.Run ? 0 : 1).FirstOrDefault();
             var crawl = fit?.Run ?? (c.Done ? null : route.Plan.Runs.FirstOrDefault(r => RouteShape.SamePlace(c.Place, RouteShape.BaseName(r.Place))));
             return new
             {
@@ -30,7 +31,10 @@ public static class RoutePage
                 to = crawl == null ? leg?.To : null,
                 run = crawl != null,
                 runWords = crawl == null ? null : RouteShape.RunAtWords(crawl.Level, crawl.Ding),
-                extraHours = fit is { ExtraHours: > 0 } ? (double?)fit.ExtraHours : null,
+                count = stop?.Count,
+                hours = stop?.Hours,
+                sourceLine = stop?.SourceLine,
+                extraHours = fit == null ? null : a.TokenChipHours(fit),
             };
         }).ToList();
         var (threshold, balancedWords) = RouteShape.BalancedPrice(i.FarmRate);
@@ -47,19 +51,21 @@ public static class RoutePage
             from = a.From,
             to = a.To,
             hours = a.Hours,
+            reachesTo = a.ReachesTo,
             t5 = a.T5,
-            moves = route.Moves,
-            travelHours = route.TravelHours,
+            moves = route.MovesReaching(a.To),   // only the moves below the level the hours reach, as the hours are
+            travelHours = route.TravelHoursReaching(a.To),
             savedChoice = savedChoice ?? a.Choice,
             savedName = savedName ?? a.Name,
             savedSwitchLevel = savedChoice == null ? i.SwitchLevel : savedSwitchLevel,
             fromHere,
-            card = new { hours = a.Card.Hours, t5 = a.Card.T5, token = a.Token?.Line },
+            card = new { hours = a.CardHours, t5 = a.CardT5, token = a.Token?.Line },
             choices = cards.Cards.Select(c => new
             {
                 choice = c.Choice,
-                hours = c.Answer.Card.Hours,
-                t5 = c.Answer.Card.T5,
+                hours = c.ReachesTo > a.From ? c.Answer.CardHoursReaching(a.To) : (double?)null,   // no numbers at the first level ahead: no hours
+                reachesTo = c.ReachesTo,
+                t5 = c.Answer.CardT5Reaching(a.To),
                 moves = c.Answer.Card.Moves,
                 highTo = c.HighTo,
                 words = c.Words,
@@ -76,11 +82,13 @@ public static class RoutePage
                 name = RouteShape.RowName(r.SwitchLevel, a.From, a.To),
                 choice = cards.Tags.TryGetValue(r.SwitchLevel, out var tag) ? tag : r.SwitchLevel >= a.To ? RoutePrefs.MostMotes : r.SwitchLevel <= a.From ? RoutePrefs.Fastest : null,
             }).ToList(),
+            like = cards.Like is { } l ? new { choice = RoutePrefs.LikeYouPlay, hours = l.ReachesTo > a.From ? l.Hours : (double?)null, reachesTo = l.ReachesTo, t5 = l.T5, price = l.Price } : null,
             world = cards.World is { } w ? new
             {
                 choice = w.Choice,
-                hours = w.Shown.Hours,
-                t5 = w.Shown.T5,
+                hours = w.ReachesTo > a.From ? w.ShownHoursReaching : (double?)null,
+                reachesTo = w.ReachesTo,
+                t5 = w.ShownAnswer.CardT5Reaching(a.To),
                 words = w.Words,
                 less = w.Less,
                 kind = w.Answer.World!.Kind,
@@ -92,7 +100,7 @@ public static class RoutePage
             balanced = new { threshold, words = balancedWords },
             help = new { example = RouteHelp.Example(a.Model, cards, i.FarmRate) },
             maxPins = RoutePrefs.MaxPins,
-            pinOptions = i.Cells.GroupBy(c => RouteShape.BaseName(c.Place), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            pinOptions = i.Cells.Where(c => !c.ClearOnly).GroupBy(c => RouteShape.BaseName(c.Place), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new { place = g.Key, difficulties = g.Select(c => c.Difficulty).Distinct().Order().ToList() }).ToList(),
             farmRate = i.FarmRate,
             legs = a.Stops.Select(s => new
@@ -110,6 +118,7 @@ public static class RoutePage
                 pinned = s.Pinned,
                 token = s.Token,
                 run = s.Run,
+                whole = s.Whole,
                 levelsPlayed = s.LevelsPlayed,
                 share = s.Share,
                 words = s.Words,
@@ -121,7 +130,19 @@ public static class RoutePage
                 price = s.Price,
                 know = s.Know,
                 note = s.Note,
+                why = s.Why?.Long,
+                nextBest = s.NextBest?.Line,
+                count = s.Count,
+                fromAt = s.FromAt,
+                reachesAt = s.ReachesAt,
+                hunt = s.Hunt,
+                guess = s.Guess,
+                byOthers = s.ByOthers,
+                sourceLine = s.SourceLine,
+                countInfo = s.CountInfo,
+                hunts = s.Hunts,
             }).ToList(),
+            noCrawls = a.NoCrawls,
             strip = a.Strip,
             gaps = route.Plan.Gaps,
             pins = route.Pins,

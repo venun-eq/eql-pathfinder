@@ -13,7 +13,7 @@ public class GoalTests
         Opt("Value", 5, 45, 1.0, 1),     // the balanced pick
         Opt("Fast", 8, 10, 5.0, 0),      // levels quickest, few motes
         Opt("Motes", 3, 60, -3.3, 2),    // most motes
-        Opt("Rare", 4, 40, 2.5, 9),      // most drops above T5
+        Opt("Rare", 4, 40, 2.5, 9),      // most drops above Major
     ];
 
     [Theory]

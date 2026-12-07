@@ -50,6 +50,18 @@ public static class HomeState
     }
 
     /// <summary>
+    /// The trio on is not known (<see cref="TrioNow"/> "unknown": a class changed, a loadout no /who named, a level that jumped, the log's start): below the cap Home asks
+    /// for a /who whatever relevel is open, on "classes" after a class change (through every swap until a /who), else "newloadout" or "swapped". At the cap Home stays on farming.
+    /// </summary>
+    public static HomeNow WithTrio(HomeNow home, TrioNow trio)
+    {
+        if (trio.State != "unknown" || home.Mode is "farming" or "nolevel") return home;
+        string mode = trio.ClassChanged ? "classes" : home.Mode is "newloadout" or "classes" or "swapped" ? home.Mode : "swapped";
+        if (mode == home.Mode) return home;
+        return home with { Mode = mode, Now = null, Parked = home.Now != null ? home.Parked.Prepend(home.Now).ToList() : home.Parked };
+    }
+
+    /// <summary>
     /// Derives Home state from what the log reports about the active character. Never guesses a releveling state:
     /// only an open relevel matching the active trio and race counts (never the first open one or a level coincidence).
     /// When the race is unknown, a relevel counts only if it is the sole open relevel for that trio.

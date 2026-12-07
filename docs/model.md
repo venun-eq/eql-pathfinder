@@ -33,6 +33,7 @@ yet; **no** = one computation that every view reads.
 | Answer | Engine | Also worked out at | Views | Can differ |
 |---|---|---|---|---|
 | Level now | `Journey.Level` (floor of `ReachedLevel`: visits, the loadout's level and the curve, the furthest known), set by `TrackerService.WithLoadoutLevel` (TrackerService.Level.cs) on the relevel the loadout plays; `TrackerService.LevelNow()` is Ask's and the route's start | none: `EngineState.Level` (the loadout's) still decides Home's mode and what is open | Home's hero, Splits, race (`race.now.level`), Up next, the overlay, Ask's level answer, Campaign's row, Roster | no (level-one-answer) |
+| Level 50's bar (one-xp-model) | `Tracker` keeps each class's bar in `ClassXp`; `PlaceInLevel()` (the trio's lowest) fills `CapFill.Bar`, `Full`, `Estimated`, `Floor`. `ClassXp.Floor` is true when the ding was before the log ("at least"); `ClassXp.From` is where it began. Both live in the checkpoint's JSON | none: Home's card no longer sums History's rows | Home's cap card and strip, the overlay's level row (`levelPercent`) | no (`OwnedFactsAgreeTests` "level 50's bar") |
 | Time to go, off the routes beta | `Journeys` (`EtaHours`, `EtaTo`, from finished relevels' hours per level from `LevelNow`) | — | Home's hero, race "+≈", Up next, Campaign rows (`Campaign.cs` `EtaHours`), Planner advice, overlay header, CLI | no: one answer |
 | Time to go, beta | `RouteAnswer.Ahead` (`bandHome.toGo.hours`); `TrackerService.WithHomesTimeToGo` puts it on the open relevel's `EtaHours`/`EtaTo` | — | Home's hero and Up next, the relevel's own row, race "+≈", Campaign's row, the overlay header, the Next line (`JourneyRace.For`), the overlay's Next (`TrackerOptions.Route`) | no: one answer (#31-#33, level-one-answer) |
 
@@ -42,11 +43,19 @@ yet; **no** = one computation that every view reads.
 |---|---|---|---|---|
 | Rank at a level, XP to level | `Roster.TrioRank` (below the first cap, `since` for a relevel) and `TrioRankAt` (by level) → `Planner.XpMultiplier` (`EngineState.XpAt`) | `Journey.Rank` and `PlayFacts.RankAt`, the page data's `trioRank`, Ask's rank and Campaign's run rank all read it; `race.js` `xpOf` indexes `xpByRank` by a rank the engine gave | Home's XP chip, Ask's penalty line, race, Campaign's XP column, overlay header | **no** (penalty-one-answer) |
 
+### Relevels and members (relevel-model)
+
+| Answer | Engine | Also worked out at | Views | Can differ |
+|---|---|---|---|---|
+| A relevel: one trio's unbroken leveling, its climbers, hours, penalty and key | `TrioRelevels.Of` (Analysis/TrioRelevels.cs, one pure pass over `PlayFacts.Pairs`, the roster's times and `o.CapOn`); `TrackerService.TrioRelevels()` keeps it under `Journeys()`'s key | `Journeys.Build` (one relevel per reincarnation) and `Relevels.Of` still feed every page until History (branch 3), Home and Campaign (branch 4) read this | none yet | **can**: until those branches move |
+| Each class's and race's level now, rank, `Sure`, last reincarnation, the trio it last earned on | `TrioRelevels.Members` (the same pass; `TrackerService.TrioMembers()`) | `Roster` ranks and `Incarnation.Level` | none yet | **no** |
+| A reincarnation counted from two /who's (none written past 3/3) | `Tracker` (the burst) marks it `Incarnation.Unannounced`; `Roster.Effective` and `TrioRank` read the count | `SharePayload` leaves it out of `SharedReincarnation` and `Seq` | Home's XP chip, Campaign's reincarnations made | **no** |
+
 ### Pace, usual and verdict
 
 | Answer | Engine | Also worked out at | Views | Can differ |
 |---|---|---|---|---|
-| A place at a level (yours and shared) | `RouteModel.Blend` (n ÷ (n + min(pool, 3))) | `Ask.Chain` / `MineShare` (n ÷ (n + 1)) | Home band verdict and route (beta), Ask's route off the beta | **can**; debt: "a place at a level" has two formulas |
+| A place at a level (yours and shared) | `RouteModel.OwnWeight` (n ÷ (n + min(pool, 3))), read by `RouteModel.Blend` and `Ask.Chain` | none | Home band verdict and route (beta), Ask's route off the beta | **no** ([one-relevel-number](specs/one-relevel-number.md)) |
 | Relevel against your usual (beta) | `BandCompare.Judge` | — (its usual leaves this relevel out, by design: it stays its own answer) | Home's verdict, Splits | **no** |
 | Kill-speed usual and word | `RunPace.For`, `KillSpeeds.Word` (PaceNumbers.cs) | the relevel line's ±15% against a run's ±18% | History, overlay, Home | **can**: queue verdict-bands |
 | Farming usual and band | `FarmPace.For` / `ForStop` | — | History, overlay, Home | **no** ([one-usual](specs/one-usual.md)) |
@@ -76,6 +85,10 @@ yet; **no** = one computation that every view reads.
 | Answer | Engine | Also worked out at | Views | Can differ |
 |---|---|---|---|---|
 | Trio, race, slot, how known | `EngineState.LoadoutOn`, `HomeState.Of` ([current-loadout](specs/current-loadout.md), built) | the open relevel's `Journey.Trio` is what Home's relevel cards read | Home, overlay, meter, title bar, Ask | **no** for the loadout; its level is the level row above |
+
+## One test for every fact (owned-facts-agree)
+
+`OwnedFactsAgreeTests` builds three made-up evenings (`Evening1`: a Reward Chest crawl, a token round, a swap and a fight; `Evening2`: Kunark's first night; `Evening3`: a reincarnation and crawls before the first /who) through the tracker, `BuildSnapshot` and `PageData.Build`, and for each **fact** reads every place that shows or uses it and compares the exact values. A spec that adds or changes an answer in the map above adds its fact there: one `new Fact(name, On.One|Two|Three, e => [e.At("d:<path in the page data>"), e.At("s:<path in the overlay's snapshot>"), ...])` in `Facts`, with a reader for each row of "Views". `d:snapshot.*` is the `s:` snapshot itself (`PageData.Build` embeds it), not a second reader: a fact needs two independent readers. To read the engine directly, add `new Reading("TrioRelevels.Trio", ...)` computed from `e.Relevels` (or another call on the tracker, made inside `Build`'s one query). A reader that shows nothing is skipped; at least two must show it. A fact that disagrees today goes in `Known`, keyed on the **reader** expected to differ (`(evening, fact, reader's Where)`) with the row that fixes it (or "found by owned-facts-agree, unowned"): every other reader of the fact must still agree, so a new disagreement among them fails; the test fails when the listed reader starts to agree, and removing the entry is that row's last step. Page scripts can be run over the same data (`PageStep.Send(e.Data)`, `HomesScriptDrawsKunarksFirstNightFromTheEnginesOwnData`).
 
 ## The shape
 

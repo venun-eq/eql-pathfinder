@@ -26,15 +26,16 @@ public static class CapDeadlines
     /// The count, or null when there is nothing to say: a non-buyer, no next cap or its day come, no run left, or every run left fits.
     /// Hours to spend = the rate × the days to the next cap's day; the runs are walked in order, the leveling one first.
     /// </summary>
-    public static CapDeadline? Of(IReadOnlyList<Expansion> list, DateTime now, int cap, IReadOnlyList<CampaignRun> runs, IReadOnlyList<Journey> journeys, DateTime? logStart)
+    public static CapDeadline? Of(IReadOnlyList<Expansion> list, DateTime now, int cap, IReadOnlyList<CampaignRun> runs, IReadOnlyList<Journey> journeys, DateTime? logStart, Func<double?>? typicalUnit = null)
     {
         if (CapFills.NextCap(list, now, cap) is not { } next || next.Owning == Owning.NotOwned) return null;
-        var left = runs.Where(r => r.State is "leveling" or "next" or "planned").OrderBy(r => r.State == "leveling" ? 0 : 1).ThenBy(r => r.N).ToList();
+        var left = runs.Where(r => r.State == "leveling" || r.ToPlay).OrderBy(r => r.State == "leveling" ? 0 : 1).ThenBy(r => r.N).ToList();
         if (left.Count == 0) return null;
         var day = next.From.ToString("yyyy-MM-dd");
         var head = new CapDeadline("nohours", next.Name, day, cap, next.LevelCap);
         // the typical relevel is linear in the XP to level: one race at 1.0, then each run's XP times it
-        double? unit = JourneyRace.All(journeys, cap, 1.0).TypicalHours;
+        // on the beta the unit is the sum of typical at every level (relevel-race-by-levels), not the typical of whole relevels
+        double? unit = typicalUnit != null ? typicalUnit() : JourneyRace.All(journeys, cap, 1.0).TypicalHours;
         double? Typical(CampaignRun r) => unit * r.Xp;
         if (unit is null) return head;
         var first = left.FirstOrDefault(r => r.State != "leveling") ?? left[0];

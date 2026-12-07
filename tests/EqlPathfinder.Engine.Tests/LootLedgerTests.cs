@@ -9,7 +9,7 @@ namespace EqlPathfinder.Engine.Tests;
 
 public class LootLedgerTests
 {
-    /// <summary>Every mote and fragment line in the fixture lands in the ledger, at every tier (not only above T5).</summary>
+    /// <summary>Every mote and fragment line in the fixture lands in the ledger, at every tier (not only above Major).</summary>
     [Fact]
     public async Task LedgerCountsEveryTierAndEveryFragment()
     {

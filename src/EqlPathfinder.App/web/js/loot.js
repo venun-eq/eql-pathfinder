@@ -1,7 +1,7 @@
 "use strict";
 // ---------------------------------------------------------------- loot
 // Every pickup arrives separately (it's the biggest list), only while this page is open: {t, k: 0 mote / 1 fragment,
-// r: tier 1-10, n: count, v: its T5-eq, c: from a Reward Chest, s: source, p: place, i: inside an instance visit}.
+// r: tier 1-10, n: count, v: its Major-eq, c: from a Reward Chest, s: source, p: place, i: inside an instance visit}.
 let lootRows = null, lastLoot = null, dropLimit = 300;
 let dropView = store.get("drops", "frag"), lootZone = store.get("lootZone", ""), lootSource = store.get("lootSource", "all");
 let lootTime = store.get("lootTime", "all"), lootMeasure = store.get("lootMeasure", "count");
@@ -43,21 +43,21 @@ function renderLoot() {
   const kills = A?.kills ?? 0, crawls = A?.crawls ?? 0, items = A?.items ?? 0, total = A?.total ?? 0, fragN = A?.fragments ?? 0, fragT5 = A?.fragmentT5 ?? 0;
   const ratedH = A?.ratedHours ?? 0, ratedT5 = A?.ratedT5 ?? 0;
   const live = T.slice(1);
-  $("#lootTiles").innerHTML = waiting ? ["T5-eq · motes and fragments", "fragments", "T5-eq of it above T5", "from Reward Chests"].map(k => `<div class="stat"><div class="v num"><span class="dim">—</span></div><div class="k">${k}</div></div>`).join("") : [
-    [`<span class="gold">${fmt(total, 0)}</span>`, `T5-eq${infoTip("t5eq")} · ${items.toLocaleString()} motes and fragments`],
-    [`${fragN}`, `fragments · ${fmt(fragT5, 0)} T5-eq`],
-    [fmt(A?.highT5 ?? 0, 0), "T5-eq of it above T5"],
+  $("#lootTiles").innerHTML = waiting ? ["Major-eq · motes and fragments", "fragments", "Major-eq of it above Major", "from Reward Chests"].map(k => `<div class="stat"><div class="v num"><span class="dim">—</span></div><div class="k">${k}</div></div>`).join("") : [
+    [`<span class="gold">${fmt(total, 0)}</span>`, `Major-eq${infoTip("t5eq")} · ${items.toLocaleString()} motes and fragments`],
+    [`${fragN}`, `fragments · ${fmt(fragT5, 0)} Major-eq`],
+    [fmt(A?.highT5 ?? 0, 0), "Major-eq of it above Major"],
     ratedH > 0 ? [
-                  `<span class="gold">${fmt(ratedT5 / ratedH, 0)}</span>`, `T5-eq per active hour in instances (${fmt(ratedH, 1)} h)`]
+                  `<span class="gold">${fmt(ratedT5 / ratedH, 0)}</span>`, `Major-eq per active hour in instances (${fmt(ratedH, 1)} h)`]
                   : [total ? fmt((A?.chestT5 ?? 0) / total * 100, 0) + "%" : "—", "from Reward Chests"],
   ].map(([v, k]) => `<div class="stat"><div class="v num">${v}</div><div class="k">${k}</div></div>`).join("");
 
-  // Zone list: every place you've looted, most T5-eq first (the engine's order).
+  // Zone list: every place you've looted, most Major-eq first (the engine's order).
   if (full) {
     const opts = A.places.map(p => [p.place, p.t5]);
     const sel = $("#lootZone");
     if (sel.dataset.n !== String(opts.length)) {
-      sel.innerHTML = `<option value="">Everywhere</option>` + opts.map(([k, v]) => `<option value="${esc(k)}">${esc(k)} · ${fmt(v, 0)} T5-eq</option>`).join("");
+      sel.innerHTML = `<option value="">Everywhere</option>` + opts.map(([k, v]) => `<option value="${esc(k)}">${esc(k)} · ${fmt(v, 0)} Major-eq</option>`).join("");
       sel.dataset.n = String(opts.length);
     }
     sel.value = lootZone;
@@ -68,7 +68,7 @@ function renderLoot() {
   const rate = (n, d) => d > 0 && n > 0 ? (n / d < 0.1 ? fmt(n / d, 3) : n / d < 10 ? fmt(n / d, 2) : fmt(n / d, 1)) : "";
   $("#rateNote").textContent = full ? (kills ? `${kills.toLocaleString()} kills and ${plural(crawls, "finished crawl")} in instances behind the rates` : "no instance kills in this selection") : "";
   const shown = live.filter(t => t.motes + t.frags > 0).sort((a, b) => b.tier - a.tier);
-  $("#ledgerTable thead").innerHTML = `<tr><th class="l">Tier</th><th>T5-eq each</th><th>Motes</th><th>Fragments</th><th>% of items</th><th>Per 100 kills</th><th>Per crawl (chest)</th><th>T5-eq</th></tr>`;
+  $("#ledgerTable thead").innerHTML = `<tr><th class="l">Tier</th><th>Major-eq each</th><th>Motes</th><th>Fragments</th><th>% of items</th><th>Per 100 kills</th><th>Per crawl (chest)</th><th>Major-eq</th></tr>`;
   $("#ledgerTable tbody").innerHTML = shown.length ? shown.map(t => `<tr>
       <td class="l">${t.tier >= 6 ? "<b>" + esc(t.name) + "</b>" : esc(t.name)}</td><td class="dim">${t5Each(t.value)}</td>
       <td>${t.motes ? t.motes.toLocaleString() : ""}</td><td class="gold">${t.frags || ""}</td>
@@ -84,7 +84,7 @@ function renderLoot() {
 
   // Drops
   const pool = (full ? lootRows.filter(keepRow) : []).filter(x => dropView === "frag" ? x.k === 1 : dropView === "high" ? x.r >= 6 : true);
-  $("#dropTable thead").innerHTML = `<tr><th class="l">When</th><th class="l">What</th><th>Count</th><th>T5-eq</th><th class="l">From</th><th class="l">Where</th></tr>`;
+  $("#dropTable thead").innerHTML = `<tr><th class="l">When</th><th class="l">What</th><th>Count</th><th>Major-eq</th><th class="l">From</th><th class="l">Where</th></tr>`;
   $("#dropTable tbody").innerHTML = pool.length ? pool.slice(0, dropLimit).map(x => {
     const frag = x.k === 1, v = x.v;
     return `<tr><td class="l">${dt(x.t)}</td><td class="l"><span class="tag ${frag ? "frag" : ""}">${frag ? "fragment" : "mote"}</span> ${x.r >= 6 ? "<b>" + esc(TIERS[x.r]) + "</b>" : esc(TIERS[x.r])}</td>
@@ -105,7 +105,7 @@ function drawLootChart() {
   const tiers = T.slice(1), count = lootMeasure === "count";
   const val = (t, frag) => count ? (frag ? t.frags : t.motes) : (frag ? t.fragT5 : t.moteT5);
   const max = Math.max(...tiers.flatMap(t => [val(t, false), val(t, true)]), 0);
-  $("#lootScaleNote").textContent = count ? "· count, log scale: each gridline is 10× the one below" : "· T5-equivalent";
+  $("#lootScaleNote").textContent = count ? "· count, log scale: each gridline is 10× the one below" : "· Major-equivalent";
   if (!lootTiles) { host.innerHTML = `<div class="empty">Loading every pickup…</div>`; return; }
   if (max <= 0) { host.innerHTML = `<div class="empty">Nothing looted in this selection.</div>`; return; }
   const H = 290, L = 46, R = 10, Tp = 24, B = 34, pw = w - L - R, ph = H - Tp - B;
@@ -123,7 +123,7 @@ function drawLootChart() {
   }
   const gw = pw / tiers.length, bw = Math.min(28, gw * 0.3);
   const bar = (x, h) => { const y = Tp + ph - h, r = Math.min(4, h / 2, bw / 2); return `M${x},${Tp + ph}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${Tp + ph}Z`; };
-  let s = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" role="img" aria-label="Motes and fragments by tier, ${count ? "count on a log scale" : "in T5-equivalent"}. The table below has the numbers.">`;
+  let s = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" role="img" aria-label="Motes and fragments by tier, ${count ? "count on a log scale" : "in Major-equivalent"}. The table below has the numbers.">`;
   for (const t of ticks) { const y = Tp + ph - Y(t); s += `<line x1="${L}" x2="${w - R}" y1="${y}" y2="${y}" stroke="#262f3a"/><text x="${L - 8}" y="${y + 4}" fill="#8d959e" font-size="11" text-anchor="end">${big(t)}</text>`; }
   s += `<line x1="${L}" x2="${w - R}" y1="${Tp + ph}" y2="${Tp + ph}" stroke="#3a4552"/>`;
   tiers.forEach((t, i) => {
@@ -144,10 +144,10 @@ function drawLootChart() {
     r.addEventListener("mousemove", e => {
       const t = T[Number(r.dataset.tier)];
       const all = t.motes + t.frags;
-      tip.innerHTML = `<div style="font-weight: 600; margin-bottom: 4px">${esc(t.name)} · ${t5Each(t.value)} T5-eq each</div>
+      tip.innerHTML = `<div style="font-weight: 600; margin-bottom: 4px">${esc(t.name)} · ${t5Each(t.value)} Major-eq each</div>
         <div class="r"><i style="background: ${MOTE_COLOR}"></i>motes<span style="margin-left: auto; padding-left: 12px" class="num">${t.motes.toLocaleString()}</span></div>
         <div class="r"><i style="background: var(--gold)"></i>fragments<span style="margin-left: auto; padding-left: 12px" class="num">${t.frags.toLocaleString()}</span></div>
-        <div class="r dim">${items ? fmt(all / items * 100, all / items < 0.01 ? 2 : 1) : 0}% of items · ${fmt(t.t5, 1)} T5-eq</div>
+        <div class="r dim">${items ? fmt(all / items * 100, all / items < 0.01 ? 2 : 1) : 0}% of items · ${fmt(t.t5, 1)} Major-eq</div>
         ${kills ? `<div class="r dim">${fmt(t.killItems / kills * 100, 2)} per 100 kills · ${crawls ? fmt(t.chestItems / crawls, 2) : "—"} per crawl from chests</div>` : ""}`;
       tip.hidden = false;
       tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px";

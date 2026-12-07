@@ -15,7 +15,7 @@ public class AskBandsPastCapTests
 {
     static readonly DateTime Before = new(2026, 12, 5), After = new(2026, 12, 9);
 
-    /// <summary>A crawl of an hour at a level: 5 T5-eq, the levels it gained, the cap of its day.</summary>
+    /// <summary>A crawl of an hour at a level: 5 Major-eq, the levels it gained, the cap of its day.</summary>
     static LevelingSegment Crawl(string zone, DateTime start, int level, double levels, int cap) =>
         new LevelingSegment($"{zone} D4", zone, 4, start, level, 60, levels, 5, 0, 0, 40, 0, 0) { Cap = cap };
 

@@ -64,15 +64,15 @@ public class AskTests
     [Fact]
     public void YourVisitsCountMoreThanThePlayersTheMoreYouHave()
     {
-        // You: 8 minutes a level at Unrest over 4 visits. The players who share: 12. Theirs counts as one visit: 80% yours.
+        // You: 8 minutes a level at Unrest over 4 visits. The players who share: 12, over 6 visits, counted as 3 at most (RouteModel.OwnWeight, one weighing for Ask and the route): 4/7 yours.
         var four = AskData.From(Enumerable.Repeat(V("Estate of Unrest", 4, 20, 24, 3), 4), Patch);
         var pool = Pool(("Estate of Unrest D4", 20, 23, 12, 2));
         var leg = Assert.Single(Ask.Chain(four, 20, 22, countMotes: false, farmRate: 50, pool: pool).Legs);
-        Assert.Equal(2 * (0.8 * 8 + 0.2 * 12), leg.Minutes, 6);
-        Assert.Equal((16.0, 24.0, 0.8), (leg.Mine!.Value, leg.Theirs!.Value, leg.MineShare));
-        // One visit: half yours. Without their numbers: all yours, as before.
+        Assert.Equal(Math.Round(2 * (4 / 7.0 * 8 + 3 / 7.0 * 12), 1), leg.Minutes, 6);
+        Assert.Equal((16.0, 24.0, 0.57), (leg.Mine!.Value, leg.Theirs!.Value, leg.MineShare));
+        // One visit: a quarter yours. Without their numbers: all yours, as before.
         var one = AskData.From([V("Estate of Unrest", 4, 20, 24, 3)], Patch);
-        Assert.Equal(2 * 10, Ask.Chain(one, 20, 22, countMotes: false, farmRate: 50, pool: pool).Minutes, 6);
+        Assert.Equal(2 * (0.25 * 8 + 0.75 * 12), Ask.Chain(one, 20, 22, countMotes: false, farmRate: 50, pool: pool).Minutes, 6);
         var alone = Assert.Single(Ask.Chain(four, 20, 22, countMotes: false, farmRate: 50).Legs);
         Assert.Equal((16.0, (double?)null, 1.0), (alone.Minutes, alone.Theirs, alone.MineShare));
     }
@@ -135,7 +135,7 @@ public class AskTests
     [Fact]
     public void CountingMotesCanChooseASlowerPlaceThatOutFarmsYourFarm()
     {
-        // Old Guk loots 60 T5-eq/h against a farm rate of 50, so every minute there earns more than farming would.
+        // Old Guk loots 60 Major-eq/h against a farm rate of 50, so every minute there earns more than farming would.
         var r = Ask.Chain(Data(), 20, 27, countMotes: true, farmRate: 50);
         var leg = Assert.Single(r.Legs);
         Assert.Equal("Ruins of Old Guk D4", leg.Place);
@@ -209,7 +209,7 @@ public class AskTests
     [Fact]
     public void OneShortVisitIsNotAFarm()
     {
-        // A 6-minute visit at 41 T5-eq/h said nothing about a farm, yet it used to rank first.
+        // A 6-minute visit at 41 Major-eq/h said nothing about a farm, yet it used to rank first.
         var d = Data(V("Plane of Hate - Solo", 4, 50, 6, 0, t5: 4.1), V("Plane of Hate", 4, 50, 60, 0, t5: 30), V("Plane of Hate", 4, 50, 60, 0, t5: 30));
         Assert.Equal(["Plane of Hate D4"], Ask.Farms(d, 50, sincePatch: true).Select(f => f.Place));
         Assert.Empty(Ask.Farms(Data(V("Plane of Hate - Solo", 4, 50, 6, 0, t5: 4.1)), 50, sincePatch: true));

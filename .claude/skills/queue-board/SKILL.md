@@ -17,6 +17,12 @@ description: Draw the work queue as a board for the user and read back their mov
    local notes, and omit `capabilities` and `icon` so it keeps its db).
 3. Give the user the link.
 
+From a session whose shell starts in the main checkout, the guard hook refused as writes inside main: `mkdir -p
+<scratchpad>\board` chained with `node tools/queue-board.mjs`, the same with `New-Item` and a `$B` path variable,
+and `New-Item -ItemType Directory` alone with a literal path. What worked: the Write tool made the scratch folder,
+then `node` ran with the script's full path and the output file's full path as arguments, after a `Set-Location`
+into that folder.
+
 ## Read their moves
 
 1. ArtifactData, action `get`, collection `board`, doc `overrides`, with `out_dir` in the scratchpad.

@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Routes count crawls: your choices</title>
+<style>
+  body { margin: 0; background: #0f1318; color: #e7e9ec; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1320px; margin: 0 auto; padding: 28px 32px 90px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .intro { color: #aab1ba; max-width: 980px; }
+  .intro b { color: #e7e9ec; }
+  section.choice { background: #171c23; border: 1px solid #262d36; border-radius: 12px; padding: 20px 22px; margin-top: 22px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .why { color: #aab1ba; margin: 0 0 12px; max-width: 1040px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+  label.opt { display: flex; flex-direction: column; border: 1px solid #2c343e; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  label.opt:has(input:checked) { border-color: #d9b46a; background: #2a2417; }
+  label.opt b { font-weight: 650; }
+  .pick { color: #d9b46a; font-size: 12.5px; margin-left: 6px; white-space: nowrap; }
+  .cost { color: #aab1ba; display: block; margin-top: 6px; font-size: 14px; }
+  label.opt img { width: 100%; margin-top: 8px; border: 1px solid #262d36; border-radius: 8px; cursor: zoom-in; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 60px; margin-top: 12px; background: #0f1318; color: #e7e9ec; border: 1px solid #2c343e; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  .bar { position: sticky; bottom: 0; background: #0f1318ee; border-top: 1px solid #262d36; padding: 12px 32px; display: flex; gap: 12px; align-items: center; justify-content: center; }
+  button { background: #d9b46a; color: #15120a; border: 0; border-radius: 8px; padding: 9px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+  button.plain { background: #232a33; color: #e7e9ec; }
+  #status { color: #aab1ba; }
+  pre#out { display: none; white-space: pre-wrap; background: #171c23; border: 1px solid #262d36; border-radius: 8px; padding: 12px; margin-top: 18px; }
+  .zoom { position: fixed; inset: 0; background: #000d; display: none; align-items: center; justify-content: center; cursor: zoom-out; z-index: 10; }
+  .zoom img { max-width: 96vw; max-height: 96vh; }
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; margin-top: 10px; }
+  .states figure { margin: 0; } .states img { width: 100%; border: 1px solid #262d36; border-radius: 8px; cursor: zoom-in; }
+  .states figcaption { color: #aab1ba; font-size: 13.5px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Routes count crawls: your choices</h1>
+  <p class="intro">A dungeon stop becomes a count of finished crawls: <b>"Kedge Keep D0 &middot; 2 runs &middot; to 43 &middot; &asymp; 24 min"</b>
+    where today it says "41&ndash;43 &middot; 24 min". The counts in every picture are real stretches from the proof on your own
+    history (rule C held 94% of 110 stretches, most 1 or 2 runs wide; every miss took one run fewer). Seven questions,
+    my pick preselected on each and marked Recommended. Click a picture to see it full size. Save keeps your answers for
+    the next session.</p>
+
+  <section class="choice" data-id="design">
+    <h2>The design, with my picks</h2>
+    <p class="why">Nothing to pick here: the four places a stop shows, as the spec now describes them. A note if any of it is wrong.</p>
+    <div class="states">
+      <figure><img src="ask-route.jpg" alt="Ask's route in runs"><figcaption>Ask &rarr; Your route: runs and time per stop, run marks on the strip, an open-world stop in time.</figcaption></figure>
+      <figure><img src="home-where.jpg" alt="Home's Where to level in runs"><figcaption>Home: "1 more run", the run on now, and the side card's rows in runs.</figcaption></figure>
+      <figure><img src="overlay.jpg" alt="The overlay in runs"><figcaption>The overlay: Next in runs; "run 2 of 2" where "next 7 min" was.</figcaption></figure>
+      <figure><img src="sources.jpg" alt="One stop from each source, and no numbers"><figcaption>Where a count comes from, the thin ones with &asymp;; a first evening; Kunark's first night.</figcaption></figure>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q1-count">
+    <h2>1. A range, or one number?</h2>
+    <p class="why">The proof: a range held 94%; 39% were one number anyway ("2 runs"), 35% two wide ("4 to 5"). One number has to be the high end to hold as often.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q1-count" value="A-range" checked> <b>A. A range everywhere</b><span class="pick">Recommended</span></span>
+        <span class="cost">"4 to 5 runs", and "4 runs" when both ends agree. Honest about thin history without a word about it. Costs a little reading.</span>
+        <img src="q1-a.jpg" alt="A: a range"></label>
+      <label class="opt"><span><input type="radio" name="q1-count" value="B-about"> <b>B. "About 5", the range in the (i)</b></span>
+        <span class="cost">Shortest to read. Most stretches finish at or under it, so the count reads high, and a stop that took 3 reads as a big miss.</span>
+        <img src="q1-b.jpg" alt="B: about one number"></label>
+      <label class="opt"><span><input type="radio" name="q1-count" value="C-range-on-ask"> <b>C. The range on Ask, one number while playing</b></span>
+        <span class="cost">Plan with the range, play with one target. Two ways to write one number, so Home and Ask read differently.</span>
+        <img src="q1-c.jpg" alt="C: range on Ask, one number on Home"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q2-level">
+    <h2>2. Does the stop name the level it reaches?</h2>
+    <p class="why">A stop ends at a level, after the finished run that reaches it. The count is how many runs that usually takes.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q2-level" value="A-both" checked> <b>A. Both: "to 20 &middot; 4 to 5 runs"</b><span class="pick">Recommended</span></span>
+        <span class="cost">The level is what to do, the count how long. A count that comes out low or high never leaves the player unsure when to move on.</span>
+        <img src="q2-a.jpg" alt="A: both"></label>
+      <label class="opt"><span><input type="radio" name="q2-level" value="B-runs"> <b>B. The runs alone</b></span>
+        <span class="cost">"Run Befallen 4 to 5 times", the way you said it. The level drops to the second line, so a stop that outruns its count needs the strip to say when it ends.</span>
+        <img src="q2-b.jpg" alt="B: runs alone"></label>
+      <label class="opt"><span><input type="radio" name="q2-level" value="C-level"> <b>C. The level, as today; runs on the second line</b></span>
+        <span class="cost">The least change. The count, the point of the feature, becomes small print.</span>
+        <img src="q2-c.jpg" alt="C: level alone"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q3-run">
+    <h2>3. A crawl left early, or lost to a wipe: is it a run?</h2>
+    <p class="why">Only a finished crawl gives the Reward Chest and the token credit. The proof counted finished crawls only; just 3 of 165 stretches had an unfinished one.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q3-run" value="A-finished" checked> <b>A. Only finished crawls; the rest named beside</b><span class="pick">Recommended</span></span>
+        <span class="cost">"3 runs (planned 4 to 5) and 1 left early". One meaning of "run" everywhere, the same as the token's.</span>
+        <img src="q3-a.jpg" alt="A: finished only"></label>
+      <label class="opt"><span><input type="radio" name="q3-run" value="B-every"> <b>B. Every crawl started</b></span>
+        <span class="cost">Counts what you did. A wipe then makes the guess look right when it wasn't, and "run" means two things.</span>
+        <img src="q3-b.jpg" alt="B: every crawl"></label>
+      <label class="opt"><span><input type="radio" name="q3-run" value="C-part"> <b>C. A part of a run, by its XP</b></span>
+        <span class="cost">Exact, and "3.4 runs" is a number no player counts in.</span>
+        <img src="q3-c.jpg" alt="C: part of a run"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q4-ways">
+    <h2>4. Motes, Balanced and Fastest, in runs</h2>
+    <p class="why">The ways still choose as today: Fastest is the least time (which can be more runs of a shorter crawl), Most motes the most Major-eq. The question is what the cards and stops say. The way cards' numbers here are stand-ins.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q4-ways" value="A-stops" checked> <b>A. Stops in runs, totals in hours and Major-eq</b><span class="pick">Recommended</span></span>
+        <span class="cost">Way cards stay as they are; every stop reads in runs. Time stays the measure the ways are chosen by.</span>
+        <img src="q4-a.jpg" alt="A: stops in runs"></label>
+      <label class="opt"><span><input type="radio" name="q4-ways" value="B-per-run"> <b>B. Each stop also says what one run gives</b></span>
+        <span class="cost">"&asymp; 2.4 levels and &asymp; 11 Major-eq a run": makes the D4 trade plain, at the price of two more numbers on every stop.</span>
+        <img src="q4-b.jpg" alt="B: per run"></label>
+      <label class="opt"><span><input type="radio" name="q4-ways" value="C-totals"> <b>C. Way cards lead with the run total</b></span>
+        <span class="cost">"11 to 13 runs &middot; 3.7 h". A sum of ranges is wide, and reads as if fewer runs were the goal.</span>
+        <img src="q4-c.jpg" alt="C: run totals"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q5-where">
+    <h2>5. Where "planned 4 to 5, took 3" lives</h2>
+    <p class="why">The real Befallen D4 stretch: the range said 4 to 5, it took 3 runs and 58 minutes. Planned beside played is built after 1.0 (part 4).</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q5-where" value="A-home-history" checked> <b>A. Home's played row, then History</b><span class="pick">Recommended</span></span>
+        <span class="cost">On the row you already read while the relevel is on, and kept on the relevel's stretch after. Grey, never red: the guess missed, not you.</span>
+        <img src="q5-a.jpg" alt="A: Home and History"></label>
+      <label class="opt"><span><input type="radio" name="q5-where" value="B-history"> <b>B. History only</b></span>
+        <span class="cost">Home stays as it is; you look it up when curious.</span>
+        <img src="q5-b.jpg" alt="B: History only"></label>
+      <label class="opt"><span><input type="radio" name="q5-where" value="C-moment"> <b>C. A line as each stop ends</b></span>
+        <span class="cost">Seen at the moment it's true, then gone. Nothing to look back at.</span>
+        <img src="q5-c.jpg" alt="C: a line as the stop ends"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q6-send">
+    <h2>6. Sending the counts</h2>
+    <p class="why">Learning's second step: show where the guess is off for everyone, and fix it in a release. What sharing sends today already has whole crawls (place, difficulty, levels, minutes, finished or not).</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q6-send" value="A-with-sharing"> <b>A. On with sharing</b></span>
+        <span class="cost">One more record per played stop: the range shown and the count taken. A risky change, a privacy sentence, and the server deployed.</span>
+        <img src="q6-a.jpg" alt="A: on with sharing"></label>
+      <label class="opt"><span><input type="radio" name="q6-send" value="B-own-switch"> <b>B. Its own switch</b></span>
+        <span class="cost">Off until turned on; few will. The same risky change and privacy sentence as A.</span>
+        <img src="q6-b.jpg" alt="B: own switch"></label>
+      <label class="opt"><span><input type="radio" name="q6-send" value="C-nothing-new" checked> <b>C. Send nothing new: the server replays shared crawls</b><span class="pick">Recommended</span></span>
+        <span class="cost">The job runs the proof over what sharers already send. No change to what's sent, no privacy change, and the privacy page can be written now. It misses only what an app showed from crawls it never shared.</span>
+        <img src="q6-c.jpg" alt="C: nothing new sent"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="q7-kunark">
+    <h2>7. Kunark's first nights, 51 to 55 (mine)</h2>
+    <p class="why">Nothing has been played at 51+. Your runs at 46&ndash;50 could give a guess, but 51 has a new bar, no penalty yet, and maybe other mobs.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="q7-kunark" value="A-51-up" checked> <b>A. Only runs at 51 and up count</b><span class="pick">Recommended</span></span>
+        <span class="cost">"No numbers at 51&ndash;55 yet", as Kunark's card says today, until your first run there or players who share fill in (hours, once part 6 is in).</span>
+        <img src="q7-a.jpg" alt="A: only 51 and up"></label>
+      <label class="opt"><span><input type="radio" name="q7-kunark" value="B-guess"> <b>B. A guess from your runs at 46&ndash;50</b></span>
+        <span class="cost">A place and a count from the first minute, with &asymp; and its source. Could be far off on the night players most want it right.</span>
+        <img src="q7-b.jpg" alt="B: a guess from 46-50"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+  <pre id="out"></pre>
+</main>
+<div class="bar"><button id="save">Save</button><button class="plain" id="copy">Copy as text</button><span id="status"></span></div>
+<div class="zoom" id="zoom"><img alt=""></div>
+<script>
+  const KEY = "eqlpf-routes-count-crawls-choices";
+  const sections = [...document.querySelectorAll("section.choice")];
+  let dbReady = (async () => { try { return window.claude?.use ? await claude.use("db") : null; } catch { return null; } })();
+  function collect() {
+    const answers = {}, notes = {};
+    for (const s of sections) {
+      const r = s.querySelector("input:checked");
+      if (s.querySelector("input")) answers[s.dataset.id] = r ? r.value : null;
+      const n = s.querySelector("textarea").value.trim(); if (n) notes[s.dataset.id] = n;
+    }
+    return { answers, notes, savedAt: new Date().toISOString() };
+  }
+  function apply(o) {
+    if (!o) return false;
+    for (const s of sections) {
+      const v = o.answers?.[s.dataset.id], r = v && s.querySelector(`input[value="${v}"]`); if (r) r.checked = true;
+      if (o.notes?.[s.dataset.id] != null) s.querySelector("textarea").value = o.notes[s.dataset.id];
+    }
+    return true;
+  }
+  async function restore() {
+    const st = document.getElementById("status");
+    let o = null; try { o = JSON.parse(localStorage.getItem(KEY)); } catch {}
+    if (apply(o)) st.textContent = "Your saved picks are back.";
+    const db = await dbReady;
+    if (db) { try { const snap = await db.doc("choices/answers").get(); const d = snap?.data ? snap.data() : snap; if (apply(d)) st.textContent = "Your saved picks are back."; } catch {} }
+  }
+  function show(o) { const p = document.getElementById("out"); p.textContent = asText(o); p.style.display = "block"; }
+  function asText(o) {
+    const ids = sections.map(s => s.dataset.id);
+    return ids.map(id => `${id}: ${o.answers[id] ?? "-"}${o.notes[id] ? `\n  note: ${o.notes[id]}` : ""}`).join("\n");
+  }
+  document.getElementById("save").onclick = async () => {
+    const o = collect(), st = document.getElementById("status");
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch {}
+    const db = await dbReady;
+    if (db) {
+      try { await db.doc("choices/answers").set(o); st.textContent = "Saved."; }
+      catch (e) { st.textContent = "Saved in this browser (the page's database said no: use Copy as text)."; }
+    } else st.textContent = "Saved in this browser.";
+    show(o);
+  };
+  document.getElementById("copy").onclick = async () => {
+    const o = collect(), t = asText(o); show(o);
+    try { await navigator.clipboard.writeText(t); document.getElementById("status").textContent = "Copied."; }
+    catch { document.getElementById("status").textContent = "Select the text below and copy it."; }
+  };
+  const z = document.getElementById("zoom");
+  document.querySelectorAll("label.opt img, .states img").forEach(i => i.addEventListener("click", e => {
+    e.preventDefault(); z.querySelector("img").src = i.src; z.style.display = "flex";
+  }));
+  z.onclick = () => z.style.display = "none";
+  document.addEventListener("keydown", e => { if (e.key === "Escape") z.style.display = "none"; });
+  restore();
+</script>
+</body>
+</html>

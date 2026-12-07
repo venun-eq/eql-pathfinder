@@ -45,7 +45,8 @@ function Exit-PipelineLock($Lock) { if ($Lock) { $Lock.Dispose() } }
 function Get-ShipTime { Get-Date }
 
 # The kept notes in docs\releases (the record of what shipped, docs/specs/beta-channel.md): Version, Channel (stable or
-# beta), Shipped (a beta's run start, UTC "o"), Job, From (a promoted note's beta) and Body. Oldest version first, as
+# beta), Shipped (a release's run start, UTC "o"), Job, From (a promoted note's beta), Passes (the older betas a release
+# to everyone collected, comma-separated) and Body. Oldest version first, as
 # Velopack orders them: 0.1.2 is newer than 0.1.2-beta.1, which is newer than 0.1.1.
 function Get-ReleaseRecords([string]$Root) {
     $dir = Join-Path $Root "docs\releases"
@@ -61,7 +62,7 @@ function Get-ReleaseRecords([string]$Root) {
         }
         $v = if ($meta.version) { $meta.version } else { $f.BaseName }
         if ($v -notmatch '^\d+\.\d+\.\d+') { continue }
-        [pscustomobject]@{ Version = $v; Channel = $meta.channel; Shipped = $meta.shipped; Job = ($meta.job -eq "true"); From = $meta.from; Body = $m.Groups[2].Value.Trim() }
+        [pscustomobject]@{ Version = $v; Channel = $meta.channel; Shipped = $meta.shipped; Job = ($meta.job -eq "true"); From = $meta.from; Passes = $meta.passes; Body = $m.Groups[2].Value.Trim() }
     }
     @($records | Sort-Object { [version]($_.Version -replace '-.*', '') }, { if ($_.Version -match '-') { 0 } else { 1 } }, { $_.Version })
 }
@@ -76,6 +77,81 @@ function Get-PendingBetas([string]$Root) {
     foreach ($s in $stable) { $b = [version]($s.Version -replace '-.*', ''); if ($b -gt $top) { $top = $b } }
     $from = @($stable | ForEach-Object From | Where-Object { $_ })
     @($all | Where-Object { $_.Channel -eq "beta" -and $_.Shipped -and ([version]($_.Version -replace '-.*', '')) -gt $top -and $from -notcontains $_.Version })
+}
+
+# ---- One release to everyone collects every beta since the last (docs/specs/collected-releases.md). These functions take
+# the records, the signals and the run start and touch no git, D1 or network, so a CI workflow can call them as they are.
+
+# The betas of $Pending (oldest first) that have had their 24 hours at $RunStart.
+function Get-SoakedBetas($Pending, [datetime]$RunStart) {
+    @(@($Pending) | Where-Object { $_.Shipped -and ($RunStart.ToUniversalTime() - [datetime]::Parse($_.Shipped, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()).TotalHours -ge 24 })
+}
+
+# Decision 1: is the window for a release to everyone open? It opens daily at $Hour:00 UTC and lasts $Hours hours; it's
+# closed once any release to everyone ($StableShipped: every stable note's shipped:, blank ones count as long ago) went
+# out since it opened. A malformed time throws, so a run alerts rather than opening the window by guess.
+function Test-ShipWindowOpen([datetime]$RunStart, [string[]]$StableShipped = @(), [int]$Hour = 14, [int]$Hours = 8) {
+    $now = $RunStart.ToUniversalTime()
+    $open = $now.Date.AddHours($Hour)
+    if ($open -gt $now) { $open = $open.AddDays(-1) }
+    if ($now -ge $open.AddHours($Hours)) { return $false }
+    foreach ($s in @($StableShipped | Where-Object { "$_".Trim() })) {
+        try { $d = [datetime]::Parse($s, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+        catch { throw "A release note's shipped: '$s' isn't a time." }
+        if ($d.ToUniversalTime() -ge $open) { return $false }
+    }
+    $true
+}
+
+# The betas of $Pending (oldest first) that a release of $Version passes: every one older than it. The hourly release
+# and -Promote both read this.
+function Get-PassedBetas($Pending, [string]$Version) {
+    $passed = @(); foreach ($b in @($Pending)) { if ($b.Version -eq $Version) { break }; $passed += $b }; $passed
+}
+
+# Decision 4: which soaked beta goes to everyone. $Signals maps a beta's version to what the gate read (ErrorSpike, Copies);
+# a version missing has none. The release is the newest soaked beta below the first one with a spike; that one and every
+# later beta wait. Candidate is $null when the oldest soaked beta has the spike (or none has soaked). Passes are the
+# pending betas older than the candidate, oldest first.
+function Get-CollectedRelease($Pending, [datetime]$RunStart, [hashtable]$Signals = @{}) {
+    $pend = @($Pending)
+    $candidate = $null; $blocked = $null
+    foreach ($s in @(Get-SoakedBetas $pend $RunStart)) {
+        $sig = $Signals[$s.Version]
+        if ($sig -and "$($sig.ErrorSpike)") { $blocked = $s; break }
+        $candidate = $s
+    }
+    $passes = @(); if ($candidate) { $passes = @(Get-PassedBetas $pend $candidate.Version) }
+    $copies = if ($candidate -and $Signals[$candidate.Version]) { [int]$Signals[$candidate.Version].Copies } else { 0 }
+    [pscustomobject]@{ Candidate = $candidate; Passes = $passes; Copies = $copies; Blocked = $blocked; Spike = $(if ($blocked) { "$($Signals[$blocked.Version].ErrorSpike)" } else { "" }) }
+}
+
+# Decision 2: the one place texts are joined (the collected release and the hotfix). Each body once, in the order given;
+# the re-read line comes out of each and goes once at the end when any had it; "Small fixes and improvements." goes when
+# another text is there. Returns Text and Reread.
+function Join-ReleaseTexts([string[]]$Bodies) {
+    $reLine = '(?m)^(- )?After this update, Pathfinder re-reads your logs once\..*$'
+    $small = "Small fixes and improvements."
+    $all = @($Bodies | Where-Object { $_ })
+    $reread = [bool](@($all | Where-Object { $_ -match $reLine }).Count)
+    $parts = @($all | ForEach-Object { ([regex]::Replace($_, $reLine, '')).Trim() } | Where-Object { $_ })
+    $others = @($parts | Where-Object { $_ -ne $small })
+    if ($others.Count) { $parts = $others }
+    $text = if ($parts.Count) { $parts -join "`n`n" } else { $small }
+    if ($reread) { $text += "$(if (($text -split "`n")[-1] -match '^- ') { "`n" } else { "`n`n" })- After this update, Pathfinder re-reads your logs once. It takes a few minutes, and History fills back in when it's done." }
+    [pscustomobject]@{ Text = $text; Reread = $reread }
+}
+
+# The text of a collected release from its betas (oldest first): a major's text first (x.0.0, from its number: beta notes
+# keep no bump), then the others oldest first. Text, Reread, Job (any carried beta asked) and JobFrom (the newest that did:
+# the NAS job's current code is its build).
+function Get-CollectedText($Betas) {
+    $all = @($Betas)
+    $isMajor = { $v = [version]($_.Version -replace '-.*', ''); $v.Major -ge 1 -and $v.Minor -eq 0 -and $v.Build -eq 0 }
+    $ordered = @($all | Where-Object $isMajor) + @($all | Where-Object { -not (& $isMajor) })
+    $joined = Join-ReleaseTexts @($ordered | ForEach-Object Body)
+    $jobs = @($all | Where-Object Job)
+    [pscustomobject]@{ Text = $joined.Text; Reread = $joined.Reread; Job = [bool]$jobs.Count; JobFrom = $(if ($jobs.Count) { $jobs[-1].Version } else { "" }) }
 }
 
 # One read-only query against the production database (D1), from site\, which has the cf tool and is already signed in.
@@ -139,15 +215,17 @@ function Get-PendingNotes([string]$Root) {
         if (-not $meta.title) { throw "$($f.Name): needs a title." }
         $player = $meta.player -ne "false"
         if (-not $body -and $player) { throw "$($f.Name): has no text for players." }
+        $bump = "$($meta.bump)".ToLower()
+        if ($bump -and $bump -notin @("patch", "minor", "major")) { throw "$($f.Name): bump: $($meta.bump) is not a bump the ship knows (patch, minor or major)." }
         [pscustomobject]@{
             File = $f.FullName; Name = $f.BaseName; Title = $meta.title; Body = $body; Player = $player
-            Reread = $meta.reread -eq "true"; Job = $meta.job -eq "true"; Minor = $meta.bump -eq "minor"; Hotfix = $meta.hotfix -eq "true"
+            Reread = $meta.reread -eq "true"; Job = $meta.job -eq "true"; Minor = $bump -eq "minor"; Major = $bump -eq "major"; Hotfix = $meta.hotfix -eq "true"
         }
     }
 }
 
-# The release text from the waiting notes (docs\specs\ship-notes-wording.md): the player's notes' bodies, a bump: minor
-# note first, a line "- No re-read." dropped, and the one re-read line when any note re-reads (in the last list when the
+# The release text from the waiting notes (docs\specs\ship-notes-wording.md): the player's notes' bodies, a bump: major
+# note first, then a bump: minor one, a line "- No re-read." dropped, and the one re-read line when any note re-reads (in the last list when the
 # text ends with one). With only player: false notes: "Small fixes and improvements." tools\check.ps1 "release text" has
 # the cases. The re-read sentence is also in the app's notices.js (check.ps1 keeps the two equal).
 function Format-ReleaseText($Notes) {
@@ -156,10 +234,10 @@ function Format-ReleaseText($Notes) {
         if (-not $n.Player) { continue }
         $kept = @(($n.Body -split "`n") | Where-Object { $_.Trim() -ne "- No re-read." })
         $b = ($kept -join "`n").Trim()
-        if ($b) { [pscustomobject]@{ Body = $b; Minor = [bool]$n.Minor } }
+        if ($b) { [pscustomobject]@{ Body = $b; Minor = [bool]$n.Minor; Major = [bool]$n.Major } }
     }
     $bodies = @($bodies)
-    $ordered = @($bodies | Where-Object { $_.Minor }) + @($bodies | Where-Object { -not $_.Minor })
+    $ordered = @($bodies | Where-Object { $_.Major }) + @($bodies | Where-Object { $_.Minor -and -not $_.Major }) + @($bodies | Where-Object { -not $_.Minor -and -not $_.Major })
     $text = if ($ordered.Count) { ($ordered | ForEach-Object Body) -join "`n`n" } else { "Small fixes and improvements." }
     if (@($all | Where-Object { $_.Reread }).Count) {
         $sep = if (($text -split "`n")[-1] -match '^- ') { "`n" } else { "`n`n" }

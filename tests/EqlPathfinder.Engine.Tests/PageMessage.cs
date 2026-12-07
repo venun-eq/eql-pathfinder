@@ -187,6 +187,7 @@ internal static class PageMessage
     /// </summary>
     private static async Task<Built> Build(bool countsSet)
     {
+        using var routesOff = RouteSwitch.Try(false);   // the fixture is the player as before routes were for everyone: tests that want routes ask for them (WithRoute)
         var dir = Path.Combine(Path.GetTempPath(), "pf-pagemessage-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var log = Path.Combine(dir, TestLog.LiveName);

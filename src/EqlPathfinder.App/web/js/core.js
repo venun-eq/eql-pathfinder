@@ -18,6 +18,16 @@ const timeWords = m => {
   const h = m / 60;
   return Number(h.toFixed(1)) < 100 ? `${h.toFixed(1)} h` : `${Math.round(h).toLocaleString("en-US")} h`;
 };
+/** Active hours as a line reads them: "4.4 active hours", and under an hour minutes, as the hero says them ("8 active min"). */
+const activeWords = h => { const t = timeWords((h ?? 0) * 60); return t.endsWith(" h") ? `${t.slice(0, -2)} active hours` : t.replace(" min", " active min"); };
+/** A stop's count as the engine sent it (its low, high and `guess`): { n: "4 to 5" | "≈ 4", unit: "run" | "runs" }; null with none. It prints the engine's numbers and adds none (docs/specs/stops-read-in-runs.md). */
+const runsOf = (low, high, guess) => low == null ? null : { n: `${guess ? "≈ " : ""}${high == null || high === low ? low : `${low} to ${high}`}`, unit: low === 1 && (high == null || high === 1) ? "run" : "runs" };
+const runsWords = (low, high, guess) => { const r = runsOf(low, high, guess); return r ? `${r.n} ${r.unit}` : null; };
+/** The faint ticks on a strip box: one between the runs of its count, those past the low count dashed (a box with no count has none). */
+const runTicks = (low, high) => {
+  const n = high ?? low;
+  return low == null || n < 2 ? "" : Array.from({ length: n - 1 }, (_, i) => `<i class="runtick${i + 1 >= low ? " dash" : ""}" style="left: ${((i + 1) / n * 100).toFixed(2)}%"></i>`).join("");   // layout: a tick between the runs of the engine's count
+};
 /** A difference as a column reads it, from the engine's word (Rates.Way): "even", "+1.5 h" (slower) or "−12 min" (quicker). */
 const wayWords = (way, m) => way === "even" ? "even" : (way === "behind" ? "+" : "−") + timeWords(m);
 /** The colour class of the engine's word: red behind, green ahead, grey even. */
@@ -75,6 +85,7 @@ function show(p, keepScroll) {
   p = MOVED[p] ?? p;
   if (GROUPS[p]) p = MOVED[store.get("tab-" + p, "")] ?? store.get("tab-" + p, GROUPS[p][0][0]);
   if (!PAGES.includes(p)) p = "home";
+  if (p !== "upgrade") upUndo = null;   // leaving Upgrades ends Undo clear
   const changed = p !== page;
   const was = page;
   page = p;
@@ -88,7 +99,7 @@ function show(p, keepScroll) {
   $$(".subtabs").forEach(el => {
     if (el.dataset.group !== g) return;
     el.innerHTML = `<div class="seggroup" role="tablist" aria-label="${esc(g)}">${tabsOf(g).map(([x, label]) =>
-      `<button role="tab" class="${x === p ? "on" : ""}" aria-selected="${x === p}" data-go="${x}">${esc(label)}</button>`).join("")}</div>`;
+      `<button role="tab" class="${x === p ? "on" : ""}" aria-selected="${x === p}" data-go="${x}">${esc(x === "campaign" && relWords() ? "Plan" : label)}</button>`).join("")}</div>`;
   });
   $$("section.page").forEach(s => s.hidden = s.id !== "page-" + p);
   if (changed || !keepScroll) $("#main").scrollTop = 0;
@@ -199,8 +210,10 @@ function render() {
 const cap = () => data.reinc?.levelCap ?? 50;
 /** The difficulties you farm for motes (Settings → How you play), in words: "D3 and D4", "D3", "none". */
 const farmWords = (diffs = data?.settings?.farmDifficulties ?? [3, 4], join = "and") => { const f = diffs.map(d => "D" + d); return f.length ? f.length === 1 ? f[0] : f.slice(0, -1).join(", ") + " " + join + " " + f.at(-1) : "no difficulty"; };
-/** Below the cap, a farmed or grouped visit is judged by levels/h too (rule 19): in the beta, as Home's verdict is. Every page that says the rule asks this. */
-const levelsToo = () => !!data?.settings?.beta;
+/** Routes are on (the one switch, settings.routes): the pages draw routes' words, not the early "mostly D4" and "your best at" ones. */
+const routesOn = () => !!data?.settings?.routes;
+/** Below the cap, a farmed or grouped visit is judged by levels/h too (rule 19): where routes are on, as Home's verdict is. Every page that says the rule asks this. */
+const levelsToo = routesOn;
 const pct = l => (l - 1) / (cap() - 1) * 100;
 /** The open relevel of the trio and race on now, as the engine says (reinc.homeNow). None at the cap, or when the loadout isn't known. */
 const activeJourney = () => {
@@ -209,6 +222,10 @@ const activeJourney = () => {
 };
 const finishedJourneys = () => (data.reinc?.journeys ?? []).filter(j => j.done).sort((a, b) => a.activeHours - b.activeHours);
 const pips = (rank, max = 3) => rank > 0 ? `<span class="gold" style="font-size: 9px; letter-spacing: 2px" title="rank ${rank}">${"●".repeat(Math.min(rank, max))}${rank > max ? "+" : ""}</span>` : "";
+/** The relevel branches' words and parts (docs/specs/relevel-words.md): where routes are on only, with the engine's answers for them. */
+const relWords = () => !!data?.settings?.routes && !!data?.reinc?.relevelWords;
+/** The penalty as a number to the player: "+≈20% XP to level" while the class it follows isn't known. */
+const xpApprox = (x, approx) => approx ? xpWords(x).replace("+", "+≈") : xpWords(x);
 /**
  * Whether your ranks are only a guess: the log has seen no reincarnation and you set no counts, so every rank is taken
  * as none. A player who turned on /log after years of play gets a plan from scratch until they set their counts.
@@ -223,14 +240,14 @@ const countsNudge = (r, lead = "", style = "") => `<div class="banner"${style ? 
 let metric = null;
 const metricNow = () => { const g = metric || data?.settings?.goal || "balanced"; return METRICS[g] ? g : "balanced"; };
 const METRICS = {
-  balanced: { sort: (a, b) => (a.cost ?? Infinity) - (b.cost ?? Infinity), show: o => o.cost == null ? "—" : `${signed(o.cost)} T5 per level`,
+  balanced: { sort: (a, b) => (a.cost ?? Infinity) - (b.cost ?? Infinity), show: o => o.cost == null ? "—" : `${signed(o.cost)} Major-eq per level`,
     help: "Levels weighed against motes: the motes you give up for each level compared with farming at the farm rate. Lower is better; below zero, the crawl earns more motes an hour than the farm rate." },
   speed: { sort: (a, b) => b.levelsPerHour - a.levelsPerHour, show: o => `${fmt(o.levelsPerHour)} Lv/h`,
     help: "Levels per active hour, nothing else: for reincarnating as fast as you can." },
-  motes: { sort: (a, b) => b.t5PerHour - a.t5PerHour, show: o => `${fmt(o.t5PerHour, 0)} T5-eq/h`,
-    help: "T5-equivalent per active hour, whatever the levels." },
-  rare: { sort: (a, b) => (b.highTierPerHour - a.highTierPerHour) || (b.t5PerHour - a.t5PerHour), show: o => `${fmt(o.highTierPerHour, 1)} above-T5 T5-eq/h`,
-    help: "T5-equivalent per hour from drops above T5 only (Greater and up, fragments included): where the big ones drop." },
+  motes: { sort: (a, b) => b.t5PerHour - a.t5PerHour, show: o => `${fmt(o.t5PerHour, 0)} Major-eq/h`,
+    help: "Major-equivalent per active hour, whatever the levels." },
+  rare: { sort: (a, b) => (b.highTierPerHour - a.highTierPerHour) || (b.t5PerHour - a.t5PerHour), show: o => `${fmt(o.highTierPerHour, 1)} Major-eq/h above Major`,
+    help: "Major-equivalent per hour from drops above Major only (Greater and up, fragments included): where the big ones drop." },
 };
 const GOAL_NAMES = { balanced: "Levels and motes", speed: "Fastest leveling", motes: "Most motes", rare: "Rare drops" };
 // ---- The farm rate: what an hour at the cap is worth in motes. Ask's "Count motes too", Every place's ranking and the hours
@@ -260,7 +277,7 @@ function farmFrom() {
 const FARM_CHANGE = `<button class="link" data-go="settings" data-anchor="farmRateSetting">Change it in Settings →</button>`;
 /** The farm rate in use and where it's from, with the link to change it (Ask, Upgrades). */
 const farmRateNote = (lead = "Farm rate") => data?.reinc?.farmSource
-  ? `${lead} <b style="color: var(--text)">${fmt(data.reinc.farmRate, 0)} T5-eq/h</b>${infoTip("farmRate")}, ${farmFrom()}. ${FARM_CHANGE}` : "";
+  ? `${lead} <b style="color: var(--text)">${fmt(data.reinc.farmRate, 0)} Major-eq/h</b>${infoTip("farmRate")}, ${farmFrom()}. ${FARM_CHANGE}` : "";
 /** A farm number: whole from 1 up, one decimal under 1, "under 0.1" under 0.05 (never a 0 that reads as a fact). */
 const farmNum = v => v == null || isNaN(v) ? "" : v < 0.05 ? "under 0.1" : v < 0.95 ? Number(v).toFixed(1) : Number(v).toFixed(0);
 /** The farm rate, where it's from, and your farming before and since the patch (Every place, Settings). */
@@ -272,7 +289,7 @@ function farmLine(link) {
     kind !== "best" && f.best != null ? `best ${esc(f.bestZone)} ${farmNum(f.best)}` : ""].filter(Boolean) : [];
   const since = mine.length ? ` Your farming at ${farmWords(farmCounted())} since the patch: ${mine.join(", ")}.` : "";
   const before = f?.preCrawls ? ` Before it: typical ${farmNum(f.preUsual)}` + (f.preBest != null ? `, best ${esc(f.preBestZone)} ${farmNum(f.preBest)}` : "") + "." : "";
-  return `Farm rate <b style="color: var(--text)">${fmt(r.farmRate, 0)} T5-eq/h</b>, ${farmFrom()}.${since}${before}${link ? " " + FARM_CHANGE : ""}`;
+  return `Farm rate <b style="color: var(--text)">${fmt(r.farmRate, 0)} Major-eq/h</b>, ${farmFrom()}.${since}${before}${link ? " " + FARM_CHANGE : ""}`;
 }
 function ranked(opts) {
   const m = METRICS[metricNow()];
@@ -298,17 +315,17 @@ const INFO = {
     body: "<p>How many motes one fragment does the work of. Fragments condense 2:1 like motes but give more points the higher the item, so it's set by where your last fragment lands:</p>",
     table: { head: ["Your last fragment goes on", "Worth"], rows: [["Gear +4 or lower", "1.6 motes"], ["Spells", "2.0"], ["Gear +6 → +7", "2.29"],
       ["Gear +7 → +8", "2.75"], ["Gear +8 → +9", "3.56", "recommended"], ["Gear +9 → +10", "4.5"]] },
-    foot: "<p>Not sure? Keep Recommended: take gear to +9 with motes and fragments, and save Void-Touched Potentials for +9 → +10. This only changes how loot counts in T5-eq.</p>",
+    foot: "<p>Not sure? Keep Recommended: take gear to +9 with motes and fragments, and save Void-Touched Potentials for +9 → +10. This only changes how loot counts in Major-eq.</p>",
     help: "help-fragment",
   },
   t5eq: {
-    title: "T5-eq", q: "What's T5-eq?",
-    body: "<p>T5-equivalent: every mote on one scale. A Major mote (tier 5) is 1, and each tier is worth twice the one below: Greater 2, Superior 4, up to Infinite 32.</p><p>It's also how many Majors make one by condensing. Fragments count at the value you pick in Settings → What's a fragment worth?</p>",
+    title: "Major-eq", q: "What's Major-eq?",
+    body: "<p>Major-equivalent: every mote and fragment you loot, counted as the Major motes it's worth. A Major mote is 1, and each tier is worth twice the one below: Greater 2, Superior 4, up to Infinite 32.</p><p>It's also how many Major motes make one by condensing. Fragments count at the value you pick in Settings → What's a fragment worth?</p>",
     help: "help-motes",
   },
   farmRate: {
     title: "Farm rate", q: "What's the farm rate?",
-    get body() { return `<p>What an hour of farming at the cap earns, in T5-eq. Ask weighs levels against it, and Upgrades turns what's left to farm into hours with it.</p><p>It's your best or typical farm at the cap since the ${farmPatch()} patch, from your crawls at ${farmCounted().length ? farmWords(farmCounted()) : "the difficulties you farm for motes (none ticked, in Settings → How you play)"}${farmCounted().length ? `: the ${farmCounted().length === 1 ? "difficulty" : "difficulties"} you farm for motes, in Settings → How you play` : ""}. It takes ${farmNeeds()} of those crawls with a rate (${rateFromKills() ?? "enough"} kills, or a finished crawl). Until then it's the rate you set in Settings, or 50.</p>`; },
+    get body() { return `<p>What an hour of farming at the cap earns, in Major-eq. Ask weighs levels against it, and Upgrades turns what's left to farm into hours with it.</p><p>It's your best or typical farm at the cap since the ${farmPatch()} patch, from your crawls at ${farmCounted().length ? farmWords(farmCounted()) : "the difficulties you farm for motes (none ticked, in Settings → How you play)"}${farmCounted().length ? `: the ${farmCounted().length === 1 ? "difficulty" : "difficulties"} you farm for motes, in Settings → How you play` : ""}. It takes ${farmNeeds()} of those crawls with a rate (${rateFromKills() ?? "enough"} kills, or a finished crawl). Until then it's the rate you set in Settings, or 50.</p>`; },
     help: "help-farm",
   },
   xp: {
@@ -320,9 +337,19 @@ const INFO = {
     title: "Your usual", q: "What is my usual?",
     body: "<p>Each stretch of levels is compared with your usual there, at the difficulty you played it. Your usual is the middle of your visits at those levels (any of your trios, at this trio's XP); where you have few, players who share fill in.</p>",
   },
+  raceByLevels: {
+    title: "How typical is built", q: "How is typical built?",
+    body: "<p>A WAR 1→10 counts at 1–10. A 10→50 counts from 10. One still going counts for the levels it has finished. Each level's usual is the middle of your last 10 relevels since the 11-10 patch that played it the same way (solo or grouped, at the same difficulty: D0, D1 and D2 count as one), each re-figured to this relevel's XP to level at that level. A range's usual adds its levels.</p><p>Where under 3 of your relevels played a level that way, the line breaks and those levels count for neither ahead nor behind. D3 races only D3: it levels slower than D0–D2 and faster than D4.</p><p>Your best is one real relevel: the fastest that played every level from this one's first at the same difficulty (D0 to D2 count as one), timed from its own first level here. It's never pieced together from several.</p>",
+    help: "help-pace",
+  },
+  runCount: { title: "Where this count comes from", q: "Where does this count come from?", body: "" },   // the engine's text (a stop's countInfo) is passed as the (i)'s extra
   tryPlaces: {
     title: "A try", q: "What is a try?",
     body: "<p>Now and then your route puts in a place with under 3 visits (yours and players who share), to learn if it beats the places you know. At most one a relevel; on Fastest only when it costs 5 min or less. Its time is a rough guess until you've played it.</p>",
+  },
+  trioPlace: {
+    title: "Why ≈", q: "Why does Pathfinder mark this number ≈?",
+    body: "<p>Each class keeps its own XP, and the bar is the lowest of the three, as the game's is.</p>",
   },
   capLeg: {
     title: "To fill the bar", q: "How is the time to fill the bar worked out?",
@@ -357,6 +384,10 @@ const INFO = {
   capDeadline: {
     title: "How many runs fit before the new cap?", q: "How many runs fit before the new cap?",
     body: "",   // campDeadlineLine passes the whole text
+  },
+  levelHours: {
+    title: "Where the hours come from", q: "Where do these hours come from?",
+    body: "",   // campLevelingTab passes the whole text
   },
   cheapest: {
     title: "Cheapest path", q: "What's the cheapest path?",
@@ -398,7 +429,7 @@ const INFO = {
   },
   vtp: {
     title: "Void-Touched Potential", q: "Where's a Void-Touched Potential best used?",
-    body: "<p>A VTP adds one whole tier, whatever that tier costs. So it saves the most on the costliest: +9 → +10 is 512 points, about 1,640 Majors' worth of Infinite motes.</p><p>Take gear to +9 with motes and fragments, and keep VTPs for +9 → +10.</p>",
+    body: "<p>A VTP adds one whole tier, whatever that tier costs. So it saves the most on the costliest: +9 → +10 is 512 points, about 1,640 Major-eq in Infinite motes.</p><p>Take gear to +9 with motes and fragments, and keep VTPs for +9 → +10.</p>",
     help: "help-fragment",
   },
 };
@@ -502,15 +533,16 @@ const capFillNames = cf => ({ cap: cf.cap, next: cf.cap + 1, day: cf.day?.slice(
 /** The engine says this player has not bought the next cap's expansion (capFill.owning): its words never read `day`, which is null for them. */
 const capNotOwned = cf => cf?.owning === "NotOwned";
 /** "then fill 50's bar before 12-08" or "then reincarnate at the ding"; "" when Campaign plays the trio later, or there is no plan. */
-function capFillThen(cf, short = false) {
+function capFillThen(cf, short = false, noneFit = false) {
   if (!cf || !["levelsOn", "next"].includes(cf.plan) || capNotOwned(cf) && cf.plan === "levelsOn") return "";   // a non-buyer's trio that levels on has nothing to fill before a day
   const n = capFillNames(cf);
+  if (cf.plan === "levelsOn" && noneFit) return "";   // the engine's count says no run reaches it before the day
   return cf.plan === "next" ? (short ? "then reincarnate" : "then reincarnate at the ding") : short ? `then fill ${n.cap}'s bar` : `then fill ${n.cap}'s bar before ${n.day}`;
 }
 /** The hover for it: the trio's classes as "RNG / ENC / BST". */
 function capFillThenTip(cf, classes) {
   if (!cf) return "";
   const n = capFillNames(cf), trio = classes.join(" / ");
-  return cf.plan === "next" ? "Your campaign's next run reincarnates this trio: XP past the ding is lost."
-    : `Your campaign doesn't reincarnate ${trio} again: XP past the ding carries into ${n.next} when ${n.name} opens on ${n.day}.`;
+  return cf.plan === "next" ? (relWords() ? "Your plan reincarnates this trio next: XP past the ding is lost." : "Your campaign's next run reincarnates this trio: XP past the ding is lost.")
+    : `Your ${relWords() ? "plan" : "campaign"} doesn't reincarnate ${trio} again: XP past the ding carries into ${n.next} when ${n.name} opens on ${n.day}.`;
 }

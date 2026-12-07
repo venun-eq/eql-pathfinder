@@ -11,8 +11,8 @@ function howYouLevelRow() {
   const r = data.route;
   if (!r) return "";
   const saved = r.savedChoice ?? r.choice, f = r.fromHere;
-  const opts = [["likeYouPlay", "Like you play"], ["mostMotes", "Most motes"], ["balanced", "Balanced"], ["fastest", "Fastest"], ...(r.world ? [["seeTheWorld", "See the world"]] : []), ...(saved === "row" ? [["row", `Yours: ${r.savedName}`]] : [])];
-  const trade = [...(r.choices ?? []), ...(r.world ? [r.world] : [])].filter(c => c.choice !== "likeYouPlay").map(c => `${ROUTE_WORDS[c.choice]} ${fmt(c.hours)} h, ${Math.round(c.t5)} T5-eq`).join(" · ");
+  const opts = [["fastest", "Fastest"], ["balanced", "Balanced"], ["mostMotes", "Most motes"], ["likeYouPlay", "Like you play"], ...(r.world ? [["seeTheWorld", "See the world"]] : []), ...(saved === "row" ? [["row", `Yours: ${r.savedName}`]] : [])];
+  const trade = [...(r.choices ?? []), ...(r.like ? [r.like] : []), ...(r.world ? [r.world] : [])].map(c => `${ROUTE_WORDS[c.choice]} ${fmt(c.hours)} h, ${Math.round(c.t5)} Major-eq${c.choice === "likeYouPlay" && c.price ? ` (${c.price} over Fastest)` : ""}`).join(" · ");
   return `<div class="setrow"><div><div>How you level</div>
       <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">${r.rank > 0 ? `At +${r.xpExtra}% XP: ` : ""}${trade ? esc(trade) + ". " : ""}Pin dungeons in Ask.</div></div>
       <div class="seggroup" role="group" aria-label="How you level">${opts.map(([v, t]) => { const on = v === saved;
@@ -67,13 +67,13 @@ function renderSettings() {
           : s.updateCheck === "failed"
             ? updateRow("failed", "Couldn't check for updates", "The update site didn't answer. Pathfinder tries again by itself in 3 hours.", '<button class="btn" data-action="checkUpdates">Try again</button>', true)
             : updateRow("idle", "Pathfinder checks for updates by itself", "Shortly after it starts and every 3 hours.", '<button class="btn" data-action="checkUpdates">Check now</button>');
-  // Difficulties farmed for motes (judged by T5-eq/h; others by levels/h). Verdicts fade until refreshed.
+  // Difficulties farmed for motes (judged by Major-eq/h; others by levels/h). Verdicts fade until refreshed.
   const farmed = s.farmDifficulties ?? [3, 4];
   $("#settingsBody").innerHTML = `
     <section class="card" id="howYouPlay" style="grid-column: 1 / -1"><div class="h">How you play</div>
       ${howYouLevelRow()}
       <div class="setrow"><div><div>Which difficulties do you farm for motes?</div>
-        <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">${levelsToo() ? `Below ${cap()}, every visit is judged by levels per hour; at these difficulties, in grouped play and in instances you never finished, by T5-eq per hour too. At ${cap()}, by T5-eq per hour alone. To rank places your own way, use Ask.` : `Pathfinder judges a visit at these by T5-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at ${cap()} are always judged by T5-eq per hour. To rank places your own way, use Ask.`}</div></div>
+        <div class="dim" style="font-size: 12px; line-height: 1.5; max-width: 640px">${levelsToo() ? `Below ${cap()}, every visit is judged by levels per hour; at these difficulties, in grouped play and in instances you never finished, by Major-eq per hour too. At ${cap()}, by Major-eq per hour alone. To rank places your own way, use Ask.` : `Pathfinder judges a visit at these by Major-eq per hour against your usual there, and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at ${cap()} are always judged by Major-eq per hour. To rank places your own way, use Ask.`}</div></div>
         <div class="seggroup" role="group" aria-label="Difficulties you farm for motes">${[0, 1, 2, 3, 4].map(d => { const on = farmed.includes(d);
           return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-farm-diff="${d}">${on ? "✓ " : ""}D${d}</button>`; }).join("")}</div></div>
       ${kunarkRow()}
@@ -93,9 +93,9 @@ function renderSettings() {
         "What a level costs is measured against this: the motes you'd farm in the same time at the cap. Ask and Upgrades use it too.")}
       <div class="dim${farmWaiting ? " stale" : ""}" style="font-size: 12px; line-height: 1.5; padding-bottom: 8px">${farmLine()}${data.reinc?.farmSource?.kind === "default" ? " Pick Set it to use your own." : ""}</div>
       ${(s.farmRateMode ?? "best") === "manual" ? `<div class="setrow"><div><div>Your farm rate</div>${(data.reinc?.farm?.crawls ?? 0) >= (data.reinc?.farmSource?.needs ?? Infinity) ? "" : `<div class="dim" style="font-size: 12px">Also used until ${farmNeeds()} of your ${farmWords(farmCounted())} crawls at ${cap()} since the patch have a rate.</div>`}</div>
-        <span class="muted" style="display: flex; gap: 6px; align-items: center; white-space: nowrap; flex: none"><input type="number" class="farmRate" min="1" max="500" step="1" style="width: 64px" value="${s.farmRate}" aria-label="Farm rate"> T5-eq/h</span></div>` : ""}
+        <span class="muted" style="display: flex; gap: 6px; align-items: center; white-space: nowrap; flex: none"><input type="number" class="farmRate" min="1" max="500" step="1" style="width: 64px" value="${s.farmRate}" aria-label="Farm rate"> Major-eq/h</span></div>` : ""}
       </div>
-      ${sw("sound", s.sound, "Sound on drops above T5")}
+      ${sw("sound", s.sound, "Sound on drops above Major")}
     </section>
     <section class="card"><div class="h">Updates</div>
       <div class="setrow"><div><div>Version</div></div><span class="num muted">${esc(s.version ?? "development build")}</span></div>
@@ -210,8 +210,8 @@ function overlaysCard(s) {
           ${seg(`overlay.${o.id}.opacity`, nearest(o.opacity), OVERLAY_BG.map(([v, t]) => [String(v), t]), "Background", "The text stays solid.")}
           ${o.id === "crawl" ? `${seg("overlay.crawl.size", o.options.size ?? "Compact", ["Compact", "Standard", "Detailed"], "Size", "Double-click the overlay to switch Compact and Standard.")}
             ${seg("overlay.crawl.mode", o.options.mode ?? "Auto", ["Auto", "Leveling", "Farming"], "Mode", "Auto: leveling below the cap, farming at it.")}` : ""}
-          ${o.id === "meter" ? seg("overlay.meter.clock", o.options.clock ?? "active", [["active", "Active time"], ["kill", "Kill time"]], "DPS counts",
-            "Active time: only the seconds you were fighting. Kill time: first swing to the death, feigns and waits included. The other one shows under the bars; click it there to swap.") : ""}
+          ${o.id === "meter" ? seg("overlay.meter.clock", o.options.clock ?? "active", [["active", "Fighting time"], ["kill", "Kill time"]], "DPS counts",
+            "Fighting time: only the seconds you were fighting. Kill time: first swing to the death, feigns and waits included. The other one shows under the bars; click it there to swap.") : ""}
           ${o.id === "meter" ? seg("overlay.meter.fightEnd", nearestEnd(o.options.fightEnd), FIGHT_END.map(v => [v, `${v} s`]), "A fight ends",
             "After a mob that hasn't died goes this long with nothing hitting it or you; another one with the same name after that is a new fight. Below 5 s a pause mid-fight (a DoT ticks every 6) starts cutting kills in two.") : ""}` : ""}</div>`).join("")}
     </section>`;

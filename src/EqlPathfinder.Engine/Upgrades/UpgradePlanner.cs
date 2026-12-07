@@ -33,7 +33,7 @@ public sealed record CondenseStep(MoteTier From, int Offered, LootKind Kind = Lo
 /// <param name="Condense">Condensing of motes and fragments you have, in order; farmed Majors are condensed on top of this.</param>
 /// <param name="FragmentsFromBank">Fragments of each tier taken from the bank, to put in or to condense.</param>
 /// <param name="MotesToFarm">Motes of each tier the bank can't supply: farm Majors and condense them.</param>
-/// <param name="CostT5">The value spent: motes at their T5-eq, fragments at their best other use.</param>
+/// <param name="CostT5">The value spent: motes at their Major-eq, fragments at their best other use.</param>
 /// <param name="Overshoot">Points past the goal (or the VTP tier). They carry into the next tier as progress.</param>
 /// <param name="CostByVtps">The whole cost with 0, 1, 2 … VTPs, so each VTP's worth here is the drop between neighbours.</param>
 /// <param name="Merges">Copies merged in, in order, after the item's own steps (empty when the copies are kept).</param>
@@ -45,14 +45,14 @@ public sealed record UpgradePlan(
     int EndTier, long EndProgress, IReadOnlyList<double> CostByVtps,
     IReadOnlyList<MergeStep>? Merges = null, double? CostOtherWay = null)
 {
-    /// <summary>The motes taken from the bank, at T5-eq (<see cref="MoteTiers.T5Of"/>).</summary>
+    /// <summary>The motes taken from the bank, at Major-eq (<see cref="MoteTiers.T5Of"/>).</summary>
     public double MotesFromBankT5 => MoteTiers.T5Of(MotesFromBank);
 }
 
 /// <summary>
 /// The cheapest way to raise an item or spell. The search covers every mix of owned motes and fragments plus Majors still
 /// to farm (condensed to whatever tier fits), applied in tier order, with each tier's cap and the waste of overshooting
-/// counted. Majors and the motes condensed from them cost their T5-eq; owned motes below Major are limited to what you
+/// counted. Majors and the motes condensed from them cost their Major-eq; owned motes below Major are limited to what you
 /// have because Majors can't be split down.
 /// <para>
 /// Copies to merge in are more items to put points into: a merge adds all of a copy's points plus 1, so a point costs

@@ -80,7 +80,7 @@ public class OneUsualTests
     {
         var run = Seg("Kedge Keep D1", earlier: false);
         var p = RunPace.For(run, Many(4, () => Seg("Kedge Keep D1", t5: 15)));
-        Assert.Equal(60, p.UsualT5PerHour!.Value, 3);     // the same runs' T5-eq/h, not another baseline
+        Assert.Equal(60, p.UsualT5PerHour!.Value, 3);     // the same runs' Major-eq/h, not another baseline
         var f = FarmPace.For(Seg(earlier: false, t5: 30), Many(4, () => Seg(t5: 10, kills: 45)), Default, 50);
         Assert.Equal(3, f.UsualKillsPerMinute!.Value, 3);
         Assert.Equal(1, f.Rank);                          // 120 against four visits at 40

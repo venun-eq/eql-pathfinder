@@ -134,4 +134,29 @@ public class NextRankingTests
         var o = NextRanking.Leveling(d, 40, 50, motes: false, farmRate: 100, xp: 1, lastLabel: "", stops: [("Kedge Keep D2", 40, null), ("Kedge Keep D3", 41, null)]);
         Assert.Equal("Kedge Keep D2", o[0].Label);
     }
+
+    [Fact]
+    public void OnARouteOnlyTheRoutesOwnStopsAreOffered()
+    {
+        // A player on Fastest saw "Kedge D0 then Kedge D4 then Fear D0" while Home and Ask had no Kedge D4: the overlay draws
+        // each option as a "then" leg, so a runner-up place between the route's stops reads as a stop of the route.
+        var d = Data(Visits("Kedge Keep D1", 40, 10, 0), Visits("Kedge Keep D2", 40, 30, 0), Visits("Kedge Keep D3", 41, 60, 0));
+        var o = NextRanking.Leveling(d, 40, 50, motes: false, farmRate: 100, xp: 1, lastLabel: "", stops: [("Kedge Keep D2", 40, null), ("Kedge Keep D3", 41, null)]);
+        Assert.Equal(["Kedge Keep D2", "Kedge Keep D3"], o.Select(x => x.Label));
+        Assert.Equal(41, o[1].FromLevel);
+    }
+
+    [Fact]
+    public void OnARouteAStopNewToYouIsStillItsLegWithItsNote()
+    {
+        // See the world: the first stop has no visit of yours, so Ask's tables have no row for it. It is still the route's
+        // first leg (a leg draws no number), with the route answer's note, and no other place takes its slot.
+        var d = Data(Visits("Kedge Keep D1", 40, 10, 0), Visits("Kedge Keep D3", 41, 60, 0));
+        var o = NextRanking.Leveling(d, 40, 50, motes: false, farmRate: 100, xp: 1, lastLabel: "",
+            stops: [("Kedge Keep D4", 40, "new to you · to 41"), ("Kedge Keep D3", 41, null)]);
+        Assert.Equal(["Kedge Keep D4", "Kedge Keep D3"], o.Select(x => x.Label));
+        Assert.Equal("new to you · to 41", o[0].Note);
+        Assert.Null(o[0].FromLevel);
+        Assert.Equal(41, o[1].FromLevel);
+    }
 }

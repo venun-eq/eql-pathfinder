@@ -21,7 +21,7 @@ let upReq = (() => {
 const upTier = t => upReq.target === "spell" ? `tier ${t}` : `+${t}`;
 const tierPts = t => 2 ** t;
 const n0 = v => Math.round(v).toLocaleString();
-const atRate = t5 => { const r = data?.reinc?.farmRate; return r > 0 && t5 > 0 ? `≈ ${timeWords(t5 / r * 60)} at ${fmt(r, 0)} T5-eq/h` : ""; };
+const atRate = t5 => { const r = data?.reinc?.farmRate; return r > 0 && t5 > 0 ? `≈ ${timeWords(t5 / r * 60)} at ${fmt(r, 0)} Major-eq/h` : ""; };
 const cumPts = (t, p) => tierPts(t) - 1 + p;
 
 /** The row the other copies merge into: the one with the most points (the first, on a tie). */
@@ -32,6 +32,10 @@ function upMainRow() {
 }
 /** Which row each of the plan's copies is: the request's copy l is row upSent[l - 1]. */
 let upSent = [];
+// Undo clear: the request as it was before Clear. Only the page staying open keeps it (core.js show() drops it on leaving).
+let upUndo = null, upKeepUndo = false;
+const UP_KEYS = ["item", "tier", "progress", "goal", "vtps", "gear"];
+const upIsFirstOpen = () => UP_KEYS.every(k => JSON.stringify(upReq[k]) === JSON.stringify(UP_DEFAULT[k]));
 
 function requestUpgrade(now) {
   clearTimeout(upTimer);
@@ -44,6 +48,7 @@ function requestUpgrade(now) {
 
 /** Applies the changes and keeps everything in range. rows: false when only a number in the copies list changed (it isn't redrawn under your typing). */
 function setUp(changes, rows = true) {
+  if (!upKeepUndo) upUndo = null;   // the first change after Clear ends its Undo
   Object.assign(upReq, changes);
   const clampRow = r => {
     r.tier = Math.max(0, Math.min(10, r.tier | 0));
@@ -71,6 +76,9 @@ const tierOpts = (from, sel, label = upTier) => Array.from({ length: 11 - from }
 function syncUpForm(rows = true) {
   const spell = upReq.target === "spell";
   $$("#upTarget button").forEach(b => b.classList.toggle("on", b.dataset.v === upReq.target));
+  const clear = $("#upClear");
+  clear.hidden = !upUndo && upIsFirstOpen();
+  clear.textContent = upUndo ? "Undo clear" : "Clear";
   $("#upItemRow").hidden = spell;
   $("#upSpellNow").hidden = !spell;
   $("#upCopies").hidden = spell;
@@ -281,9 +289,9 @@ function renderUpPlan() {
   const vtpSave = v + 1 < c.length ? c[v] - c[v + 1] : null;
   const tile = (val, k, sub) => `<div class="stat"><div class="v num">${val}</div><div class="k">${k}</div>${sub ? `<div class="dim" style="font-size: 11.5px">${sub}</div>` : ""}</div>`;
   const tiles = [
-    tile(`${n0(p.costT5)} <span style="font-size: 13px; font-weight: 500" class="muted">T5-eq</span>${infoTip("t5eq")}`, "Cost", "motes at T5-eq, fragments at their best other use"),
-    tile(n0(bankMoteT5) + (bankFrags ? ` <span style="font-size: 13px; font-weight: 500" class="gold">+ ${bankFrags} frag</span>` : ""), "From your bank", "T5-eq of motes"),
-    tile(`<span class="${p.farmT5 > 0 ? "warn" : "good"}">${n0(p.farmT5)}</span>`, "Still to farm (T5-eq)", atRate(p.farmT5) || (p.farmT5 > 0 ? "" : "your bank covers it")),
+    tile(`${n0(p.costT5)} <span style="font-size: 13px; font-weight: 500" class="muted">Major-eq</span>${infoTip("t5eq")}`, "Cost", "motes at their Major-eq, fragments at their best other use"),
+    tile(n0(bankMoteT5) + (bankFrags ? ` <span style="font-size: 13px; font-weight: 500" class="gold">+ ${bankFrags} frag</span>` : ""), "From your bank", "Major-eq of motes"),
+    tile(`<span class="${p.farmT5 > 0 ? "warn" : "good"}">${n0(p.farmT5)}</span>`, "Still to farm (Major-eq)", atRate(p.farmT5) || (p.farmT5 > 0 ? "" : "your bank covers it")),
   ];
   if (vtpSave != null && vtpSave > 0) tiles.push(tile(n0(vtpSave), v ? "Another VTP saves" : "A VTP here saves", atRate(vtpSave)));
   const merges = p.merges ?? [];
@@ -317,7 +325,7 @@ function renderUpPlan() {
   const motes = (n, r) => `${n.toLocaleString()} ${TIERS[r]}`;
   const gets = [];
   const farm = p.motesToFarm.map((n, r) => [n, r]).filter(([n, r]) => r && n > 0);
-  if (farm.length) gets.push(`<div class="getrow"><span class="gk">Farm</span><span><b>${n0(p.farmT5)} Majors</b>${atRate(p.farmT5) ? ` <span class="dim">${atRate(p.farmT5)}</span>` : ""}</span></div>`);
+  if (farm.length) gets.push(`<div class="getrow"><span class="gk">Farm</span><span><b>${n0(p.farmT5)} Major-eq</b>${atRate(p.farmT5) ? ` <span class="dim">${atRate(p.farmT5)}</span>` : ""}</span></div>`);
   if (p.condense.length) gets.push(`<div class="getrow"><span class="gk">Condense</span><span>at Constructed Potential, in this order: ${p.condense.map(x => {
     const r = TIERS.indexOf(x.from);
     // e.g. "50 Major motes → 25 Greater", "32 Fragments of Major → 16 of Greater"
@@ -383,7 +391,7 @@ function renderUpPlan() {
     <div class="between"><span class="h">${name}: ${upTier(p.fromTier)} → ${upTier(p.goal)}</span>
       <span class="dim num">${p.pointsNeeded.toLocaleString()} points${v ? ` + ${plural(v, "VTP")}` : ""}</span></div>
     <div class="tiles" style="margin: 12px 0 6px">${tiles.join("")}</div>
-    ${tiles.join("").includes("T5-eq/h") ? `<div class="dim" style="font-size: 12px; line-height: 1.45; margin-bottom: 6px">${farmRateNote("The hours are at")}</div>` : ""}
+    ${tiles.join("").includes("Major-eq/h") ? `<div class="dim" style="font-size: 12px; line-height: 1.45; margin-bottom: 6px">${farmRateNote("The hours are at")}</div>` : ""}
     ${used.size ? `<div class="upsec"><div class="uph">What it takes</div><div class="uchips">${usedChips.join("")}</div>${gets.join("")}</div>` : ""}
     <div class="upsec"><div class="uph">The path</div>
       <div class="uptrack" style="--tick: ${100 / span}%"><div></div><div class="axis">${ticks}</div><div></div>${lanes.map(laneBar).join("")}${mergedBar}</div>
@@ -406,7 +414,7 @@ function renderUpBank() {
       <td><input type="number" min="0" step="1" data-bank="motes" data-r="${r}" value="${b.motes[r]}" aria-label="${TIERS[r]} motes"></td>
       <td><input type="number" min="0" step="1" data-bank="fragments" data-r="${r}" value="${b.fragments[r]}" aria-label="Fragments of ${TIERS[r]}"></td></tr>`);
   el.innerHTML = `
-    <div class="between"><span class="h">Your motes</span><span class="dim num">${n0(t5)} T5-eq in motes</span></div>
+    <div class="between"><span class="h">Your motes</span><span class="dim num">${n0(t5)} Major-eq in motes</span></div>
     <div class="sub" style="margin: 4px 0 10px">${b.enteredAt
       ? `Entered ${dt(b.enteredAt)}${looted || offered ? ` · since then ${looted.toLocaleString()} looted${offered ? `, ${offered.toLocaleString()} condensed` : ""}, already added in` : ""}`
       : "Type what your currency window shows, then save."}</div>
@@ -425,6 +433,17 @@ function saveBank() {
   post("upgradeBank", { value: { motes: read("motes"), fragments: read("fragments"), vtps }, request: upReq });
 }
 
+/** Clear empties the plan (not the counts, not the toggle) and keeps what was there for Undo clear; the cleared request is UP_DEFAULT. */
+function upClearOrUndo() {
+  const before = upUndo ? null : structuredClone(upReq);
+  upKeepUndo = true;
+  try { setUp(upUndo ? upUndo : { ...structuredClone(UP_DEFAULT), target: upReq.target, invTime: undefined }); } finally { upKeepUndo = false; }
+  upUndo = before;
+  syncUpForm();
+  $("#upItem").value = upReq.item;   // the box keeps its text while it has focus, so say it here
+  $(upReq.target === "spell" ? "#upTierSel" : "#upItem").focus();
+}
+
 /** A change to copy row i: the rows are copied so a half-typed number never edits the saved request in place. */
 function setUpRow(i, change, rows) {
   const gear = upReq.gear.map((r, j) => j === i ? { ...r, ...change } : r);
@@ -434,6 +453,7 @@ function setUpRow(i, change, rows) {
 $("#page-upgrade").addEventListener("click", e => {
   const seg = e.target.closest("#upTarget button");
   if (seg) { setUp({ target: seg.dataset.v }); return; }
+  if (e.target.closest("#upClear")) { upClearOrUndo(); return; }
   if (e.target.closest("#upAddCopy")) { setUp({ gear: [...upReq.gear, { ...UP_ROW, tier: upReq.gear.at(-1)?.tier ?? 0 }] }); return; }
   const del = e.target.closest("[data-del]");
   if (del) { setUp({ gear: upReq.gear.filter((r, j) => j !== +del.dataset.del) }); return; }

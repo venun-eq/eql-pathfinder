@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Relevels: trio first or class first</title>
+<style>
+  body { margin: 0; background: #0f1318; color: #e7e9ec; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1360px; margin: 0 auto; padding: 28px 32px 90px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .intro { color: #aab1ba; max-width: 1040px; }
+  .intro b { color: #e7e9ec; }
+  section.choice { background: #171c23; border: 1px solid #262d36; border-radius: 12px; padding: 20px 22px; margin-top: 22px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .why { color: #aab1ba; margin: 0 0 12px; max-width: 1080px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; }
+  label.opt { display: flex; flex-direction: column; border: 1px solid #2c343e; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  label.opt:has(input:checked) { border-color: #d9b46a; background: #2a2417; }
+  label.opt b { font-weight: 650; }
+  .pick { color: #d9b46a; font-size: 12.5px; margin-left: 6px; white-space: nowrap; }
+  .cost { color: #aab1ba; display: block; margin-top: 6px; font-size: 14px; }
+  .cmp { color: #8fb3e0; display: block; margin-top: 6px; font-size: 13.5px; }
+  .cmp::before { content: "Later, against sharers: "; color: #8a929c; }
+  dl.qa { margin: 8px 0 0; font-size: 13.5px; } dl.qa dt { color: #8a929c; margin-top: 6px; } dl.qa dd { margin: 0; color: #c9cfd6; }
+  label.opt img { width: 100%; margin-top: 8px; border: 1px solid #262d36; border-radius: 8px; cursor: zoom-in; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 60px; margin-top: 12px; background: #0f1318; color: #e7e9ec; border: 1px solid #2c343e; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  ul.changes { color: #c9cfd6; margin: 6px 0 0; padding-left: 20px; } ul.changes li { margin-top: 4px; }
+  table.side { border-collapse: collapse; width: 100%; font-size: 13.5px; margin-top: 14px; }
+  table.side th, table.side td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid #262d36; }
+  table.side th { color: #8a929c; font-weight: 500; width: 22%; } table.side thead th { color: #e7e9ec; font-weight: 650; }
+  table.side td { color: #c9cfd6; width: 39%; }
+  .bar { position: sticky; bottom: 0; background: #0f1318ee; border-top: 1px solid #262d36; padding: 12px 32px; display: flex; gap: 12px; align-items: center; justify-content: center; }
+  button { background: #d9b46a; color: #15120a; border: 0; border-radius: 8px; padding: 9px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+  button.plain { background: #232a33; color: #e7e9ec; }
+  #status { color: #aab1ba; }
+  pre#out { display: none; white-space: pre-wrap; background: #171c23; border: 1px solid #262d36; border-radius: 8px; padding: 12px; margin-top: 18px; }
+  .zoom { position: fixed; inset: 0; background: #000d; display: none; align-items: center; justify-content: center; cursor: zoom-out; z-index: 10; }
+  .zoom img { max-width: 96vw; max-height: 96vh; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Relevels: trio first or class first</h1>
+  <p class="intro">Your words: "CLASSES relevel. Trios are just the mechanism." Two whole designs, the same cases in both, across History's list, a row opened, Home while leveling, the race, and the planning page (Campaign today). That page keeps two parts, as you said on 12-01: <b>Reincarnations</b> (which race and classes, in what order, the AAs each earns) and <b>Leveling</b> (your class roles and the trios to level with), with one deliberate point where they meet. Each design shows that page's two parts, the meeting point, and how its leveling unit fits the planned trios. <b>The cases:</b> your example, with the helping case inside it (WAR/DRU/BRD takes HUM and BRD 1&rarr;25; CLR/ENC/SHM takes the SHM 1&rarr;10; SHD/SHM/BRD takes the SHM 10&rarr;25 while HUM and BRD help at 25, then all three climb, at 38 now); a trio leveling three classes together (MNK/SHM/MAG 1&rarr;50); case 34 (WAR/CLR/ROG, ENC/DRU/MNK and SHD/WIZ/BRD each 1&rarr;10, then WAR/DRU/BRD 10&rarr;50). Sketches with made-up numbers, drawn with the app's own styles. Question 1 is the main one; 2 and 3 matter only if you pick class first. My picks are preselected. Click a picture to see it full size; change a pick, add a note, then Save.</p>
+
+  <section class="choice" data-id="unit">
+    <h2>1. What is a relevel: a trio's leveling, or a class's climb?</h2>
+    <p class="why">Each option has two pictures: History (the list, with one row opened) and Home while leveling (with Reincarnations beside it). Under each, what you read when you ask "how fast was my BRD's relevel?" and "how fast is WAR/DRU/BRD?".</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="unit" value="trio-first"> <b>A. Trio first: a relevel is one trio's unbroken leveling</b></span>
+        <span class="cost">Today's design in this branch. Each row is a trio, named by who climbed in it (`WAR/DRU/BRD &middot; HUM, BRD 1&rarr;25`), and every number on it is that trio's. A row that won't resume says `stopped at 25`. Your example is three rows; case 34 is four; MNK/SHM/MAG is one.</span>
+        <dl class="qa">
+          <dt>How fast was my BRD's relevel?</dt><dd>Nowhere in one number. Two rows: WAR/DRU/BRD 1&rarr;25 (8.6 h) and the 25&rarr;38 inside SHD/SHM/BRD's row, which is named by the SHM. A page may not add them; the engine would have to.</dd>
+          <dt>How fast is WAR/DRU/BRD?</dt><dd>Its row: 8.6 h, 1&rarr;25, kill speed 97%, raced from 1. Every WAR/DRU/BRD row is that trio, so Fastest lines them up.</dd>
+          <dt>What's raced</dt><dd>The trio from the level it started (SHD/SHM/BRD from 10), against your usual at those levels and difficulties and your best relevel played the same way.</dd>
+          <dt>Engine</dt><dd>`TrioRelevels.Of` as built: one record per row. Nothing added.</dd>
+        </dl>
+        <span class="cmp">trio relevels by levels, the engine's record as it is. The easiest shape to match.</span>
+        <img src="opt-a-history.jpg" data-full="opt-a-history.png" alt="A: History, a row per trio">
+        <img src="opt-a-home.jpg" data-full="opt-a-home.png" alt="A: Home and Reincarnations">
+        <img src="opt-a-plan.jpg" data-full="opt-a-plan.png" alt="A: the planning page, trios to level with"></label>
+      <label class="opt"><span><input type="radio" name="unit" value="class-first" checked> <b>B. Class first: a relevel is a class's climb, carried by trios</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">Each row is a class (with the race when it climbed the same way) from its reincarnation to 50 or where it is: `HUM, BRD &middot; 1&rarr;38`. A bar under the strip names the trios that carried it; opening the row lists each trio with its own levels, hours, levels/h, verdict and XP to level. Your example is two rows (the BRD's and the SHM's: they came different ways); case 34 is three that share WAR/DRU/BRD 10&rarr;50; MNK/SHM/MAG is one row for all four.</span>
+        <dl class="qa">
+          <dt>How fast was my BRD's relevel?</dt><dd>Its row: 13.8 h from 1 to 38, +&asymp;7.4 h to 50. On Home, beside the trio: `BRD 1&rarr;38 &middot; 13.8 h`. The 3.1 h it spent helping the SHM aren't in it.</dd>
+          <dt>How fast is WAR/DRU/BRD?</dt><dd>Open the BRD's row: `WAR/DRU/BRD 1&rarr;25 &middot; 8.6 h &middot; 2.8 levels/h &middot; 12 min ahead`. A trio that carried several classes is on each of their rows; all of one trio's play in one list would need a trio filter (an idea for later).</dd>
+          <dt>What's raced</dt><dd>Question 2.</dd>
+          <dt>Engine</dt><dd>Adds a climb for each class and the race over the `TrioRelevels` records: from its last reincarnation (or where the log first saw it) to the cap or now, the records it earned in, its hours (helping left out) and its state. Worked out when shown, nothing stored; pages read its numbers and never add.</dd>
+        </dl>
+        <span class="cmp">the same trio records as A, so nothing is lost. A class's climb can be compared too ("players get a BRD to 50 in &hellip;"), across mixed trios.</span>
+        <img src="opt-b-history.jpg" data-full="opt-b-history.png" alt="B: History, a row per class climb, one opened">
+        <img src="opt-b-home.jpg" data-full="opt-b-home.png" alt="B: Home and Reincarnations">
+        <img src="opt-b-plan.jpg" data-full="opt-b-plan.png" alt="B: the planning page, climbs and the trios that carry them"></label>
+    </div>
+    <table class="side">
+      <thead><tr><th></th><th>A. Trio first</th><th>B. Class first</th></tr></thead>
+      <tr><th>History's row</th><td>`SHD/SHM/BRD &middot; SHM 10&rarr;38`</td><td>`HUM, BRD &middot; 1&rarr;38`, its trios on a bar under the strip</td></tr>
+      <tr><th>A row that ends below 50</th><td>`stopped at 25`: the trio was set down, and won't resume</td><td>Nothing to explain: a trio's part just ends; the class is `parked at 25` until any trio climbs it, the word Home's Parked list already uses for classes</td></tr>
+      <tr><th>Home while leveling</th><td>`Leveling now &middot; SHM from 10` over `SHD/SHM/BRD`</td><td>`Leveling now &middot; on SHD/SHM/BRD` over `HUM, BRD, SHM`, and each class's climb so far</td></tr>
+      <tr><th>Planning page: Leveling</th><td>Trios to level with, one line each (`SHD/SHM/BRD &middot; SHM 10&rarr;50`): a planned line and a History row are the same thing, one to one</td><td>Climbs to 50, one per class, each listing the trios that carry it; a trio that carries three climbs (SHD/SHM/BRD) is on each, and once in the trio list below them</td></tr>
+      <tr><th>Where it meets Reincarnations</th><td>A reincarnation lists the trios that level its classes; which class each one finishes is in its words</td><td>The class: a reincarnation starts each of its classes' climbs at 1, and each climb names its trios. Reincarnations' row shows those climbs' levels</td></tr>
+      <tr><th>Reincarnations beside Home</th><td>Its classes' levels, and the trio relevels they rode, by name</td><td>Each class of the reincarnation as a bar to 50, linked to its climb</td></tr>
+      <tr><th>Case 34</th><td>Four rows; the classes' 1&rarr;10s are three short rows</td><td>Three rows (HUM with WAR, DRU, BRD), each 6.5 h, sharing the 10&rarr;50</td></tr>
+      <tr><th>What it costs</th><td>The BRD's climb, the thing you said relevels, appears nowhere; it fits planned trios best, but the meeting point with reincarnations is a list to read across</td><td>A trio that carried several classes is drawn on several rows (counted once in typical); two classes climbing now are two gold rows</td></tr>
+    </table>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="race">
+    <h2>2. If class first: what Home's race and its verdict judge</h2>
+    <p class="why">Typical is built level by level from every trio's leveling either way (your 12-01 pick). The question is where the race starts and what the verdict covers while SHD/SHM/BRD is on at 38.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="race" value="the-trio-on-now" checked> <b>A. The trio on now, from where it started</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">SHD/SHM/BRD's race from 10, `24 min ahead of your usual`, against your best played this way. The classes' climbs sit above it as facts (`BRD 1&rarr;38 &middot; 13.8 h`). The verdict is about what you're doing now; one trio is one race, so SHM and BRD (and case 34's four) never ask which to race; the race-by-levels design stands as it is.</span>
+        <span class="cmp">trio against trio, by levels: the same shape as typical.</span>
+        <img src="opt-b-home.jpg" data-full="opt-b-home.png" alt="Home racing the trio on now"></label>
+      <label class="opt"><span><input type="radio" name="race" value="the-class-climb"> <b>B. The class's climb, from 1</b></span>
+        <span class="cost">The BRD's race from 1 to 50, a mark where SHD/SHM/BRD took over, `16 min ahead` over the whole climb. Reads like today's race from 1. But WAR/DRU/BRD's 1&rarr;25 sits inside a verdict nothing you do now can move; with two classes climbing that came different ways, Home races one and sends you to History for the other; and a best climb played the same way at every level rarely exists.</span>
+        <span class="cmp">climb against climb: few sharers' climbs went the same way.</span>
+        <img src="opt-b-home-climb.jpg" data-full="opt-b-home-climb.png" alt="Home racing the BRD's climb from 1"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="rows">
+    <h2>3. If class first: which classes share a row</h2>
+    <p class="why">Case 34's WAR, DRU and BRD each came 1&rarr;10 on their own trio, then climbed 10&rarr;50 together. One row each, or one for the group?</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="rows" value="a-row-per-class" checked> <b>A. A row per class; only classes that climbed exactly the same way share one</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">`ELF, MNK, SHM, MAG &middot; 1&rarr;50` is one row (one trio, the same levels); case 34 is three rows of 6.5 h, as in the History picture above. Every row's hours are one class's, the number you asked for. The shared 10&rarr;50 shows three times.</span>
+        <span class="cmp">a class's climb is one comparable unit.</span></label>
+      <label class="opt"><span><input type="radio" name="rows" value="a-row-per-finish"> <b>B. Classes that climb on together share a row, a line each</b></span>
+        <span class="cost">Case 34 is one row, `HUM, WAR, DRU, BRD &middot; 1&rarr;50 &middot; 7.3 h &middot; 4 trios`, with a line per class inside (the model page's question 8 grid); your example now is one row, `HUM, BRD, SHM`. Fewer rows, but its 7.3 h is the group's (any of them earning), a number no class has, and the row needs a rule for when classes become a group.</span>
+        <span class="cmp">groups rarely match between players.</span></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="changes">
+    <h2>What changes if you pick class first</h2>
+    <p class="why">Nothing to pick here; a note if any of it should stay as it is.</p>
+    <ul class="changes">
+      <li><b>History (this branch):</b> rows become climbs, named `HUM, BRD &middot; 1&rarr;38`, with the trios' bar under the strip and each trio's numbers when opened. `stopped at N` goes; `parked at N` is a class's. Report #44's fixes and like-for-like's `leveling now` (queue row 14) carry over. Reincarnation lines between rows stay. Clicking a trio in an opened row races it (your yes, 12-01).</li>
+      <li><b>The race (relevel-race-by-levels):</b> unchanged under question 2's pick: a race starts where the trio's leveling did, and "your best played this way" is a real trio relevel.</li>
+      <li><b>Home and the planning page (relevel-words):</b> Home's label is `Leveling now &middot; on SHD/SHM/BRD` over the climbing classes, with each class's climb under it. The planning page keeps Reincarnations and Leveling as two parts: Leveling lists climbs to 50 and the trios (from your class roles) that carry each; a reincarnation's row shows its classes' climbs, the one place the two parts meet. Reincarnations shows no leveling hours.</li>
+      <li><b>Rule 30 (design.md):</b> its 12-01 line becomes "classes relevel: History's relevel is a class's climb, carried by trios; each number a trio earned is that trio's, and is raced as that trio's".</li>
+      <li><b>The engine:</b> the per-class climb over `TrioRelevels` is built in this branch, which adds about 100k to it.</li>
+    </ul>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+  <pre id="out"></pre>
+</main>
+<div class="bar"><button id="save">Save</button><button class="plain" id="copy">Copy as text</button><span id="status"></span></div>
+<div class="zoom" id="zoom"><img alt=""></div>
+<script>
+  const KEY = "eqlpf-relevel-history-options";
+  const sections = [...document.querySelectorAll("section.choice")];
+  window.collectChoices = function () {
+    const o = {};
+    for (const s of sections) {
+      const r = s.querySelector("input:checked");
+      o[s.dataset.id] = { pick: r ? r.value : null, note: s.querySelector("textarea").value.trim() };
+    }
+    return o;
+  };
+  function restore() {
+    let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { return; }
+    if (!o) return;
+    for (const s of sections) {
+      const c = o[s.dataset.id]; if (!c) continue;
+      const r = c.pick && s.querySelector(`input[value="${c.pick}"]`); if (r) r.checked = true;
+      s.querySelector("textarea").value = c.note || "";
+    }
+    document.getElementById("status").textContent = "Your saved picks are back.";
+  }
+  function show(o) { const p = document.getElementById("out"); p.textContent = JSON.stringify(o, null, 2); p.style.display = "block"; }
+  function asText(o) {
+    return Object.entries(o).map(([id, c]) => `${id}: ${c.pick ?? "-"}${c.note ? `\n  note: ${c.note}` : ""}`).join("\n");
+  }
+  document.getElementById("save").onclick = async () => {
+    const o = window.collectChoices(), st = document.getElementById("status");
+    if (typeof window.saveChoices === "function") {
+      try { await window.saveChoices(o); st.textContent = "Saved."; } catch (e) { st.textContent = "Save failed: " + e; }
+    } else {
+      try { localStorage.setItem(KEY, JSON.stringify(o)); st.textContent = "Saved in this browser."; } catch { st.textContent = "Couldn't save here: use Copy as text."; }
+    }
+    show(o);
+  };
+  document.getElementById("copy").onclick = async () => {
+    const o = window.collectChoices(), t = asText(o); show(o);
+    try { await navigator.clipboard.writeText(t); document.getElementById("status").textContent = "Copied."; }
+    catch { document.getElementById("status").textContent = "Select the text below and copy it."; }
+  };
+  const z = document.getElementById("zoom");
+  document.querySelectorAll("label.opt img").forEach(i => i.addEventListener("click", e => {
+    e.preventDefault(); z.querySelector("img").src = i.dataset.full || i.src; z.style.display = "flex";
+  }));
+  z.onclick = () => z.style.display = "none";
+  document.addEventListener("keydown", e => { if (e.key === "Escape") z.style.display = "none"; });
+  restore();
+</script>
+</body>
+</html>

@@ -94,4 +94,15 @@ public sealed class CapDeadlineTests
         Assert.Null(CapDeadlines.Rate([], LogStart, Now));
         Assert.Null(CapDeadlines.Rate(Played, null, Now));
     }
+
+    [Fact]
+    public void OnTheBetaTheTypicalRelevelIsTheSumOfTypicalAtEveryLevelNotTheOldWholeRelevelsTypical()
+    {
+        var runs = new[] { Leveling(12, 4), Run(13, "next"), Run(14, "planned"), Run(15, "planned") };
+        var d = CapDeadlines.Of(List, Now, 50, runs, Played, LogStart, () => 5.0)!;
+        Assert.Equal(5.0, d.RunHours!.Value, 6);   // today's would say 10
+        Assert.Equal(2, d.Count);   // 10.7 h: 4 + 5 fit, 4 + 5 + 5 does not
+        // under 3 relevels at some level the beta has no unit: no count, as with no finished relevel
+        Assert.Equal("nohours", CapDeadlines.Of(List, Now, 50, runs, Played, LogStart, () => null)!.State);
+    }
 }

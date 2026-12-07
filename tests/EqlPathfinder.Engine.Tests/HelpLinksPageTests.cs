@@ -61,7 +61,7 @@ public class HelpLinksPageTests(HelpLinkPages pages) : IClassFixture<HelpLinkPag
     public void TheMotesCardSaysWhereToPickAndWhichToPick()
     {
         var t = pages.Run.At("help").Text("page-help");
-        Assert.Contains("T5-eq counts a fragment at the value you pick in Settings → Counting; the next card, What's a fragment worth?, says which to pick.", t);
+        Assert.Contains("Major-eq counts a fragment at the value you pick in Settings → Counting; the next card, What's a fragment worth?, says which to pick.", t);
         Assert.DoesNotContain("What's a fragment worth?, below", t);
     }
 

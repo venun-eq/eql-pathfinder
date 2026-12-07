@@ -26,10 +26,10 @@ public sealed record CapFill(string Plan, int? Run, int Cap, string Expansion, s
     public CapLeg? Leg { get; init; }
 }
 
-/// <summary>One History row as the bar needs it.</summary>
-public sealed record CapBarRow(string? Trio, string Gain, double CapBar, bool Estimated, DateTime Start, DateTime? LostAt, DateTime? End = null)
+/// <summary>One History row as the strip needs it: a crawl's gain at the cap, a fact of that crawl (never the source of the bar, which is <see cref="Tracker.PlaceInLevel"/>).</summary>
+public sealed record CapBarRow(string? Trio, string Gain, double CapBar, bool Estimated, DateTime Start, DateTime? End = null)
 {
-    /// <summary>Where it was played, "Kedge Keep D0"; with its active minutes after the ding (a dinging visit counts only what followed it), its trio's XP multiplier then and its T5-eq: what the bar's route reads.</summary>
+    /// <summary>Where it was played, "Kedge Keep D0"; with its active minutes after the ding (a dinging visit counts only what followed it), its trio's XP multiplier then and its Major-eq: what the bar's route reads.</summary>
     public string? Place { get; init; }
     public string? Zone { get; init; }
     public int Difficulty { get; init; }
@@ -48,7 +48,7 @@ public static class CapFills
     public static (string Plan, int? Run) PlanFor(string trioKey, IReadOnlyList<CampaignRun> runs, int before)
     {
         if (runs.Count == 0) return ("none", null);
-        var mine = runs.Where(r => r.State is "next" or "planned" && ClassNames.TrioKey(r.Classes) == trioKey).OrderBy(r => r.N).ToList();
+        var mine = runs.Where(r => r.ToPlay && ClassNames.TrioKey(r.Classes) == trioKey).OrderBy(r => r.N).ToList();
         if (mine.Count == 0) return ("levelsOn", null);
         var first = mine[0];
         return (first.State == "next" ? "next" : "later", first.N + before);
@@ -67,21 +67,14 @@ public static class CapFills
         : fill with { Bar = bar, Estimated = b.Estimated, Floor = b.Floor, Full = bar >= 100, BarWords = bar >= 100 ? "100%" : bar < 0.5 ? "<1%" : Math.Min(99, (int)Math.Round(bar, MidpointRounding.AwayFromZero)) + "%" };
 
     /// <summary>
-    /// The bar the trio filled at the cap since its latest ding: kept rows that start at or after it, at most 100, null with nothing seen.
-    /// The latest ding is the newest "ding" row, or a later done journey's end (<paramref name="dingsRead"/>); with neither, the log began
-    /// after the ding and what it saw is a floor.
+    /// What the class that sets the bar filled, by place in order: the strip's solid part, with the crawls and active hours behind it. The rows are the crawls of a trio that holds
+    /// <paramref name="setter"/> from <paramref name="from"/> (its bar's ding; a crawl that held the ding counts, only what followed it is in its gain); with <paramref name="floor"/> every row at
+    /// the cap. They are fitted to <paramref name="bar"/>, the model's: scaled down when they sum past it, the rest one unnamed part when short, so the page adds and subtracts nothing.
     /// </summary>
-    public static (double? Bar, bool Estimated, bool Floor) Bar(IEnumerable<CapBarRow> rows, string trioKey, IEnumerable<DateTime> dingsRead)
+    public static CapSince Since(IEnumerable<CapBarRow> rows, string setter, DateTime? from, bool floor, double bar)
     {
-        var kept = Kept(rows, trioKey, dingsRead, out bool floor);
-        if (kept.Count == 0) return (null, false, false);
-        return (Math.Min(100, kept.Sum(r => r.CapBar)), kept.Any(r => r.Estimated), floor);
-    }
-
-    /// <summary>What the trio filled since its latest ding, by place in order: the strip's solid part, with the crawls and active hours behind it.</summary>
-    public static CapSince Since(IEnumerable<CapBarRow> rows, string trioKey, IEnumerable<DateTime> dingsRead)
-    {
-        var kept = Kept(rows, trioKey, dingsRead, out _).OrderBy(r => r.Start).ToList();
+        bool Holds(string? trio) => trio != null && trio.Split('/', StringSplitOptions.RemoveEmptyEntries).Any(c => ClassNames.Abbrev(c) == setter);
+        var kept = from == null && !floor ? [] : rows.Where(r => Holds(r.Trio) && r.Gain is "bar" or "ding" && r.CapBar > 0 && (floor || (r.End ?? DateTime.MaxValue) >= from)).OrderBy(r => r.Start).ToList();
         var parts = new List<CapPart>();
         foreach (var r in kept)
         {
@@ -89,19 +82,9 @@ public static class CapFills
             if (parts.Count > 0 && parts[^1].Place == place) parts[^1] = parts[^1] with { Percent = parts[^1].Percent + r.CapBar, Crawls = parts[^1].Crawls + 1 };
             else parts.Add(new CapPart(place, r.CapBar, 1) { Zone = r.Zone ?? place, Difficulty = r.Difficulty });
         }
+        double sum = parts.Sum(p => p.Percent);
+        if (sum > bar && sum > 0) parts = parts.Select(p => p with { Percent = p.Percent * bar / sum }).ToList();
+        else if (bar - sum >= 0.5) parts.Add(new CapPart("", bar - sum, 0) { Zone = "" });   // played before what the rows hold: one part with no place
         return new CapSince(parts, kept.Count, kept.Sum(r => r.Minutes) / 60);
-    }
-
-    private static List<CapBarRow> Kept(IEnumerable<CapBarRow> rows, string trioKey, IEnumerable<DateTime> dingsRead, out bool floor)
-    {
-        var mine = rows.Where(r => r.Trio != null && ClassNames.TrioKey(r.Trio) == trioKey).ToList();
-        var dingRow = mine.Where(r => r.Gain == "ding" && r.LostAt == null).OrderByDescending(r => r.Start).FirstOrDefault();
-        var journeys = dingsRead.ToList();
-        DateTime? journeyEnd = journeys.Count > 0 ? journeys.Max() : null;
-        // A journey that ended inside the ding row's own visit is that ding; a later one is a newer ding the rows didn't see.
-        DateTime? cutoff = dingRow != null && (journeyEnd == null || journeyEnd <= (dingRow.End ?? dingRow.Start)) ? dingRow.Start : journeyEnd;
-        var kept = mine.Where(r => r.LostAt == null && r.Gain is "bar" or "ding" && r.CapBar > 0 && (cutoff == null || r.Start >= cutoff)).ToList();
-        floor = cutoff == null;
-        return kept;
     }
 }

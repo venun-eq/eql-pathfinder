@@ -12,7 +12,7 @@ public sealed class CapRouteTests
     static CapVisit V(string place, double minutes, double bar, double penalty = 1, double t5 = 0) =>
         new(place, minutes, bar, penalty, t5) { Zone = place[..^3], Difficulty = place[^1] - (char)48 };
 
-    // Kedge: 30 min fills 25% of a rank-0 bar (2 h a bar), 100 T5-eq/h. Guk: 60 min fills 25% (4 h a bar), 300 T5-eq/h.
+    // Kedge: 30 min fills 25% of a rank-0 bar (2 h a bar), 100 Major-eq/h. Guk: 60 min fills 25% (4 h a bar), 300 Major-eq/h.
     static IReadOnlyList<CapRate> Rates() => CapRoutes.Rates([
         V("Kedge Keep D0", 30, 25, 1, 50), V("Kedge Keep D0", 30, 25, 1, 50), V("Kedge Keep D0", 30, 25, 1, 50),
         V("Gukbottom D4", 60, 25, 1, 300), V("Gukbottom D4", 60, 25, 1, 300), V("Gukbottom D4", 60, 25, 1, 300)]);
@@ -49,7 +49,7 @@ public sealed class CapRouteTests
     public void MostMotesFillsItWhereTheMotesAreAndBalancedTradesTheTwo()
     {
         Assert.Equal("Gukbottom D4", CapRoutes.Leg(Fill("levelsOn", 64), RouteChoice.MostMotes, 50, Rates(), 1, 2)!.Place);
-        // Balanced prices an hour at twice the farm rate (100): Guk's extra 2 h earn 200 more T5-eq a bar... per hour 300 vs 100 (200 over the price)
+        // Balanced prices an hour at twice the farm rate (100): Guk's extra 2 h earn 200 more Major-eq a bar... per hour 300 vs 100 (200 over the price)
         Assert.Equal("Gukbottom D4", CapRoutes.Leg(Fill("levelsOn", 64), RouteChoice.Balanced, 50, Rates(), 1, 2)!.Place);
         var slow = CapRoutes.Rates([V("Kedge Keep D0", 30, 25, 1, 50), V("Kedge Keep D0", 30, 25, 1, 50), V("Kedge Keep D0", 30, 25, 1, 50), V("Slow D4", 60, 25, 1, 90), V("Slow D4", 60, 25, 1, 90), V("Slow D4", 60, 25, 1, 90)]);
         Assert.Equal("Kedge Keep D0", CapRoutes.Leg(Fill("levelsOn", 64), RouteChoice.Balanced, 50, slow, 1, 2)!.Place);   // 90 an hour is under the 100 an hour costs
@@ -108,8 +108,8 @@ public sealed class CapRouteTests
     public void WhatWasFilledSinceTheDingIsKeptByPlaceAndDifficultyWithItsCrawlsAndHours()
     {
         CapBarRow R(string gain, double bar, string place, double minutes, int at) =>
-            new(Trio, gain, bar, false, Now.AddMinutes(at), null) { Place = place, Minutes = minutes };
-        var since = CapFills.Since([R("ding", 4, "Kedge Keep D0", 6, 0), R("bar", 20, "Kedge Keep D0", 30, 10), R("bar", 40, "Gukbottom D4", 60, 100), R("lost", 90, "X D0", 99, -50)], Trio, [Now.AddMinutes(-60)]);
+            new(Trio, gain, bar, false, Now.AddMinutes(at)) { Place = place, Minutes = minutes };
+        var since = CapFills.Since([R("ding", 4, "Kedge Keep D0", 6, 0), R("bar", 20, "Kedge Keep D0", 30, 10), R("bar", 40, "Gukbottom D4", 60, 100), R("lost", 90, "X D0", 99, -50)], "BER", Now.AddMinutes(-60), false, 64);
         Assert.Equal(3, since.Crawls);
         Assert.Equal(96 / 60.0, since.Hours, 6);
         Assert.Collection(since.Parts,

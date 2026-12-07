@@ -59,16 +59,16 @@ public class GoldenNumbersTests
     /// Kills are the slain lines in the visit (an instance counts a groupmate's: 134, 77, 67, 72). A rate is x * 60 / active minutes.
     /// Kill levels are the sum of the "You gain experience! (x%)" lines with a slain line in their second (9.2157, 2.9672, 2.1982,
     /// 1.4882); reward levels are GoldenTests' hand-checked 0.70, 0.45, 0.38, 0.26 at 2 decimals, hence the +/- 0.05 on levels/h.
-    /// T5-eq is spell points / 16 (docs/motes-and-fragments.md): a mote of tier r is 2^(r-5), so Major 1, Potential 0.5, Lesser 0.25,
+    /// Major-eq is spell points / 16 (docs/motes-and-fragments.md): a mote of tier r is 2^(r-5), so Major 1, Potential 0.5, Lesser 0.25,
     /// Minor 0.125; a fragment is that tier's mote at the fragment value 1.6. From the looted lines:
     ///   12:06 1 + 0.5 x 1.6 = 1.8; 12:41 6 + 4 x 1.6 = 12.4; 13:07 4.5 + 4 x 1.6 = 10.9; 13:34 7 + 3 x 1.6 = 11.8.
     /// </summary>
     [Theory]
-    // start, active min, whole min, after min, kills, kills/min, levels/h, T5-eq, T5-eq/h
+    // start, active min, whole min, after min, kills, kills/min, levels/h, Major-eq, Major-eq/h
     //   kills/min  134/31.1333 = 4.3041;  77/20.5833 = 3.7409;  67/16.8 = 3.9881;  72/13.7167 = 5.2491
     //   levels/h   (9.2157+0.70) x 60/31.1333 = 19.109;  (2.9672+0.45) x 60/20.5833 = 9.961;  (2.1982+0.38) x 60/16.8 = 9.207;
     //              (1.4882+0.26) x 60/13.7167 = 7.648
-    //   T5-eq/h    1.8 x 60/31.1333 = 3.469;  12.4 x 60/20.5833 = 36.146;  10.9 x 60/16.8 = 38.929;  11.8 x 60/13.7167 = 51.614
+    //   Major-eq/h    1.8 x 60/31.1333 = 3.469;  12.4 x 60/20.5833 = 36.146;  10.9 x 60/16.8 = 38.929;  11.8 x 60/13.7167 = 51.614
     [InlineData("12:06", 1868 / 60.0, 1997 / 60.0, 129 / 60.0, 134, 4.3041, 19.109, 1.8, 3.469)]
     [InlineData("12:41", 1235 / 60.0, 1250 / 60.0, 15 / 60.0, 77, 3.7409, 9.961, 12.4, 36.146)]
     [InlineData("13:07", 1008 / 60.0, 1025 / 60.0, 17 / 60.0, 67, 3.9881, 9.207, 10.9, 38.929)]
@@ -154,7 +154,7 @@ public class GoldenNumbersTests
     [Fact]
     public void ACostPerLevelIsTheFarmRateGivenUpOverTheLevelsGained()
     {
-        // Farming gives 50 T5-eq an hour, leveling here gives 20 T5-eq and 10 levels an hour: 30 given up for 10 levels = 3 a level.
+        // Farming gives 50 Major-eq an hour, leveling here gives 20 Major-eq and 10 levels an hour: 30 given up for 10 levels = 3 a level.
         Assert.Equal(3.0, RouteAnalysis.CostPerLevel(50, 20, 10));
         // Leveling that out-earns the farm costs less than nothing: (50 - 80) / 10 = -3.
         Assert.Equal(-3.0, RouteAnalysis.CostPerLevel(50, 80, 10));
@@ -163,7 +163,7 @@ public class GoldenNumbersTests
         Assert.Equal(500.0, RouteAnalysis.CostPerLevel(50, 20, 0.06)!.Value, 6);
     }
 
-    /// <summary>A finished crawl at the cap: one kill a minute for <paramref name="minutes"/> (so no idle), <paramref name="motes"/> Majors, T5-eq an hour = motes x 60 / minutes.</summary>
+    /// <summary>A finished crawl at the cap: one kill a minute for <paramref name="minutes"/> (so no idle), <paramref name="motes"/> Majors, Major-eq an hour = motes x 60 / minutes.</summary>
     private static Visit Farm(string id, string zone, int motes, int minutes = 20)
     {
         var v = new Visit
@@ -190,7 +190,7 @@ public class GoldenNumbersTests
     [Fact]
     public void TheFarmRateIsTheBestPlacesMedianOrTheUsualOfAllAndNeedsThreeCrawls()
     {
-        // 20-minute crawls, so T5-eq an hour = motes x 3. Kedge: 10, 20, 30 motes = 30, 60, 90 (median 60). Nektropos: 3, 4, 5 motes = 9, 12, 15
+        // 20-minute crawls, so Major-eq an hour = motes x 3. Kedge: 10, 20, 30 motes = 30, 60, 90 (median 60). Nektropos: 3, 4, 5 motes = 9, 12, 15
         // (median 12). All six: 9, 12, 15, 30, 60, 90 -> median (15 + 30) / 2 = 22.5.
         var visits = new List<Visit>
         {
@@ -223,7 +223,7 @@ public class GoldenNumbersTests
     [Fact]
     public void TheBandIsTheSpreadOfYourOwnVisitsInLogsAndIsClamped()
     {
-        // 60-minute segments, so T5-eq an hour is the T5 given. Five earlier visits 80, 100, 100, 100, 125: their logs differ from ln 100 by
+        // 60-minute segments, so Major-eq an hour is the T5 given. Five earlier visits 80, 100, 100, 100, 125: their logs differ from ln 100 by
         // -0.22314, 0, 0, 0, +0.22314 (80 x 125 = 100^2). Sum of squares 2 x 0.049793 = 0.099586, over n-1 = 4 = 0.0248965, sd 0.157786,
         // band = e^0.157786 - 1 = 0.17091.
         var spread = Judge(100, 80, 100, 100, 100, 125);

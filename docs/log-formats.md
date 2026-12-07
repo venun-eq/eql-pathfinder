@@ -37,6 +37,53 @@ add the new form here, keep the old one (archived logs still use it), and add a 
 
 Chat (`Name tells General:1, '…'`, `Name says, '…'`, `You tell …`) is never parsed, except your pet's `told you, 'Attacking … Master.'`.
 
+## What `/alt list` prints (checked 12-01, one character's log)
+
+Samples show the body after the timestamp, as the table above does. The typed command is not logged, and the output
+has no header or footer line. All of it arrives within one second: about 459 lines on the checked character.
+
+- Each ability is a block of three lines: `Ability #<id>: <name>`, then `Description: <text>`, then
+  `Cost per Level: <n>`. A description can run on to a second line that carries no timestamp (it begins "As a passive
+  effect, ...").
+- **No rank number is printed.** For an ability with ranks, the game lists the rank you hold and the next one:
+  - one block with the first rank's text: none yet;
+  - two blocks: you hold the lower of the two;
+  - one block with the last rank's text: the maximum (3 of 3 for a reincarnation).
+- **Reincarnation ids,** the same as in `dbstr_us.txt`: Class Reincarnation 26000 to 26060 in steps of 4 (16 classes);
+  Race Reincarnation 26100 to 26151 in steps of 3 (18 entries: the 16 races, plus Drakkin and "Race 18", whose
+  descriptions are empty); Reincarnation: Completionist 26200. Their cost per level is 0.
+- **Classes read exactly:** only the rank-3 text has "This ability, when activated", and the passive value goes 2, 4, 6
+  or 3, 6, 9 percent by class.
+- **Races read exactly when there are two blocks:** the second value is twice the first for ranks 1 and 2, and one and
+  a half times for ranks 2 and 3. A race with one block is either none yet or 3 of 3, and only its value tells them
+  apart, so reading it needs each race's first-rank value.
+- Ranks stop at 3 here, so the penalty past rank 3 is not in this output.
+- **Seen and inferred.** Seen: classes at 2 of 3 and 3 of 3, races at 1 of 3, at 2 of 3 and with one block,
+  Completionist with two blocks. Inferred from the rule, not yet seen: a class at none or at 1 of 3. The ranks read
+  this way add up to the count of reincarnation lines in the same character's logs (58) when exactly one of the
+  one-block races is taken as 3 of 3. Abilities outside these ids were not checked.
+
+```
+Ability #26024: Class Reincarnation: Monk
+Description: This passive ability increases your chance to dodge by 4%.
+Cost per Level: 0
+Ability #26024: Class Reincarnation: Monk
+Description: This ability, when activated, instantly cures you of all detrimental effects, and heals you for 50% of your maximum health.
+As a passive effect, this ability increases your chance to dodge by 6%.
+Cost per Level: 0
+```
+Two blocks, the rank-2 and rank-3 texts: this Monk holds 2 of 3.
+
+```
+Ability #26100: Race Reincarnation: Human
+Description: This passive ability increases your base stat caps by 5.
+Cost per Level: 0
+Ability #26100: Race Reincarnation: Human
+Description: This passive ability increases your base stat caps by 10.
+Cost per Level: 0
+```
+Two blocks, 5 then 10: this Human holds 1 of 3.
+
 
 ## Casts that stop, and swings that don't land (fight meter only, 11-25)
 
@@ -204,6 +251,13 @@ What that means:
   memory is kept aside (`SlotMemory.Aside`). A swap row to that slot, timed after the jump, brings it back, even when the
   slot is already on, unproven: the first ding after must be +1 or the same level, or the memory was stale and is dropped
   for good. A /who or a full burst naming the slot ends the doubt. A login's row never brings it back.
+- **dbg.txt lags the slot files** (swap-pair-misread, 12-01): the game writes it in chunks. With the game running it ended
+  at 02:45:34 while the slot 5 files were written at 03:02:53, and it lagged 17 minutes on 12-01. A swap row stamped from it
+  got the swap before. `LoadoutWatch.SwapStamp` stamps a swap `dbg.txt` shows within 5 s of the file's write with its time
+  (`loadout_events.timed` "dbg"); when `dbg.txt` ends before the write (`ClientSession.Reach`) the slot's own first
+  write is the time ("file"). A row an older build wrote has no mark, and the engine reads it as a swap early when it
+  shares its predecessor's time and slot differs, and every row after it until one repeats the slot on
+  (`PathfinderEngine.Resolve`): its time is the next swap row's, or the last line before the next login.
 - **Not checked yet:** another character on the same PC, the game crashing.
 
 Reading the game's memory instead was looked at and not done: [game-memory.md](game-memory.md).

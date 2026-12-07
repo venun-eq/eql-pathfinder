@@ -4,7 +4,7 @@ namespace EqlPathfinder.Engine.Analysis;
 
 public static partial class Campaign
 {
-    private static bool Future(CampaignRun r) => r.State is "next" or "planned";
+    private static bool Future(CampaignRun r) => r.ToPlay;
 
     /// <summary>The combos' classes a Must takes past their goals: the goal tile's line (the goal is never written).</summary>
     private static IReadOnlyList<CampaignPastGoal>? PastGoalsOf(CampaignPlan plan, IReadOnlyList<CampaignGoal> goals)

@@ -14,12 +14,12 @@ public sealed class LevelsJudgedPages : IAsyncLifetime
     internal PageRun Home { get; private set; } = null!;
     internal PageRun Visits { get; private set; } = null!;
 
-    /// <summary>The fixture's relevel visits made D4 farming rows, as the engine sends one below the cap: its T5-eq/h verdict and its leveling one.</summary>
+    /// <summary>The fixture's relevel visits made D4 farming rows, as the engine sends one below the cap: its Major-eq/h verdict and its leveling one.</summary>
     internal static JsonObject Message(bool beta, bool withLeveling = true)
     {
         var m = HomeGoalPages.Leveling("motes", "D4").GetAwaiter().GetResult();
         m["settings"] ??= new JsonObject();
-        m["settings"]!["beta"] = beta;
+        m["settings"]!["beta"] = beta; m["settings"]!["routes"] = beta;
         foreach (var r in m["history"]!.AsArray().OfType<JsonObject>().Where(r => r["difficulty"] != null))
         {
             r["baseZone"] = "Kedge Keep"; r["difficulty"] = 4; r["kind"] = "farming"; r["tooShort"] = false;
@@ -57,9 +57,9 @@ public class LevelsJudgedPageTests(LevelsJudgedPages pages) : IClassFixture<Leve
     public void SettingsSaysEveryVisitBelowTheCapIsJudgedByLevelsPerHour()
     {
         var on = Flat(pages.Settings.At("on").Text("howYouPlay"));
-        Assert.Contains("Below 50, every visit is judged by levels per hour; at these difficulties, in grouped play and in instances you never finished, by T5-eq per hour too. At 50, by T5-eq per hour alone. To rank places your own way, use Ask.", on);
+        Assert.Contains("Below 50, every visit is judged by levels per hour; at these difficulties, in grouped play and in instances you never finished, by Major-eq per hour too. At 50, by Major-eq per hour alone. To rank places your own way, use Ask.", on);
         var off = Flat(pages.Settings.At("off").Text("howYouPlay"));
-        Assert.Contains("Pathfinder judges a visit at these by T5-eq per hour against your usual there, and the rest as leveling", off);
+        Assert.Contains("Pathfinder judges a visit at these by Major-eq per hour against your usual there, and the rest as leveling", off);
         Assert.DoesNotContain("every visit is judged", off);
     }
 
@@ -67,36 +67,36 @@ public class LevelsJudgedPageTests(LevelsJudgedPages pages) : IClassFixture<Leve
     public void HelpSaysTheSameAndOffTheBetaTheOldRule()
     {
         var on = Flat(pages.Help.At("on").Text("help-farm"));
-        Assert.Contains("Below the level cap, Pathfinder judges every visit by levels per hour against your usual at that place and difficulty; at the difficulties you farm (Settings → How you play), in grouped play and in instances you never finished, by T5-eq per hour too. At the cap, by T5-eq per hour alone. On Ask,", on);
+        Assert.Contains("Below the level cap, Pathfinder judges every visit by levels per hour against your usual at that place and difficulty; at the difficulties you farm (Settings → How you play), in grouped play and in instances you never finished, by Major-eq per hour too. At the cap, by Major-eq per hour alone. On Ask,", on);
         var off = Flat(pages.Help.At("off").Text("help-farm"));
-        Assert.Contains("and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at the level cap are always judged by T5-eq per hour. On Ask,", off);
+        Assert.Contains("and the rest as leveling, by levels per hour. Grouped play, instances you never finished and play at the level cap are always judged by Major-eq per hour. On Ask,", off);
     }
 
     [Fact]
     public void PlaceByPlaceJudgesALeveledRowByLevelsAndByTheRate()
     {
         var on = Flat(pages.Home.At("on").Text("homeSide"));
-        Assert.Contains("Each row says if it was you or the place; at difficulties you farm, it judges T5-eq/h too.", on);
+        Assert.Contains("Each row says if it was you or the place; at difficulties you farm, it judges Major-eq/h too.", on);
         Assert.Contains("19% slow", on);
-        Assert.Contains("12% less T5-eq/h", on);
-        Assert.Contains("77 T5-eq/h", on);
-        Assert.True(on.IndexOf("19% slow", StringComparison.Ordinal) < on.IndexOf("12% less T5-eq/h", StringComparison.Ordinal), "the leveling chip is above the T5-eq/h one");
+        Assert.Contains("12% less Major-eq/h", on);
+        Assert.Contains("77 Major-eq/h", on);
+        Assert.True(on.IndexOf("19% slow", StringComparison.Ordinal) < on.IndexOf("12% less Major-eq/h", StringComparison.Ordinal), "the leveling chip is above the Major-eq/h one");
     }
 
     [Fact]
     public void OffTheBetaPlaceByPlaceReadsAsToday()
     {
         var off = Flat(pages.Home.At("off").Text("homeSide"));
-        Assert.Contains("Farmed difficulties are judged in T5-eq an hour; the rest say when it was you, or the place.", off);
+        Assert.Contains("Farmed difficulties are judged in Major-eq an hour; the rest say when it was you, or the place.", off);
         Assert.DoesNotContain("19% slow", off);
-        Assert.Contains("12% less T5-eq/h", off);
+        Assert.Contains("12% less Major-eq/h", off);
     }
 
     [Fact]
     public void VisitsLeadsWithTheLevelingWordThenTheRateWord()
     {
         var on = Flat(pages.Visits.At("on").Text("page-crawls"));
-        Assert.Contains("19% slow · 12% less T5-eq/h", on);
+        Assert.Contains("19% slow · 12% less Major-eq/h", on);
         var tips = pages.Visits.At("on").Hover("page-crawls");
         Assert.Contains("Below 50, every visit by levels per hour, as kill speed", tips);
         Assert.Contains("below 50 by levels per hour too", tips);
@@ -108,6 +108,6 @@ public class LevelsJudgedPageTests(LevelsJudgedPages pages) : IClassFixture<Leve
         var off = pages.Visits.At("off");
         Assert.DoesNotContain("19% slow", off.Text("page-crawls"));
         Assert.DoesNotContain("levels per hour too", off.Hover("page-crawls"));
-        Assert.Contains("12% less T5-eq/h", off.Text("page-crawls"));
+        Assert.Contains("12% less Major-eq/h", off.Text("page-crawls"));
     }
 }

@@ -74,16 +74,27 @@ public sealed class CapFillTests
         Assert.Equal("2026-12-08", f.Day);
     }
 
-    static CapBarRow Row(string gain, double bar, bool est = false, int minute = 0, DateTime? lost = null) =>
-        new("BER/ENC/DRU", gain, bar, est, Now.AddMinutes(minute), lost);
+    static CapBarRow Row(string gain, double bar, int minute = 0, DateTime? end = null) =>
+        new("BER/ENC/DRU", gain, bar, false, Now.AddMinutes(minute), end) { Place = "Kedge Keep D0", Zone = "Kedge Keep" };
 
     [Fact]
-    public void TheBarIsWhatTheKeptRowsFilledSinceTheDingAtMost100()
+    public void TheStripsPlacesAreScaledDownToTheModelsBarAndTheRestIsOneUnnamedPart()
     {
-        var r = CapFills.Bar([Row("ding", 4), Row("bar", 30, minute: 1), Row("bar", 30, minute: 2), Row("lost", 90, minute: -9, lost: Now), Row("carried", 50)], "BER/DRU/ENC", [Now.AddMinutes(-60)]);
-        Assert.Equal(64, r.Bar);
-        Assert.False(r.Floor);
-        Assert.Equal(100, CapFills.Bar([Row("bar", 70), Row("bar", 70)], "BER/DRU/ENC", [Now.AddMinutes(-60)]).Bar);
+        var past = CapFills.Since([Row("ding", 4), Row("bar", 30, 1), Row("bar", 70, 2)], "DRU", Now.AddMinutes(-1), false, 52);
+        Assert.Equal(52, past.Parts.Sum(p => p.Percent), 6);   // the model's bar is the whole: the rows add up to more
+        var short_ = CapFills.Since([Row("ding", 4), Row("bar", 30, 1)], "DRU", Now.AddMinutes(-1), false, 50);
+        Assert.Equal(50, short_.Parts.Sum(p => p.Percent), 6);
+        Assert.Equal("", short_.Parts[^1].Place);   // 16% played where no row holds it
+        Assert.Equal(2, short_.Crawls);
+    }
+
+    [Fact]
+    public void TheStripsWindowStartsAtTheClassesDingOrAtEveryRowForAFloorAndHasNoneWithNeither()
+    {
+        var rows = new[] { Row("bar", 60, -10, Now.AddMinutes(-5)), Row("ding", 5, 0, Now.AddMinutes(20)), Row("bar", 10, 21), Row("bar", 10, 22, null) with { Trio = "WAR/CLR/SHM" } };
+        Assert.Equal(2, CapFills.Since(rows, "DRU", Now.AddMinutes(10), false, 15).Crawls);   // the ding's own crawl counts, what came before it doesn't
+        Assert.Equal(3, CapFills.Since(rows, "DRU", null, true, 75).Crawls);                   // a floor: every row at the cap
+        Assert.Empty(CapFills.Since(rows, "DRU", null, false, 0).Parts);                       // no ding, no floor: no places
     }
 
     [Fact]
@@ -95,36 +106,5 @@ public sealed class CapFillTests
         Assert.Equal("99%", CapFills.WithBar(fill, (99.6, false, false)).BarWords);
         Assert.True(CapFills.WithBar(fill, (100, false, false)).Full);
         Assert.Null(CapFills.WithBar(fill, (null, false, false)).BarWords);
-    }
-
-    [Fact]
-    public void ABarFromBeforeTheLatestDingIsNotCountedEvenWhenNothingMarksItLost()
-    {
-        // A first run's bar, then a journey ended at minute 10 (no /who confirmed the trio, so no row is lost): only what follows counts.
-        var r = CapFills.Bar([Row("bar", 60, minute: 1), Row("bar", 20, minute: 12), Row("bar", 10, minute: 13)], "BER/DRU/ENC", [Now.AddMinutes(10)]);
-        Assert.Equal(30, r.Bar);
-        Assert.False(r.Floor);
-        // A journey that ended inside the newest ding row's own visit is that ding: the row counts, the bar before it doesn't.
-        var d = CapFills.Bar([Row("bar", 60, minute: 1), new CapBarRow("BER/ENC/DRU", "ding", 5, false, Now.AddMinutes(8), null, Now.AddMinutes(20)), Row("bar", 10, minute: 21)], "BER/DRU/ENC", [Now.AddMinutes(10)]);
-        Assert.Equal(15, d.Bar);
-    }
-
-    [Fact]
-    public void ACompletionXpStillEstimatedMarksTheBar()
-    {
-        Assert.True(CapFills.Bar([Row("bar", 12, true)], "BER/DRU/ENC", [Now.AddMinutes(-60)]).Estimated);
-        Assert.False(CapFills.Bar([Row("bar", 12)], "BER/DRU/ENC", [Now.AddMinutes(-60)]).Estimated);
-    }
-
-    [Fact]
-    public void ADingTheLogLacksMakesTheBarAFloorAndNothingSeenIsNoBar()
-    {
-        var floor = CapFills.Bar([Row("bar", 12)], "BER/DRU/ENC", []);
-        Assert.Equal(12, floor.Bar);
-        Assert.True(floor.Floor);
-        Assert.True(CapFills.Bar([Row("ding", 3)], "BER/DRU/ENC", []).Floor == false);   // the ding is in the row
-        var none = CapFills.Bar([], "BER/DRU/ENC", []);
-        Assert.Null(none.Bar);
-        Assert.Null(CapFills.Bar([Row("lost", 40, lost: Now)], "BER/DRU/ENC", [Now.AddMinutes(-60)]).Bar);
     }
 }

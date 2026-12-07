@@ -142,8 +142,8 @@ public sealed class MeterWindow : Window
         {
             foot.Cursor = Cursors.Hand;
             foot.ToolTip = v.Clock == "kill"
-                ? "The big number is kill time: first swing to the death, pauses included. Click to lead with active time."
-                : "The big number is active time: the seconds you were fighting, pauses left out. Click to lead with kill time.";
+                ? "The big number is kill time: first swing to the death, pauses included. Click to lead with fighting time."
+                : "The big number is fighting time: the seconds you were fighting, pauses left out. Click to lead with kill time.";
             foot.MouseLeftButtonDown += (_, e) =>
             {
                 e.Handled = true;

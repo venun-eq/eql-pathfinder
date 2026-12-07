@@ -9,7 +9,7 @@ namespace EqlPathfinder.Engine.Combat;
 /// </summary>
 public sealed record Usual(int Fights, double Dps, double FightDps, IReadOnlyDictionary<string, double> ByAbility)
 {
-    /// <summary>The same figures on the kill-time clock (pauses counted); the record's own are active time.</summary>
+    /// <summary>The same figures on the kill-time clock (pauses counted); the record's own are fighting time.</summary>
     public Usual? KillClock { get; init; }
 
     /// <summary>The figures for a clock: "kill", or active for anything else.</summary>
@@ -213,7 +213,7 @@ public static class MeterViews
     {
         if (fights.Count == 0) return "";
         // The clock you didn't pick rides along here; your usual is the tick on the bars, not a number to do sums with.
-        string footer = $"{(otherClock == "kill" ? "Kill time" : "Active")} {Clock(otherSeconds)} · {total / otherSeconds:N0} DPS";
+        string footer = $"{(otherClock == "kill" ? "Kill time" : "Fighting")} {Clock(otherSeconds)} · {total / otherSeconds:N0} DPS";
         int kills = fights.Sum(x => Math.Max(1, x.Kills));
         if (oneFight)
         {
@@ -506,9 +506,26 @@ public static class MeterViews
         return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
     }
 
+    /// <summary>The seconds the spans cover, overlapping time counted once (the crawl tracker's fighting clock sums its fights' stretches the same way).</summary>
+    public static double UnionSeconds(List<(DateTime From, DateTime To)> spans)
+    {
+        if (spans.Count == 0) return 0;
+        spans.Sort((a, b) => a.From.CompareTo(b.From));
+        double sum = 0;
+        var (from, to) = spans[0];
+        for (int i = 1; i < spans.Count; i++)
+        {
+            var sp = spans[i];
+            if (sp.From <= to) { if (sp.To > to) to = sp.To; continue; }
+            sum += (to - from).TotalSeconds;
+            (from, to) = sp;
+        }
+        return sum + (to - from).TotalSeconds;
+    }
+
     /// <summary>
     /// Time in combat on a clock, overlapping fights counted once: "kill" is each fight from its first swing to its last
-    /// action; anything else is active time, the stretches of actual fighting with the pauses left out.
+    /// action; anything else is fighting time, the stretches of actual fighting with the pauses left out.
     /// </summary>
     public static double CombatSeconds(IReadOnlyList<Fight> fights, string? clock = "kill")
     {
@@ -522,16 +539,7 @@ public static class MeterViews
                 if (x.Bursts.Count == 0) spans.Add((x.Start, x.End.AddSeconds(1)));
                 else foreach (var b in x.Bursts) spans.Add((x.Start.AddSeconds(b[0]), x.Start.AddSeconds(b[1] + 1)));
             }
-            spans.Sort((a, b) => a.From.CompareTo(b.From));
-            double sum = 0;
-            var (from, to) = spans[0];
-            foreach (var sp in spans.Skip(1))
-            {
-                if (sp.From <= to) { if (sp.To > to) to = sp.To; continue; }
-                sum += (to - from).TotalSeconds;
-                (from, to) = sp;
-            }
-            return Math.Max(1, sum + (to - from).TotalSeconds);
+            return Math.Max(1, UnionSeconds(spans));
         }
         double total = 0;
         DateTime? s = null, e = null;

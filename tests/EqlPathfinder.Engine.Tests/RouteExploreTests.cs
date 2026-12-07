@@ -301,10 +301,10 @@ public class RouteExploreTests
     [Fact]
     public void ThePriceLineSaysEachNumbersOwnWay()
     {
-        Assert.Equal("0.7 h longer and 32 T5-eq less than Balanced", RouteExplore.VsWords(0.7, -32));
-        Assert.Equal("0.7 h quicker and 32 T5-eq more than Balanced", RouteExplore.VsWords(-0.7, 32));
+        Assert.Equal("0.7 h longer and 32 Major-eq less than Balanced", RouteExplore.VsWords(0.7, -32));
+        Assert.Equal("0.7 h quicker and 32 Major-eq more than Balanced", RouteExplore.VsWords(-0.7, 32));
         Assert.Equal("the same as Balanced", RouteExplore.VsWords(0.01, 0.2));
-        Assert.Equal("0.7 h longer and 32 T5-eq more than Balanced", RouteExplore.VsWords(0.7, 32));
+        Assert.Equal("0.7 h longer and 32 Major-eq more than Balanced", RouteExplore.VsWords(0.7, 32));
     }
 
     [Fact]

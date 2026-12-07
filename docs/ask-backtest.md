@@ -126,9 +126,9 @@ The user, 11-17: Ask's leveling hours should use "my time to level in those zone
 towards mine when I have it, and more towards the community when I don't." Until then the route came from your logs
 alone, with the players' route beside it, never mixed in.
 
-**The rule** (`Ask.PoolVisits`, `Ask.Chain` with a pool): where both have a place at a level, its minutes are yours and
-theirs together, yours counting by your visits there and theirs as one visit. One visit of yours is half the time, four
-are 80%. A place only they have played joins the route at their time (marked "new to you"); a number they publish
+**The rule** (`RouteModel.OwnWeight`, `Ask.Chain` with a pool; the 11-17 probe's `Ask.PoolVisits` = 1 was replaced 12-01 by the route model's weight, one-relevel-number): where both have a place at a level, its minutes are yours and
+theirs together, yours counting n ÷ (n + the pool's visits, at most 3) for your n visits there. One visit of yours against a
+well-covered place is a quarter, three are half, four are 4/7. A place only they have played joins the route at their time (marked "new to you"); a number they publish
 already rests on enough visits, so it isn't counted as thin. Motes per hour blend the same way. The solo and grouped
 routes blend with the players' solo and grouped numbers when the file has them apart. Each leg shows your time, theirs,
 and how much of the time is yours. Mote farm, the difficulties, damage and Every place still answer from your logs,

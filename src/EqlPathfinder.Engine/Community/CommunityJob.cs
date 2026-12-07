@@ -126,14 +126,14 @@ public sealed class CommunityJob(HttpClient http, CommunityTarget target)
     public async Task<CommunityRules> RulesAsync(CancellationToken ct = default)
     {
         var d = new CommunityRules();
-        var rows = await QueryAsync("SELECT key, value FROM config WHERE key IN ('min_players', 'min_crawls', 'max_share', 'min_player_days')", ct);
+        var rows = await QueryAsync("SELECT key, value FROM config WHERE key IN ('min_players', 'min_crawls', 'max_share', 'min_player_days', 'min_band_players')", ct);
         var c = rows.ToDictionary(r => r.GetProperty("key").GetString() ?? "", r => r.GetProperty("value").GetString() ?? "");
         int I(string k, int def, int max) =>
             c.TryGetValue(k, out var v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n > 0 && n <= max ? n : def;
         double D(string k, double def) =>
             c.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.IsFinite(x) && x > 0 && x <= 1 ? x : def;
         return new CommunityRules(I("min_players", d.MinPlayers, 1000), I("min_crawls", d.MinCrawls, 100_000), D("max_share", d.MaxShare),
-            I("min_player_days", d.MinPlayerDays, 3650));
+            I("min_player_days", d.MinPlayerDays, 3650), I("min_band_players", d.MinBandPlayers, 1000));
     }
 
     public async Task UploadAsync(CommunityFile file, CancellationToken ct = default)

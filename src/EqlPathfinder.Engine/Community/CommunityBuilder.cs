@@ -16,7 +16,11 @@ namespace EqlPathfinder.Engine.Community;
 /// made-up players have to be kept for that long. 0 = off, while sharing is invite-only; switched on (config
 /// min_player_days) when registration opens (docs/community-job.md, "Fake players").
 /// </param>
-public sealed record CommunityRules(int MinPlayers = 2, int MinCrawls = 5, double MaxShare = 0.2, int MinPlayerDays = 0);
+/// <param name="MinBandPlayers">
+/// Players a level row needs before its middle half (<c>low</c>, <c>high</c>) is published beside the median; how many a drawn band needs
+/// are for a page to judge (config min_band_players). The default is the row's own minimum: pace isn't sensitive and sharing is opt-in (the user, 12-05).
+/// </param>
+public sealed record CommunityRules(int MinPlayers = 2, int MinCrawls = 5, double MaxShare = 0.2, int MinPlayerDays = 0, int MinBandPlayers = 2);
 
 /// <summary>
 /// Per-level (1–49 here, from 50 in <see cref="CommunityTables.PlacesPast49"/>) minutes per level (rank 0), T5-eq/h, and optional extra rates with sample counts.
@@ -54,7 +58,17 @@ public sealed record CommunityTables(IReadOnlyList<CommunityPlace> Places, IRead
 /// <param name="Stretches">Open-world hunting stretches behind the numbers (schema 2).</param>
 public sealed record CommunityFile(int Schema, DateTime Generated, int Players, int Crawls, int LeftOut, CommunityRules Rules,
     IReadOnlyList<CommunityPlace> Places, IReadOnlyList<CommunityBand> Bands, IReadOnlyList<CommunityCompare> Difficulties,
-    CommunityTables? Solo = null, CommunityTables? Group = null, int Stretches = 0, IReadOnlyList<CommunityPlace>? PlacesPast49 = null);
+    CommunityTables? Solo = null, CommunityTables? Group = null, int Stretches = 0, IReadOnlyList<CommunityPlace>? PlacesPast49 = null,
+    IReadOnlyList<CommunityLevel>? Levels = null);
+
+/// <summary>
+/// Minutes a level at rank 0 from the players who share, since the 11-10 patch (docs/specs/community-pool-clean.md): one row per
+/// level, <paramref name="Difficulties"/> ("fast" = every difficulty outside <see cref="VisitKinds.DefaultFarmed"/>, "farmed" = those
+/// in it) and <paramref name="Play"/> ("solo", "group"). Each player's own number is worked out first; <paramref name="Minutes"/> is the
+/// middle player's, <paramref name="Low"/> and <paramref name="High"/> the middle half's edges (null below
+/// <see cref="CommunityRules.MinBandPlayers"/> players). A name never changes what it covers: a reader takes rows by exact name.
+/// </summary>
+public sealed record CommunityLevel(int Level, string Difficulties, string Play, int Players, int Crawls, double Minutes, double? Low, double? High);
 
 /// <summary>
 /// What a build saw, for the job's log line (not in the file): why play was left out, and how many place-and-level cells
@@ -393,16 +407,22 @@ public static class CommunityBuilder
     public static CommunityFile Build(IEnumerable<PlayerCrawl> crawls, CommunityRules rules, DateTime now) => Build(crawls, [], rules, now);
 
     /// <summary>
-    /// Every player's play (crawls, instances, open-world stretches) worked out on its own, then combined: all of it, and
-    /// solo and grouped play apart (a visit or stretch is grouped when most of its kills gave party experience).
+    /// The per-level table (<see cref="CommunityLevel"/>) from the same reading of each sharer's play as <see cref="Build(IEnumerable{PlayerCrawl}, IEnumerable{PlayerStretch}, CommunityRules, DateTime, CommunityStats?)"/>.
+    /// Never from a relevel summary an app sends (docs/community-job.md).
     /// </summary>
-    /// <param name="stats">Filled in for the job's log line: why play was left out, and how much the file shows.</param>
-    public static CommunityFile Build(IEnumerable<PlayerCrawl> crawls, IEnumerable<PlayerStretch> stretches, CommunityRules rules, DateTime now,
-        CommunityStats? stats = null)
+    public static IReadOnlyList<CommunityLevel> Levels(IEnumerable<PlayerCrawl> crawls, IEnumerable<PlayerStretch> stretches, CommunityRules rules, DateTime? now = null)
     {
-        var all = new List<PlayerAsk>();
-        var solo = new List<PlayerAsk>();
-        var group = new List<PlayerAsk>();
+        var read = Read(crawls, stretches, null);
+        var at = now ?? read.Players.SelectMany(p => p.Segs).Select(s => s.Start).DefaultIfEmpty(DateTime.Now).Max();
+        return LevelRows(read.Players.Select(p => p.Segs).ToList(), rules, at);
+    }
+
+    /// <summary>Each sharer's play as segments, read once: the tables and the level rows both use these.</summary>
+    private sealed record Reading(List<(string Player, List<LevelingSegment> Segs)> Players, int Used, int Hunts, int LeftOut);
+
+    private static Reading Read(IEnumerable<PlayerCrawl> crawls, IEnumerable<PlayerStretch> stretches, CommunityStats? stats)
+    {
+        var players = new List<(string, List<LevelingSegment>)>();
         int used = 0, hunts = 0, leftOut = 0;
         var stretchesBy = stretches.GroupBy(s => s.Player).ToDictionary(g => g.Key, g => g.Select(x => x.Stretch).ToList());
         var crawlsBy = crawls.GroupBy(c => c.Player).ToDictionary(g => g.Key, g => g.Select(x => x.Crawl).ToList());
@@ -423,7 +443,53 @@ public static class CommunityBuilder
             leftOut += visits.Count - kept.Count + huntSegs.Count - keptHunts.Count;
             used += kept.Count;
             hunts += keptHunts.Count;
-            var segs = kept.Concat(keptHunts).ToList();
+            players.Add((player, kept.Concat(keptHunts).ToList()));
+        }
+        return new Reading(players, used, hunts, leftOut);
+    }
+
+    private static readonly string[] LevelDifficulties = ["fast", "farmed"];
+    private static readonly string[] LevelPlays = ["solo", "group"];
+
+    private static List<CommunityLevel> LevelRows(List<List<LevelingSegment>> perPlayer, CommunityRules r, DateTime now)
+    {
+        var rows = new List<CommunityLevel>();
+        foreach (var diff in LevelDifficulties)
+            foreach (var play in LevelPlays)
+            {
+                // One player's number at a level, across the places they played it: the Ask math with every place as one.
+                var mine = perPlayer.Select(segs => AskData.From(LevelingSegment.Filter(segs, null, play)
+                        .Where(s => s.Difficulty is { } d && VisitKinds.DefaultFarmed.Contains(d) == (diff == "farmed") && AskData.IsUsable(s))
+                        .Select(s => s with { Place = "all" }), RouteAnalysis.FarmPatch, now, minDifficulties: 1, onlyWithRate: true).PlacesSincePatch
+                    .FirstOrDefault()).Where(p => p != null).ToList();
+                for (int level = 1; level <= AskData.BarCount; level++)
+                {
+                    var have = mine.Where(p => p!.At(level) != null).ToList();
+                    int crawls = have.Sum(p => p!.CrawlsAt(level));
+                    if (!Enough(have.Count, crawls, r)) continue;
+                    var minutes = have.Select(p => p!.At(level)!.Value).ToList();
+                    bool band = have.Count >= r.MinBandPlayers;
+                    rows.Add(new CommunityLevel(level, diff, play, have.Count, crawls, Math.Round(RouteAnalysis.Median(minutes), 1),
+                        band ? Math.Round(RouteAnalysis.Percentile(minutes, 0.25), 1) : null, band ? Math.Round(RouteAnalysis.Percentile(minutes, 0.75), 1) : null));
+                }
+            }
+        return rows.OrderBy(x => x.Level).ThenBy(x => x.Difficulties, StringComparer.Ordinal).ThenBy(x => x.Play, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Every player's play (crawls, instances, open-world stretches) worked out on its own, then combined: all of it, and
+    /// solo and grouped play apart (a visit or stretch is grouped when most of its kills gave party experience).
+    /// </summary>
+    /// <param name="stats">Filled in for the job's log line: why play was left out, and how much the file shows.</param>
+    public static CommunityFile Build(IEnumerable<PlayerCrawl> crawls, IEnumerable<PlayerStretch> stretches, CommunityRules rules, DateTime now,
+        CommunityStats? stats = null)
+    {
+        var all = new List<PlayerAsk>();
+        var solo = new List<PlayerAsk>();
+        var group = new List<PlayerAsk>();
+        var read = Read(crawls, stretches, stats);
+        foreach (var (_, segs) in read.Players)
+        {
             if (stats != null)
             {
                 // Kept, but the Ask math itself skips them (as it does in the app).
@@ -442,7 +508,8 @@ public static class CommunityBuilder
             return new CommunityTables(basePlaces, Bands(perPlayer, rules), Difficulties(perPlayer, rules), past);
         }
         var t = Tables(all, stats);
-        return new CommunityFile(Schema, now, all.Count, used, leftOut, rules, t.Places, t.Bands, t.Difficulties, Tables(solo), Tables(group), hunts, t.PlacesPast49);
+        return new CommunityFile(Schema, now, all.Count, read.Used, read.LeftOut, rules, t.Places, t.Bands, t.Difficulties, Tables(solo), Tables(group), read.Hunts, t.PlacesPast49,
+            LevelRows(read.Players.Select(p => p.Segs).ToList(), rules, now));
     }
 
     private static bool Enough(int players, int crawls, CommunityRules r) => players >= r.MinPlayers && crawls >= r.MinCrawls;

@@ -4,7 +4,7 @@ namespace EqlPathfinder.Engine.Tests;
 
 /// <summary>
 /// History → Crawls under the one rule for a rate (docs/specs/one-rate.md, the user, 11-18): a visit with no rate (the engine
-/// sends null) shows "—" with its hover words, "Hide visits too short to judge" hides exactly those rows, and the T5-eq tile
+/// sends null) shows "—" with its hover words, "Hide visits too short to judge" hides exactly those rows, and the Major-eq tile
 /// follows the same rule over the visits shown. The page draws what the engine sent and works nothing out.
 /// </summary>
 public sealed class RatePages : IAsyncLifetime
@@ -18,7 +18,8 @@ public sealed class RatePages : IAsyncLifetime
         var row = (JsonObject)JsonNode.Parse(like.ToJsonString())!;
         row["tooShort"] = !finished; row["difficulty"] = 4; row["completed"] = finished; row["kills"] = finished ? 30 : 2; row["minutes"] = finished ? 9.0 : 2.0;
         row["baseZone"] = finished ? "Kedge Keep" : "Quiet Hollow";
-        foreach (var k in new[] { "levelsPerHour", "t5PerHour", "killsPerMinute", "dps" }) row[k] = finished ? 7.5 : null;
+        row["fightMinutes"] = 1.0;   // damage was dealt, so both DPS cells are a number or a dash, never blank
+        foreach (var k in new[] { "levelsPerHour", "t5PerHour", "killsPerMinute", "dps", "fightDps", "takenPerSecond" }) row[k] = finished ? 7.5 : null;   // Taken/s is a rate too (the fixture's first visit now counts its fighting)
         return row;
     }
 
@@ -68,12 +69,12 @@ public class RatePageTests(RatePages pages) : IClassFixture<RatePages>
     public void ARowWithNoRateShowsADashAndTheWordsOnHover()
     {
         var all = pages.Crawls.At("all");
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(all.Text("crawlTable"), "—").Count);
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(all.Text("crawlTable"), "—").Count);
         Assert.Contains($"No rate: under {pages.Message.Number("snapshot.session.rateFromKills"):0} kills and not finished.", all.Hover("crawlTable"));
         Assert.Contains("too short", all.Text("crawlTable"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(all.Text("crawlTable"), "too short"));
         Assert.Contains("Levels an active hour", all.Hover("crawlTable"));
-        Assert.Contains("Damage a second of active time, idle taken out", all.Hover("crawlTable"));
+        Assert.Contains("Damage a second of Active: the pulls and waits between fights count too", all.Hover("crawlTable"));
         Assert.Contains("7.5", all.Text("crawlTable"));
     }
 
@@ -90,8 +91,8 @@ public class RatePageTests(RatePages pages) : IClassFixture<RatePages>
     {
         var tile = pages.Crawls.At("only short").Text("crawlTiles");
         Assert.Contains("—", tile);
-        Assert.Contains($"T5-eq per active hour. The rate: {Words}", tile);
-        Assert.DoesNotContain("T5-eq per active hour\n", tile);
+        Assert.Contains($"Major-eq per active hour. The rate: {Words}", tile);
+        Assert.DoesNotContain("Major-eq per active hour\n", tile);
     }
 
     [Fact]

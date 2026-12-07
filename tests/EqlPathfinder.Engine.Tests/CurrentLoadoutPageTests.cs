@@ -50,10 +50,12 @@ public sealed class CurrentLoadoutPages : IAsyncLifetime
         var classes = await OnSlot6("classes", "classes", 10, "Barbarian");
         var farming = await PageMessage.FarmingAtTheCap();
         Set(farming, "reinc.homeNow.loadout", Loadout(6, "classes"));
+        Set(farming, "reinc.trioNow", JsonNode.Parse("""{"state":"unknown","from":null,"trio":null,"settles":false,"full":false,"held":0,"heldLevel":0,"classChanged":true}"""));
         Set(farming, "snapshot.trio", null);
         Set(farming, "reinc.currentTrio", null);
         var farmingNew = await PageMessage.FarmingAtTheCap();
         Set(farmingNew, "reinc.homeNow.loadout", Loadout(6, "new"));
+        Set(farmingNew, "reinc.trioNow", JsonNode.Parse("""{"state":"unknown","from":null,"trio":null,"settles":false,"full":false,"held":0,"heldLevel":0,"classChanged":false}"""));
         Set(farmingNew, "snapshot.trio", null);
         Set(farmingNew, "reinc.currentTrio", null);
         var opened = await PageRuns.AtOnce(

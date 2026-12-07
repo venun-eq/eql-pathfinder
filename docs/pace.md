@@ -133,6 +133,14 @@ Single kills swing far more (named mobs against trash), so verdicts use whole ru
   moderate: single cells are noisy (group size, instance kind and the earning member aren't in the log), and no stretch had one
   member leveling beside members already at 50. A clean proof: a loadout with one class at 0 or 1 beside two at 3, leveled
   solo on the same mobs with no bonus event, or another player's mixed-rank log.
+- **A kill's XP is capped, and the cap doesn't move with the penalty: checked 12-06** (the user's log, about 41,000 kills
+  at ranks 0 to 3). Under the cap the penalty is exact: 0.9090, 0.8334 and 0.7696 of rank 0 at ranks 1, 2 and 3. One kill
+  fills at most about 9% of a level (8.900% at 1 to 9.630% at 15), the same at every rank and difficulty, and no kill
+  reached the cap past 15. Capped kills give 68% of the XP at levels 1 to 5, 41% at 6 to 10 and 13% at 11 to 15. Each
+  difficulty step adds 10% of the mob's XP (D0 to D4: 1.400). Daybreak's Kunark FAQ (11-13, clarified) says "10% extra
+  experience required to level per reincarnation done", to "300% extra", at the slowest class's rate, for levels held
+  before: a bigger bar whose per-kill cap grows with it, the rules above. The engine still scales capped kills; the table
+  and the fix are the draft [capped-kills-at-penalty](specs/capped-kills-at-penalty.md).
 - **Hours to go stop at the highest level a finished relevel reached** (`Journeys.HoursPerLevel`, `Journey.EtaTo`): a level
   nobody played has no hours, so at or above it a relevel has none ("≈ 6 h to 50" at 32; nothing at 50).
 - **Ask keeps a bar for every level the list reaches** (`AskData.BarCount` = highest cap - 1), not 49. A visit below the cap of
@@ -158,6 +166,9 @@ Before the next cap's day (read from the expansion list), Home and Campaign say 
 reincarnates it next, later or never again (levels on), and how full the bar is since its ding (the kept visits'
 `CapBar`, at most 100; a floor when no ding was read). The route still ends at the ding. None of it is sent from the
 next cap's day on.
+A crawl's Reward Chest counts in each class's XP when the crawl completes (the user, 12-04): a fifth of the kills' raw XP before that line, to each class of the trio that ran it, held short of a level's end until a ding sizes it. A chest that makes a ding spills what it leaves past 100 into the new level, or the cap's bar. Kills after the chest, still in the zone, are not part of it (`ClassXp.Chest`, `Tracker.OnReward`/`OnLevel`).
+
+Each class keeps its own XP (docs/specs/per-character-xp.md), in `EngineState.ClassXp`: its level and its place in it, best effort. A trio's bar, below the cap and at it, is the lowest of its three classes, as the game's single XP bar is. A swap changes the trio only in a starting city or its newbie zone (`SwapZones`), so the play between two entries into such a zone is one segment, and a /who inside it names the trio back to the segment's start. A ding, or a full bar at the cap (an XP line with no percent), sets a class for certain; until then a place is "about". A segment no /who has named is unknown: its XP is held, and a /who gives it to the trio; a segment that ends with no /who gives it to no class. The AA pool and the level's bar are independent: the AA cap line stops only AA XP, never the level's. The cap's bar is each class's own from its own ding (`CapFills.Bar`), and a reincarnation loses only that class's.
 Campaign's band also says how many runs fit before that day (`CapDeadlines`, `Analysis/CapDeadline.cs`, sent as `campaign.capDeadline`): the leveling run's hours left, then each run at the typical relevel re-figured to its XP, against the releveling hours a day of the last `Samples.RateWindowDays` days (a relevel counts for the share of its days inside; none under `Samples.MinRateLogDays` days of log) times the days to the cap's day. No line for a non-buyer, when every run fits, with no runs left, or from the day.
 
 ## The farm rate at the cap
@@ -193,3 +204,25 @@ stored fact. docs/specs/route-model.md has the method and the numbers behind it.
   design rule 19): `Verdict.Levels` holds the leveling verdict against your visits at the same place and difficulty, and the row carries
   it as `VisitStats.Leveled` (and `StopLevelPace` for a stop), apart from `Pace` and `KillSpeed`, so the Kill speed tile and a relevel's own
   pace read only leveling visits. Off the beta there is no `Leveled` and every page reads as before.
+
+## The race by levels (beta, relevel-race-by-levels)
+
+A relevel is raced by levels, not by its own start: Home and History draw hours (or minutes, for a short one) against
+the level, from the level it began at to where it is or ended. Typical is built per level range and difficulty from
+every relevel that covered those levels, so a partial relevel (a 1→10 or a 25→40) counts for exactly the levels it
+covered and no others. A level that fewer than 3 relevels reached has no typical: the line stops there and says so.
+A level the relevel did not reach takes the relevel's last played way (its last difficulty) when a line must run on,
+as the best does. The best is the quickest relevel played the same way (same trio and difficulties), cut to the
+levels shown. The engine answers it (`levelRace`, `levelRaceBetween`); the pages draw it and never re-solve.
+
+## Runs from crawls (the crawl matrix, 12-03)
+`CrawlMatrix.For` answers "how many runs from here to level N" from the player's own finished, solo crawls at the place, started within 5 levels of where the
+bar stands. A crawl's raw XP is kept in level-1 bar units (kills by `XpBars`, plus its Reward Chest: measured, else a fifth of the kills'); the XP penalty is a
+bigger bar, so the same crawl gives fewer levels to a trio with more reincarnations, and nothing is cached across trios. Least and most XP give the runs' range
+and the minutes' range; no earlier crawl falls back to another difficulty (its time may be off), one run, shared runs, then the per-level numbers, with a count
+only when crawls were counted. Past the first cap only crawls started past it count. Rule B (each run read at the level it starts from) is computed as `Check`
+beside it, for tests. `CrawlMatrixMatchesScript` holds the engine to `tools/crawl-ranges.mjs` on a copy of a database.
+
+### A route counts runs (route-from-runs, 12-03)
+A dungeon stop's hours are `CrawlMatrix.For`'s minutes / 60 for its place, difficulty and levels, asked from where the stop before it ends (`RouteAnswers.Counted`); a stop ends on a whole level, the next starts at the level the High-th run reaches at the least XP (`fromAt`/`reachesAt`). A token run is `CrawlMatrix.OneRun` (a far clear only when no difficulty has a crawl in the window). The cards, the token's cost and every total sum these stop hours (`RouteAnswer.CardHours`, `Hours`); the solver still picks the way on level-based hours (debt). Token places are a set: the cheapest-first pick, then each placed place swapped for each one left out, kept when the way's measure ends better. A hunt stop replaces a dungeon stop only where an open-world zone's own minutes a level (yours, else players who share) beat it on the way's measure.
+

@@ -95,7 +95,7 @@ public class PageHarnessTests
         var broken = WithASlip(copy, "home.js", "const early = !!s.early,", "const early = false,");
         var message = await JustStarted();
         var home = broken.Open("home", message.ToJsonString());
-        Assert.Contains("T5-eq an hour this session", home.Text("homeHero"));
+        Assert.Contains("Major-eq an hour this session", home.Text("homeHero"));
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => HomePageTests.WaitsForTheSessionRate(home, message));
     }
 
@@ -132,7 +132,7 @@ public class PageHarnessTests
         Assert.Contains("console.error: a held message threw", e.Message);
         Assert.Contains("Unhandled rejection: nobody waits for this", e.Message);
         Assert.Contains(Place(copy, "core.js", "nobody waits for this"), e.Message);
-        Assert.Contains("T5-eq an hour this session", e.Message);   // Home drew: the failure ends with what it had drawn
+        Assert.Contains("Major-eq an hour this session", e.Message);   // Home drew: the failure ends with what it had drawn
     }
 
     /// <summary>
@@ -269,6 +269,28 @@ public class PageHarnessTests
         Assert.Contains("2 steps read the page as \"asks\"", e.Message);
         Assert.False(File.Exists(started), "the browser was started for a run with two readings under one name");
         Assert.Empty(Directory.GetFileSystemEntries(scratch.Path));
+    }
+
+    /// <summary>
+    /// page-tests-pass-every-run: a Scroll step that moves the main area is one scroll event for the page, heard in that
+    /// step. The browser sends its own at its next frame, and on a busy PC that came after the next step's click and
+    /// closed the (i) it had opened (StopsReadInRunsPageTests.TheCountsInfoOpensWithTheEnginesWords, red one full run
+    /// in ten). Counted here to the end of the run: two means the browser's late one reached the page too.
+    /// </summary>
+    [Fact]
+    public async Task AScrollThatMovesTheMainAreaIsOneScrollEventForThePage()
+    {
+        using var copy = new TempFolder();
+        var counting = WithASlip(copy, "core.js", "$(\"#main\").addEventListener(\"scroll\", () => infoClose(false), { passive: true });",
+            "$(\"#main\").addEventListener(\"scroll\", () => infoClose(false), { passive: true });\n"
+            + "{ const heard = document.body.appendChild(Object.assign(document.createElement(\"div\"), { id: \"heardScrolls\", textContent: \"0\" }));\n"
+            + "  $(\"#main\").addEventListener(\"scroll\", () => heard.textContent = String(Number(heard.textContent) + 1)); }");
+        var run = counting.Run("ask", PageStep.Send(await StopFixtures.Ask(StopFixtures.Sources())), PageStep.Send(await PageMessage.Answer(PageMessage.LevelFromHere)),
+            PageStep.Scroll(573), PageStep.Read("scrolled"), PageStep.Click("#askBody [data-info=\"runCount\"]"), PageStep.Read("clicked"));
+        Assert.NotEqual("0", run.At("scrolled").Text("#main scrollTop"));   // it moved, so the browser had an event of its own to send
+        Assert.Equal("1", run.At("scrolled").Text("heardScrolls"));
+        Assert.Equal("1", run.Text("heardScrolls"));
+        Assert.Contains("From your 9 finished runs at Befallen D4", string.Join(" ", run.Text("infoPop").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));   // the symptom: a late scroll closed the (i) the click opened
     }
 }
 

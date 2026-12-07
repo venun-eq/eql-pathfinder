@@ -101,7 +101,7 @@ public class BandCompareTests
         Assert.Null(to50.NoHoursFrom);
         var kunark = BandCompare.Ahead(model, RouteChoice.Fastest, 50, 35, 55);
         Assert.Equal(to50.Hours, kunark.Hours, 6);                             // 51-55 add nothing
-        Assert.Equal((51, 55), (kunark.NoHoursFrom, kunark.NoHoursTo));
+        Assert.Equal((50, 55), (kunark.NoHoursFrom, kunark.NoHoursTo));   // the hours stop at 50, so 50 → 51 is the first with none
     }
 
     private static readonly Func<int, int?> Balanced40 = L => L < 40 ? 4 : 0;

@@ -7,7 +7,7 @@
         FontFamily="Segoe UI" FontSize="12.5" Foreground="#ECE7DA" UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display">
   <StackPanel Width="296" TextElement.Foreground="#ECE7DA">
-    <!-- A drop above T5: slides in on top for 25 seconds -->
+    <!-- A drop above Major: slides in on top for 25 seconds -->
     <Border x:Name="DropBanner" Visibility="Collapsed" CornerRadius="10" Background="#F22A2416" BorderBrush="#C9A24E" BorderThickness="1"
             Padding="12,8" Margin="0,0,0,6">
       <StackPanel>
@@ -29,7 +29,7 @@
         <!-- Meter rows: this crawl as a bar, your usual as the white tick -->
         <StackPanel x:Name="Rows" Margin="0,4,0,0"/>
 
-        <!-- Level progress (leveling) or drops above T5 (farming) -->
+        <!-- Level progress (leveling) or drops above Major (farming) -->
         <Border x:Name="Footer" BorderThickness="0,1,0,0" BorderBrush="#16FFFFFF" Margin="0,7,0,0" Padding="0,7,0,0">
           <DockPanel>
             <TextBlock x:Name="FootLeft" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center"/>
@@ -40,7 +40,7 @@
 
         <TextBlock x:Name="Note" FontSize="11" Foreground="#8D959E" Margin="0,5,0,0" TextWrapping="Wrap"/>
 
-        <!-- Detailed size: the session, drops above T5 and the last crawls -->
+        <!-- Detailed size: the session, drops above Major and the last crawls -->
         <StackPanel x:Name="DetailedPanel" Margin="0,4,0,0">
           <Border Height="1" Background="#16FFFFFF" Margin="0,4,0,7"/>
           <TextBlock x:Name="SesTitle" FontSize="10.5" FontWeight="SemiBold" Foreground="#A9B1BA"/>

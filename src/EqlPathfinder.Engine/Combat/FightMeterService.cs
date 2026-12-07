@@ -48,10 +48,16 @@ public sealed class FightMeterService : IDisposable
     }
 
     /// <summary>The trio playing now, as the meter labels fights.</summary>
-    private string? TrioNow => _tracker.Context.TrioAt(_tracker.Context.LastLine ?? DateTime.Now);
+    private string? TrioNow => _tracker.Context.TrioAt(_tracker.Context.LastLine ?? Now);
 
-    public FightMeterService(CharacterLogs logs, string storePath)
+    private readonly TimeProvider _time;
+
+    /// <summary>The local clock time, the kind log lines carry (as TrackerService reads it); tests pass a fixed clock.</summary>
+    private DateTime Now => _time.GetLocalNow().DateTime;
+
+    public FightMeterService(CharacterLogs logs, string storePath, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _logs = logs;
         _store = new FightStore(storePath);
         _checkpoint = _store.LoadCheckpoint(logs.Key) ?? new FightCheckpoint();
@@ -217,7 +223,7 @@ public sealed class FightMeterService : IDisposable
         if (_tracker.Open.Count > 0)
         {
             // The log clock is this PC's clock, so a fight with no new lines for 10 seconds is over.
-            _tracker.Tick(DateTime.Now);
+            _tracker.Tick(Now);
             if (_closed.Count > 0) changed = true;
         }
         // The saved offset only moves while nothing is open, so a restart never loses the start of a fight.
@@ -234,7 +240,7 @@ public sealed class FightMeterService : IDisposable
     private bool ContextChanged()
     {
         var c = _tracker.Context;
-        return Frame is not { } f || f.Zone != c.Zone || f.Difficulty != c.Difficulty || f.Stint != c.Stint || f.Session != c.Session || f.Trio != TrioNow || f.NotKnown != c.NotKnownAt(c.LastLine ?? DateTime.Now);
+        return Frame is not { } f || f.Zone != c.Zone || f.Difficulty != c.Difficulty || f.Stint != c.Stint || f.Session != c.Session || f.Trio != TrioNow || f.NotKnown != c.NotKnownAt(c.LastLine ?? Now);
     }
 
     private void Publish()
@@ -242,10 +248,10 @@ public sealed class FightMeterService : IDisposable
         var c = _tracker.Context;
         if (_session.Count > 0 && _session[^1].Session != c.Session) _session.Clear();
         var trio = TrioNow;
-        bool notKnown = _tracker.Context.NotKnownAt(_tracker.Context.LastLine ?? DateTime.Now);
+        bool notKnown = _tracker.Context.NotKnownAt(_tracker.Context.LastLine ?? Now);
         string key = $"{c.Zone}|{c.Difficulty}|{trio}";
         if (_importPercent == null && (_usual.Key != key || _closedCount - _usual.At >= 25))
-            _usual = (key, _closedCount, c.Zone == null ? null : Usual.From(_store.InPlace(_logs.Key, c.Zone, c.Difficulty, trio), c.LastLine ?? DateTime.Now));
+            _usual = (key, _closedCount, c.Zone == null ? null : Usual.From(_store.InPlace(_logs.Key, c.Zone, c.Difficulty, trio), c.LastLine ?? Now));
         var frame = new MeterFrame(_logs.Name, c.Zone, c.Difficulty, c.InInstance, trio, c.Session, c.Stint, _session.ToList(),
             _tracker.Open.Select(f => f.Clone()).ToList(), _importPercent == null && !notKnown ? _usual.Value : null, _importPercent, notKnown);
         Frame = frame;

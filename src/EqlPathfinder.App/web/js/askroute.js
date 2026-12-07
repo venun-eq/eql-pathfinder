@@ -125,24 +125,24 @@ const cap_ = () => cap();
 function routeCards(st) {
   const v = st.view, d = st.draft, choices = v.choices;
   const cards = [];
-  if (v.finishedRelevels > 0 || v.choice === "likeYouPlay" || d.choice === "likeYouPlay")   // a finished relevel always gives the way back to it
-    cards.push(`<button class="rcard${d.choice === "likeYouPlay" ? " on" : ""}" role="radio" aria-checked="${d.choice === "likeYouPlay"}" data-route-choice="likeYouPlay">
-      <span class="rname"><i class="rdot"></i>Like you play</span><span class="rwhat">The difficulties your last relevels used, in long stretches</span>
-      ${d.choice === "likeYouPlay" ? `<span class="rbig num">${timeWords(v.card.hours * 60)} · ${Math.round(v.card.t5)} T5-eq</span>${v.card.token ? `<span class="ak">${esc(v.card.token)}</span>` : ""}` : `<span class="rbig num dim">Pick to see</span>`}</button>`);
-  for (const c of [...choices, ...(v.world ? [v.world] : [])]) {
+  // Fastest, Balanced, Most motes, then Like you play (with the finished relevels it needs, priced over Fastest by the engine) and See the world
+  // Picked with no finished relevel: the card shows anyway, gold, as Fastest until one is finished (no price)
+  const fastest = choices.find(c => c.choice === "fastest");
+  const like = !v.like && d.choice === "likeYouPlay" && fastest ? { choice: "likeYouPlay", hours: fastest.hours, reachesTo: fastest.reachesTo, t5: fastest.t5, words: "Fastest until you've finished a relevel", token: null, less: null } : v.like ? { ...v.like, words: "The difficulties your last relevels used, in long stretches", token: d.choice === "likeYouPlay" ? v.card.token && { line: v.card.token } : null, less: v.like.price ? `${v.like.price} over Fastest` : null } : null;
+  for (const c of [...choices, ...(like ? [like] : []), ...(v.world ? [v.world] : [])]) {
     const on = d.choice === c.choice, name = ROUTE_WORDS[c.choice];
-    const what = c.words;
-    const less = on && c.less
+    const what = c.words || (c.choice === "fastest" ? "The quickest places at each level" : "");
+    const less = (on || c.choice === "likeYouPlay") && c.less
       ? `<span class="ak">${esc(c.less)}</span>` : "";
     cards.push(`<button class="rcard${on ? " on" : ""}" role="radio" aria-checked="${on}" data-route-choice="${c.choice}">
       <span class="rname"><i class="rdot"></i>${name}</span>${what ? `<span class="rwhat">${esc(what)}</span>` : `<span class="rwhat">&nbsp;</span>`}
-      <span class="rbig num">${timeWords(c.hours * 60)} · ${Math.round(c.t5)} T5-eq</span>${c.token ? `<span class="ak">${esc(c.token.line)}</span>` : ""}${less}</button>`);
+      <span class="rbig num">${c.hours == null ? "—" : `${timeWords(c.hours * 60)} · ${Math.round(c.t5)} Major-eq`}</span>${c.hours == null ? `<span class="ak"><span style="white-space: nowrap">no hours yet for ${v.from}–${v.to}</span></span>` : c.reachesTo != null && c.reachesTo > v.from && c.reachesTo < v.to ? `<span class="ak">to ${c.reachesTo} · <span style="white-space: nowrap">no hours yet for ${c.reachesTo}–${v.to}</span></span>` : ""}${c.token ? `<span class="ak">${esc(c.token.line)}</span>` : ""}${less}</button>`);
   }
   const balanced = choices.find(c => c.choice === "balanced");
   const b = v.balanced;
   return `<div class="lbl" style="margin-top: 12px">How you level</div>
     <div class="rcards" role="radiogroup" aria-label="How you level">${cards.join("")}</div>
-    <div class="ak" style="margin-top: 8px; font-size: 12.5px; line-height: 1.5">Balanced keeps D4 while each extra hour there earns ${Math.round(b.threshold)}+ T5-eq: ${esc(b.words)}.</div>
+    <div class="ak" style="margin-top: 8px; font-size: 12.5px; line-height: 1.5">Balanced keeps D4 while each extra hour there earns ${Math.round(b.threshold)}+ Major-eq: ${esc(b.words)}.</div>
     ${balanced ? routeRows(st) : ""}`;
 }
 
@@ -158,8 +158,8 @@ function routeRows(st) {
       <span>${tag ? "" : `<button class="btn" data-route-use-row="${s}" aria-label="Use ${esc(name)}">Use</button>`}</span></div>`;
   }).join("");
   return `<button class="link" data-route-other="1" aria-expanded="${routeOther}" style="margin-top: 6px; align-self: flex-start">Other switch levels ${routeOther ? "▴" : "▾"}</button>
-    ${routeOther ? `<div class="rtable"><div class="rrow rtabhead"><span>Route</span><span>Hours</span><span>T5-eq</span><span>T5-eq lost per hour saved</span><span></span></div>${body}
-      <div class="ak" style="margin-top: 8px">Each row against the next faster one: the T5-eq it gives up for each hour it saves. Use takes a row as your own.</div></div>` : ""}`;
+    ${routeOther ? `<div class="rtable"><div class="rrow rtabhead"><span>Route</span><span>Hours</span><span>Major-eq</span><span>Major-eq lost per hour saved</span><span></span></div>${body}
+      <div class="ak" style="margin-top: 8px">Each row against the next faster one: the Major-eq it gives up for each hour it saves. Use takes a row as your own.</div></div>` : ""}`;
 }
 
 /** Matches for the pin box: every place alone (the cheapest difficulty for your choice), and each of its difficulties. */
@@ -206,6 +206,11 @@ function routeToken(st) {
   const chips = t.chips.map(c => {
     const notes = [];
     if (!c.done && c.pinned) notes.push("pinned");
+    if (!c.done && c.sourceLine != null && c.count) {   // the beta's chip reads in runs: "Guk · 1 run · ≈ 38 min · +23 min to the route"
+      const add = c.extraHours > 0 ? ` · +${timeWords(Math.max(1, Math.round(c.extraHours * 60)))} to the route` : "";
+      const words = `${runsWords(c.count.low, c.count.high, c.guess)} · ≈ ${timeWords(c.hours * 60)}${add}`;
+      return `<span class="tchip on" title="${esc(c.place)}">${esc(c.short)}<span class="dim"> · ${esc(words)}</span></span>`;
+    }
     const price = c.extraHours > 0 ? ` · +${timeWords(Math.max(1, Math.round(c.extraHours * 60)))}` : "";   // what the place added when fitted; nothing when it added nothing
     if (!c.done && c.run) notes.push(`${c.runWords}${price}`);
     else if (!c.done && c.from != null) notes.push(`route, ${c.from}–${c.to}${price}`);
@@ -215,7 +220,7 @@ function routeToken(st) {
   }).join("");
   const left = t.needed - t.done;
   const total = d.fitToken && left > 0 && t.switchWords ? ` · ${esc(t.switchWords)}` : "";   // the picked card's token time, the engine's words
-  return `<div class="rbox"><div class="h" style="font-size: 15px">Next reinc token: ${Math.min(t.done, t.needed)} of ${t.needed}</div>
+  return `<div class="rbox"><div class="h" style="font-size: 15px">Next reincarnation token: ${Math.min(t.done, t.needed)} of ${t.needed}</div>
     <div class="ak" style="margin-top: 6px; font-size: 12.5px">${t.chips.length ? `Finish a crawl in any ${t.needed} of these ${t.chips.length} places to earn one. <span class="gold">◆</span> marks them on your route.` : "The places for this expansion's token aren't known yet."}</div>
     <div class="tchips">${chips}</div>
     <div class="ak" style="margin-top: 8px; font-size: 12.5px">Counted from your log: the game's own lines${t.done === 0 ? "; none yet" : ""}.${t.noNumbers.length ? ` No numbers at your levels for ${esc(t.chips.filter(c => c.noNumbers).map(c => c.short).join(", "))}, so they can't be fitted.` : ""}</div>
@@ -234,7 +239,7 @@ function stripX(v, runs, L, afterRuns) {
 
 /** A run on the strip: its own 24 px segment in its own slot, a 2 px gap of the card colour each side; after the ding it sits in the room at the bar's right end. */
 function runSegment(l, v, runs, color) {
-  const title = `${l.name} ◆, ${l.at}`;
+  const title = `${l.name}${l.token ? " ◆" : ""}, ${l.at}`;
   const edge = "box-shadow: 0 0 0 2px var(--panel)" + (l.pinned ? ", 0 0 0 3.5px var(--gold)" : "");
   const place = l.ding ? `left: calc(100% + 4px); width: 24px` : `left: calc(${stripX(v, runs, l.from, false)} + 2px); width: 24px`;
   return `<div class="leg run" title="${esc(title)}" style="${place}; ${edge}; background-color: ${color}"><span class="lb">◆</span></div>`;
@@ -245,8 +250,19 @@ function routeAnswer(st) {
   const travel = v.travel, mins = Math.round(v.travelHours * 60);
   const moves = v.moves === 0 ? "No moves between places" : `${plural(v.moves, "move")} · ≈ ${timeWords(mins)} (${Math.round(travel.minutes)} min a move, ${travel.yours ? "from your logs" : "a guess until your logs have 5 moves"})`;
   const COLORS = ROUTE_COLORS;
-  const legs = v.legs, plain = legs.filter(l => !l.run), ding = legs.some(l => l.run && l.ding), runs = legs.filter(l => l.run && !l.ding);   // a run sits on its level's tick and adds none; one after the ding has its own room
-  const ticks = [v.from, ...plain.map(l => l.to).filter(L => L > v.from && L < v.to)];
+  const legLabel = l => l.token && (l.to - l.from) / span < 0.04 ? "◆" : `D${l.difficulty}${l.try ? " try" : ""}${l.token ? " ◆" : ""}`;   // layout: a box too narrow for "D0 ◆" shows its ◆ alone, as Home's strip does
+  const slot = l => l.run && !l.whole;   // a run in its slot on a tick; one the engine marks whole plays its level and is drawn over it, as a leg is
+  const legs = v.legs, plain = legs.filter(l => !slot(l)), ding = legs.some(l => l.run && l.ding), runs = legs.filter(l => slot(l) && !l.ding);   // a run sits on its level's tick and adds none; one after the ding has its own room
+  // Tick labels: one at least 2 levels after the last kept (as the Ask strip), the first and last always; of two that clash, the one a token run starts at.
+  const runStarts = new Set(legs.filter(l => l.run && !l.ding).map(l => l.from));
+  const ticks = [v.from];
+  for (const L of [...new Set(plain.map(l => l.to))].sort((a, b) => a - b).filter(L => L > v.from && L < v.to)) {
+    const last = ticks[ticks.length - 1];
+    if (L - last >= 2) ticks.push(L);   // layout: labels two levels apart, as ask.js
+    else if (ticks.length > 1 && runStarts.has(L) && !runStarts.has(last)) ticks[ticks.length - 1] = L;   // the clash: keep where a run starts
+  }
+  while (ticks.length > 1 && v.to - ticks[ticks.length - 1] < 2) ticks.pop();   // layout: the last tick (v.to) keeps its room
+  const runWords = l => l.words.replace(/^./, c => c.toLowerCase()).replace(/ · /g, ", ");   // the stop's own words: "one run at 44, reaches 46"
   const gaps = v.gaps ?? [], covered = span - gaps.length;
   const mark = l => `${l.token ? " ◆" : ""}${l.pinned ? " (pinned)" : ""}`;
   return `<div class="row" style="align-items: baseline; flex-wrap: wrap; gap: 12px"><span class="ask-big num">≈ ${timeWords(v.hours * 60)}</span>
@@ -257,16 +273,33 @@ function routeAnswer(st) {
     ${v.choice === "seeTheWorld" ? "" : `<div class="row" style="gap: 10px; margin-top: 8px; align-items: center"><button class="switch" role="switch" aria-checked="${st.draft.try}" aria-label="Try a place with few visits now and then" data-route-try="${!st.draft.try}"></button>
       <span class="ak">Try a place with few visits now and then${v.tryPrice && st.draft.try ? ` · ${esc(v.tryPrice)}` : ""}${infoTip("tryPlaces")}</span></div>`}
     ${gaps.length ? `<div class="warn" style="font-size: 13px">No numbers ${esc(gapWords(gaps))}: the hours leave ${gaps.length === 1 ? "that level" : "those levels"} out.</div>` : ""}
-    <div class="askbar" role="img" aria-label="${esc(legs.map(l => l.run ? `${l.name} ${l.at}` : `${l.name} ${l.from} to ${l.to}`).join(", "))}"><div class="track"></div>
+    <div class="askbar" role="img" aria-label="${esc(legs.map(l => l.run ? `${l.name}${mark(l)}, ${runWords(l)}` : `${l.name} ${l.from} to ${l.to}`).join(", "))}"><div class="track"></div>
       <div class="barin"${ding ? ` style="width: calc(100% - 28px)"` : ""}>
-      ${legs.map((l, i) => l.run ? runSegment(l, v, runs, COLORS[i % COLORS.length]) : `<div class="leg${l.pinned ? " pin" : ""}${l.difficulty === 0 ? " d0" : ""}${l.try ? " try" : ""}" title="${esc(l.name + mark(l))}, levels ${l.from}–${l.to}" style="left: calc(${stripX(v, runs, l.from, true)} + 1px); width: calc(${stripX(v, runs, l.to, false)} - ${stripX(v, runs, l.from, true)} - 2px); background-color: ${COLORS[i % COLORS.length]}"><span class="lb">D${l.difficulty}${l.try ? " try" : ""}${l.token ? " ◆" : ""}</span></div>`).join("")}
+      ${legs.map((l, i) => slot(l) ? runSegment(l, v, runs, COLORS[i % COLORS.length]) : `<div class="leg${l.pinned ? " pin" : ""}${l.difficulty === 0 ? " d0" : ""}${l.try ? " try" : ""}" title="${esc(l.run ? `${l.name}${mark(l)}, ${runWords(l)}` : `${l.name}${mark(l)}, levels ${l.from}–${l.to}`)}" style="${l.run ? "min-width: 24px; " : ""}left: calc(${stripX(v, runs, l.from, true)} + 1px); width: calc(${stripX(v, runs, l.to, false)} - ${stripX(v, runs, l.from, true)} - 2px); background-color: ${COLORS[i % COLORS.length]}"><span class="lb">${legLabel(l)}</span>${l.sourceLine != null && !l.hunt ? runTicks(l.count?.low, l.count?.high) : ""}</div>`).join("")}
       ${gaps.map(L => `<div class="gap" title="Level ${L} to ${L + 1}: no numbers" style="left: calc(${stripX(v, runs, L, true)} + 1px); width: calc(${stripX(v, runs, L + 1, false)} - ${stripX(v, runs, L, true)} - 2px)"></div>`).join("")}
       ${[...ticks, v.to].map(L => `<span class="t num" style="left: calc((${stripX(v, runs, L, false)} + ${stripX(v, runs, L, true)}) / 2); transform: translateX(${L === v.from ? "0" : L === v.to ? "-100%" : "-50%"})">${L}</span>`).join("")}</div></div>
-    <div>${legs.map((l, i) => `<div class="askleg"><span class="dot" style="background: ${COLORS[i % COLORS.length]}"></span>
-      <div style="min-width: 0"><div style="font-weight: 650; font-size: 14px">${esc(l.name)}${mark(l)}${l.try ? ` <span class="tag try">try</span>` : l.know ? ` <span class="tag try">${esc(l.know)}</span>` : ""}</div><div class="ak">${l.run ? esc(l.words) : `Levels ${l.from}–${l.to}`} · ${l.try ? esc(l.tryWords) : esc(l.source)}${l.price ? ` · ${esc(l.price)}` : ""}${l.note ? ` · ${esc(l.note)}` : ""}</div></div>
-      <div><div class="num" style="font-weight: 650; font-size: 14px">${l.try ? "≈ " : ""}${timeWords(l.hours * 60)}</div><div class="ak">time</div></div>
+    <div>${legs.map((l, i) => legRow(l, i, COLORS, mark)).join("")}</div>${capThenLine(st)}`;
+}
+
+/** The second line under a stop's name in runs: the engine's source line, with the levels and the stop's count (docs/specs/stops-read-in-runs.md); null before the engine sends one. */
+function stopLine(l) {
+  if (l.sourceLine == null) return null;
+  const words = l.try ? l.tryWords : l.sourceLine;
+  if (l.hunt) return `Levels ${l.from}–${l.to} · hunt to ${l.to} · ${words}`;
+  if (l.run) return `Level ${l.from} · ${runsWords(l.count?.low, l.count?.high, l.guess)}, to ${l.to} · ${words}`;
+  return `Levels ${l.from}–${l.to} · ${words}`;
+}
+
+/** One stop's row under Ask's strip: in runs on the beta (count, time, levels/h, Major-eq/h), else today's. */
+function legRow(l, i, COLORS, mark) {
+  const runs = l.sourceLine != null, r = runs ? runsOf(l.count?.low, l.count?.high, l.guess) : null;
+  const line = runs ? esc(stopLine(l)) : `${l.run ? esc(l.words) : `Levels ${l.from}–${l.to}`} · ${l.try ? esc(l.tryWords) : esc(l.why ?? l.source)}`;
+  return `<div class="askleg${runs ? " inruns" : ""}"><span class="dot" style="background: ${COLORS[i % COLORS.length]}"></span>
+      <div style="min-width: 0"><div style="font-weight: 650; font-size: 14px">${esc(l.name)}${mark(l)}${l.try ? ` <span class="tag try">try</span>` : l.know ? ` <span class="tag try">${esc(l.know)}</span>` : ""}</div><div class="ak">${line}${l.price ? ` · ${esc(l.price)}` : ""}${l.note ? ` · ${esc(l.note)}` : ""}${runs && l.countInfo ? infoTip("runCount", l.countInfo) : ""}</div>${l.nextBest ? `<div class="ak"><span style="color: var(--text)">Next best:</span> ${esc(l.nextBest)}</div>` : ""}</div>
+      ${runs ? `<div><div class="num" style="font-weight: 650; font-size: 14px">${r ? r.n : "—"}</div><div class="ak">${r?.unit ?? "runs"}</div></div>` : ""}
+      <div><div class="num" style="font-weight: 650; font-size: 14px">${runs || l.try || l.ratesRough ? "≈ " : ""}${timeWords(l.hours * 60)}</div><div class="ak">time</div></div>
       <div><div class="num" style="font-size: 14px">${l.ding ? "—" : l.levelsPerHour != null ? (l.ratesRough ? "≈ " : "") + fmt(l.levelsPerHour) : ""}</div><div class="ak">levels/h</div></div>
-      <div><div class="num" style="font-size: 14px">${l.t5PerHour != null ? (l.ratesRough ? "≈ " : "") + Math.round(l.t5PerHour) : ""}</div><div class="ak">T5-eq/h</div></div></div>`).join("")}</div>${capThenLine(st)}`;
+      <div><div class="num" style="font-size: 14px">${l.t5PerHour != null ? (l.ratesRough ? "≈ " : "") + Math.round(l.t5PerHour) : ""}</div><div class="ak">Major-eq/h</div></div></div>`;
 }
 
 /** The engine's leg past the ding for the draft's choice (the answer's capLegs), with Home's fill for the words; null with none. */
@@ -276,12 +309,20 @@ function capLegOf(st) {
   return legs[st.draft.choice] ?? legs.balanced ?? null;
 }
 
+// True when Your route reads "No route yet": no leg and no gap at any of its levels (the Ask side card says so beside the counts).
+function routeHasNoNumbers() {
+  const v = routeState().view;
+  return !v.legs.length && !(v.gaps ?? []).length && !(capLegOf(routeState()) && data.reinc.homeNow.mode === "farming");
+}
+
 /** The whole answer card: pins and the token side by side, the route, and Use this route. */
 function askRoute(a) {
   const st = routeState(), v = st.view;
   const bar = capLegOf(st);
   if (bar && data.reinc.homeNow.mode === "farming" && !v.legs.length) return `<div class="h2">${esc(data.reinc.homeNow.capFill.cap)}'s bar</div><div class="rans">${capStrip(data.reinc.homeNow.capFill, bar)}</div>`;   // at the cap: the route is the bar's leg alone
   if (routeNote && routeNoteFor !== routeKey(routeEntry(data.route))) routeNote = null;   // the route in force changed (Settings, another copy): the note is about another route
+  if (!v.legs.length && !(v.gaps ?? []).length && v.noCrawls)
+    return `<div class="h2">No route yet</div><div class="empty">Finish one crawl and the route counts from it.</div>`;   // nothing of yours and no community file (the engine's flag)
   if (!v.legs.length && !(v.gaps ?? []).length)
     return `<div class="h2">No route yet</div><div class="muted">Neither your logs nor the players who share have numbers at levels ${v.from}–${v.to} yet. A route shows here as they arrive.</div>`;
   const ready = !st.dirty ? data.route.neverChose : !!st.shown;

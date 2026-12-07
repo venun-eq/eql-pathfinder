@@ -56,7 +56,7 @@ public class FightMeterTests
         Assert.StartsWith("Kill time 1:20 · ", active.Footer);
         var kill = MeterViews.Build(frame, new MeterQuery("fight", "fighter", Clock: "kill"));
         Assert.Equal((80.0, 12.5, 27.0), (kill.Seconds, kill.PerSecond, kill.OtherSeconds));
-        Assert.StartsWith("Active 0:27 · 37 DPS", kill.Footer);
+        Assert.StartsWith("Fighting 0:27 · 37 DPS", kill.Footer);
     }
 
     [Fact]

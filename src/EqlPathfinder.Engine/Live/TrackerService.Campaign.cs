@@ -50,6 +50,7 @@ public sealed partial class TrackerService
     private CampaignPlan Costed(CampaignPlan plan)
     {
         plan = plan.Normalized();
+        plan.Locked = Campaign.StillLocked(plan.Locked, Ranks().Races);   // a played race is unlocked: read here, the stored setting stays as it is
         plan.Zones = PlanZones();
         return plan;
     }

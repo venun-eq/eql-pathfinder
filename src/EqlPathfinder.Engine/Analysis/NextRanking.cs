@@ -26,6 +26,7 @@ internal static class NextRanking
     /// against farming when <paramref name="motes"/> (the player is playing for motes), else by speed; the route Ask would take
     /// decides the first (it weighs changing place too); and where that route goes next when it changes place within 2 levels.
     /// The route's own stops (<paramref name="stops"/>, the route answer's) are shown with one visit behind them: the route used them.
+    /// With stops, only they are offered (its first, and its second within 2 levels), never a runner-up place between them.
     /// </summary>
     public static List<NextOption> Leveling(AskData d, int level, int cap, bool motes, double farmRate, Xp xp, string lastLabel, IReadOnlyList<(string Place, int From, string? Note)>? stops = null)
     {
@@ -38,21 +39,31 @@ internal static class NextRanking
             double lph = 60 / (w.Minutes * xp.At(lv)), t5 = w.T5PerHour;
             return new NextOption(p.Place, lph, t5, RouteAnalysis.CostPerLevel(farmRate, t5, lph), w.Visits, from, from == null && p.Place == lastLabel);
         }
+        // On a route the overlay draws each option as a "then" leg, so it holds the route's stops only: a runner-up place
+        // between them read as a stop Home and Ask never had ("Kedge D0 then Kedge D4 then Fear D0", 12-01). A leg draws no
+        // number, so a stop new to you (no row in Ask's tables) is still a leg, with its note (`new to you · to 45`).
+        if (stops != null)
+        {
+            NextOption Leg((string Place, int From, string? Note) st, int lv, int? from) =>
+                (d.Places.FirstOrDefault(p => Same(p.Place, st.Place)) is { } p && At(p, lv, from, minVisits: 1) is { } known
+                    ? known
+                    : new NextOption(st.Place, 0, 0, null, 0, from, from == null && Same(st.Place, lastLabel)))
+                with
+                { Note = st.Note };
+            var legs = new List<NextOption>();
+            if (stops.Count > 0) legs.Add(Leg(stops[0], level, null));
+            if (stops.Count > 1 && stops[1].From - level <= 2) legs.Add(Leg(stops[1], stops[1].From, stops[1].From));
+            return legs;
+        }
         var here = d.Places.Select(p => At(p, level)).OfType<NextOption>()
             .OrderBy(x => motes ? x.Cost ?? double.MaxValue : -x.LevelsPerHour).ToList();
-        // The route's first two stops (the route answer's, on the beta), else the route Ask.Chain would take.
-        var route = stops ?? Ask.Chain(d, level, Math.Min(cap, level + 6), motes, farmRate, xp).Legs.Select(l => (l.Place, l.From, (string?)null)).ToList();
+        // Off a route: the route Ask.Chain would take decides the first, then the next best place.
+        var route = Ask.Chain(d, level, Math.Min(cap, level + 6), motes, farmRate, xp).Legs.Select(l => (l.Place, l.From)).ToList();
         if (route.Count > 0 && here.FindIndex(x => Same(x.Label, route[0].Place)) is var i and > 0) { var first = here[i]; here.RemoveAt(i); here.Insert(0, first); }
-        else if (stops != null && route.Count > 0 && here.FindIndex(x => Same(x.Label, route[0].Place)) < 0
-            && d.Places.FirstOrDefault(p => Same(p.Place, route[0].Place)) is { } lead && At(lead, level, minVisits: 1) is { } leadOption)
-            here.Insert(0, leadOption);
         var choices = here.Take(2).ToList();
-        // A try or a place new to you says so beside its name (the route answer's words, never worked out here).
-        for (int k = 0; k < choices.Count && stops != null; k++)
-            if (stops.FirstOrDefault(st => st.Note != null && Same(choices[k].Label, st.Place)).Note is { } note) choices[k] = choices[k] with { Note = note };
         if (route.Count > 1 && route[1].From - level <= 2 && d.Places.FirstOrDefault(p => Same(p.Place, route[1].Place)) is { } nextPlace
-            && At(nextPlace, route[1].From, route[1].From, stops != null ? 1 : 2) is { } up)
-            choices.Add(stops?.FirstOrDefault(st => st.Note != null && Same(up.Label, st.Place)).Note is { } upNote ? up with { Note = upNote } : up);
+            && At(nextPlace, route[1].From, route[1].From) is { } up)
+            choices.Add(up);
         return choices;
     }
 }

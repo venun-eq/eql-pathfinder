@@ -1,0 +1,131 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Sketch for docs/specs/relevel-history.md, drawn with the app's own app.css. Render: msedge --headless --screenshot=<png> --window-size=1400,H file:///.../sketch.html#a (b, c). -->
+<link rel="stylesheet" href="../../../src/EqlPathfinder.App/web/app.css">
+<style>
+  body { margin: 0; padding: 20px 24px; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px; }
+  .view { display: none; } .view.on { display: block; }
+  .relrow { grid-template-columns: 230px 72px 62px minmax(0, 1fr) 56px 48px; }
+  .evt { display: flex; align-items: center; gap: 8px; padding: 5px 0 5px 2px; border-bottom: 1px solid var(--line2); color: var(--muted); font-size: 11.5px; }
+  .evt b { color: var(--soft); font-weight: 600; }
+  .evt .dia { color: var(--faint); font-size: 10px; }
+  .divh { padding: 12px 0 4px; color: var(--faint); font-size: 11.5px; border-bottom: 1px solid var(--line); }
+  .span { font-weight: 400; color: var(--soft); }
+  .ann { margin-top: 14px; padding: 10px 14px; border-left: 2px solid var(--gold-dim, #8a7440); background: var(--inset); color: var(--soft); font-size: 12px; line-height: 1.55; max-width: 1100px; }
+  .ann b { color: var(--text); }
+  table.v { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  table.v th { color: var(--faint); font-weight: 500; font-size: 11.5px; text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.v td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line2); white-space: nowrap; }
+  table.v .l, table.v tr.grp td { text-align: left; }
+</style></head>
+<body>
+<script>
+const HUE = { "New Sebilis": "#8ea8e8", "Befallen": "#6fa3ee", "Unrest": "#8fd18f", "Mistmoore": "#c7a2ef", "Kedge": "#5ec9bf", "Hate": "#e7a46a", "Sky": "#e58fb6", "open": "#3a4552" };
+function seg(a, b, place, d, top, label) {
+  const c = HUE[place] ?? "#8d959e", left = (a - 1) / (top - 1) * 100, width = (b - a) / (top - 1) * 100;
+  const bg = d != null && d < 4 ? `repeating-linear-gradient(135deg, ${c} 0 6px, ${c}b0 6px 9px)` : c;
+  const lab = label ?? (place === "open" ? "open world" : place + (d != null && d !== 4 ? " D" + d : ""));
+  return `<div class="rseg${place === "open" ? " open" : ""}" style="left: calc(${left.toFixed(2)}% + 1px); width: calc(${width.toFixed(2)}% - 2px); background: ${bg}">${width >= 4 ? lab : ""}</div>`;
+}
+function ticks(top) { const ls = [1]; for (let l = 10; l < top; l += 10) ls.push(l); ls.push(top);
+  return `<div class="rticks">${ls.map((l, i) => `<span class="num" style="${i === 0 ? "left: 0" : i === ls.length - 1 ? "right: 0" : `left: ${((l - 1) / (top - 1) * 100).toFixed(2)}%; transform: translateX(-50%)`}">${i === 0 ? "level " : ""}${l}</span>`).join("")}</div>`; }
+function row(o, top) {
+  const gold = o.now || o.best ? "; color: var(--gold)" : "";
+  return `<div class="relrow">
+    <div><div style="font-weight: 600${gold}">${o.best ? "★ " : ""}${o.trio} <span class="span">· ${o.span}</span></div>
+      <div class="dim" style="font-size: 11.5px; margin-top: 2px">${o.line}</div></div>
+    <div style="text-align: right"><div class="num" style="font-weight: 600">${o.h} h${o.eta ? ` <span class="dim">+≈${o.eta}</span>` : ""}</div><div class="dim num" style="font-size: 11.5px; margin-top: 2px">${o.wall}</div></div>
+    <div class="num" style="text-align: right">${o.ks ? `<span class="${o.ks[1]}">${o.ks[0]}</span>` : '<span class="dim">·</span>'}</div>
+    <div style="min-width: 0"><div class="rstrip">${o.segs.map(s => seg(s[0], s[1], s[2], s[3], top, s[4])).join("")}${(o.joins ?? []).map(l => `<div class="rhere" style="left: ${((l - 1) / (top - 1) * 100).toFixed(2)}%"></div>`).join("")}</div>
+      ${o.words ? `<div class="rwords">${o.words}</div>` : ""}${o.help ? `<div class="rwords">${o.help}</div>` : ""}</div>
+    <span class="num" style="text-align: right">${o.t5}</span><span class="num" style="text-align: right">${o.deaths ?? ""}</span></div>`;
+}
+const evt = (who, day) => `<div class="evt"><span class="dia">◆</span><b>Reincarnated</b> ${who} to 1 · ${day}</div>`;
+function card(sub, sort, rows, top, note) {
+  return `<section class="card" style="padding: 16px 20px 14px" aria-label="Every relevel">
+    <div class="between" style="flex-wrap: wrap; gap: 10px">
+      <div><div class="h">Every relevel</div><div class="sub" style="margin-top: 2px">${sub} · +≈ is hours still to go <span style="border:1px solid var(--line); border-radius: 50%; padding: 0 5px; font-size: 10px">i</span></div></div>
+      <div class="row" style="gap: 8px; display: flex">
+        <div class="seggroup"><button class="on">Routes</button><button>Splits</button></div>
+        <div class="seggroup"><button class="on">By level</button><button>By hours</button></div>
+        <div class="seggroup"><button${sort === "fast" ? ' class="on"' : ""}>Fastest</button><button${sort === "new" ? ' class="on"' : ""}>Newest</button></div>
+      </div></div>
+    <div class="relrow head"><span>Trio</span><span style="text-align: right">Active</span><span style="text-align: right">Kill speed</span>${ticks(top)}<span style="text-align: right">T5-eq</span><span style="text-align: right">Deaths</span></div>
+    ${rows}
+    <div class="legend" style="margin-top: 12px"><span><i style="background: #8ea8e8; width: 10px; height: 10px"></i>New Sebilis</span><span><i style="background: #6fa3ee; width: 10px; height: 10px"></i>Befallen</span><span><i style="background: #8fd18f; width: 10px; height: 10px"></i>Unrest</span><span><i style="background: #c7a2ef; width: 10px; height: 10px"></i>Mistmoore</span><span><i style="background: #5ec9bf; width: 10px; height: 10px"></i>Kedge</span><span><i style="background: #e7a46a; width: 10px; height: 10px"></i>Hate</span><span><i style="background: #e58fb6; width: 10px; height: 10px"></i>Sky</span><span><i style="background: #3a4552; width: 10px; height: 10px"></i>Open world</span><span><i style="width: 2px; height: 12px; background: var(--text)"></i>a helper starts to climb</span></div>
+    <p class="note">${note}</p></section>`;
+}
+const S = {
+  nowA: { now: 1, trio: "WAR/CLR/BRD", span: "CLR 1→31", line: "Human · Nov 30 · now, level 31", h: "3.0", eta: "2.6", wall: "6 h wall", ks: ["104%", "good"], t5: "88", deaths: "1",
+    segs: [[1, 10, "New Sebilis", 4], [10, 20, "Befallen", 1], [20, 25, "Unrest", 0], [25, 31, "Mistmoore", 2]], joins: [25],
+    words: "D4 1–10 · D1 10–20 · D0 20–31", help: "HUM and BRD helped at 25 while CLR climbed 1→25 · all three climb from 25" },
+  stopA: { trio: "WAR/DRU/BRD", span: "HUM, BRD 1→25", line: "Human · Nov 28 · stopped at 25", h: "3.2", wall: "4 h wall", ks: ["97%", ""], t5: "61", deaths: "",
+    segs: [[1, 11, "New Sebilis", 4], [11, 19, "Befallen", 1], [19, 25, "Unrest", 0]], words: "D4 1–11 · D0 11–25" },
+  pal: { trio: "PAL/SHD/WIZ", span: "1→37", line: "Erudite · Nov 24 · stopped at 37", h: "8.1", wall: "11 h wall", ks: ["92%", "warn"], t5: "140", deaths: "2",
+    segs: [[1, 10, "New Sebilis", 4], [10, 20, "Befallen", 4], [20, 29, "Unrest", 4], [29, 37, "Mistmoore", 4]], words: "D4 1–37" },
+  best: { best: 1, trio: "MNK/SHM/MAG", span: "1→50", line: "Wood Elf · Nov 22", h: "7.6", wall: "7.0 h played", ks: ["120%", "good"], t5: "331", deaths: "1",
+    segs: [[1, 11, "New Sebilis", 4], [11, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 46, "Kedge", 2], [46, 50, "Hate", 4]], words: "D4 1–38 · D2 38–46 · D4 46–50" },
+  old: { trio: "WAR/DRU/BRD", span: "1→50", line: "Ogre · Nov 19", h: "8.0", wall: "8.4 h played", ks: ["101%", ""], t5: "302", deaths: "3",
+    segs: [[1, 11, "New Sebilis", 4], [11, 21, "Befallen", 1], [21, 28, "Unrest", 0], [28, 38, "Mistmoore", 2], [38, 50, "Kedge", 0]], words: "D4 1–11 · D1 11–21 · D0 21–50" },
+  // the guildmate, after Kunark
+  k55: { now: 1, trio: "WAR/DRU/BRD", span: "50→55", line: "Human · Dec 9 · now, level 53", h: "1.9", eta: "1.4", wall: "3 h wall", ks: null, t5: "74", deaths: "",
+    segs: [[50, 53, "Sky", 4, ""]], words: "D4 50–53 · +0% XP to level" },
+  k10: { trio: "WAR/DRU/BRD", span: "10→50", line: "Human · Dec 3", h: "6.1", wall: "6.6 h played", ks: ["99%", ""], t5: "260", deaths: "1",
+    segs: [[10, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 46, "Kedge", 4], [46, 50, "Hate", 4]], words: "D4 10–50" },
+  brd10: { trio: "SHD/WIZ/BRD", span: "BRD 1→10", line: "Human · Dec 2", h: "0.4", wall: "0.4 h played", ks: null, t5: "48", deaths: "",
+    segs: [[1, 10, "New Sebilis", 4]], words: "D4 1–10", help: "HUM helped at 10" },
+  dru10: { trio: "ENC/DRU/MNK", span: "DRU 1→10", line: "Human · Dec 2", h: "0.4", wall: "0.4 h played", ks: null, t5: "50", deaths: "",
+    segs: [[1, 10, "New Sebilis", 4]], words: "D4 1–10", help: "HUM helped at 10" },
+  war10: { trio: "WAR/CLR/ROG", span: "HUM, WAR 1→10", line: "Human · Dec 2", h: "0.4", wall: "0.5 h played", ks: null, t5: "52", deaths: "",
+    segs: [[1, 10, "New Sebilis", 4]], words: "D4 1–10" },
+  three: { trio: "WAR/ENC/BRD", span: "BRD 15→50", line: "Human · Nov 25", h: "5.4", wall: "5.9 h played", ks: ["103%", "good"], t5: "230", deaths: "",
+    segs: [[15, 21, "Befallen", 4], [21, 28, "Unrest", 4], [28, 38, "Mistmoore", 4], [38, 50, "Kedge", 4]], joins: [20, 25],
+    words: "D4 15–50", help: "ENC helped at 20 and WAR at 25 until BRD reached them, then climbed with it" },
+};
+document.body.innerHTML = `
+<div class="view" id="a">
+  ${card("Hours are re-figured for +30% XP to level (this relevel's); under each is its hours as played. Kill speed needs no re-figuring", "new",
+    row(S.nowA, 50) + row(S.stopA, 50) + evt("Human, BRD, CLR, ENC", "Nov 28") + row(S.pal, 50) + evt("Erudite, PAL, SHD, WIZ", "Nov 24") + row(S.best, 50) + evt("Wood Elf, MNK, SHM, MAG", "Nov 22") + row(S.old, 50),
+    50, "Each bar runs from level 1 to the cap, so the same levels line up down the column. Stops under half a level fold into the one before; back-to-back stops at one place join. Hover a stop for its minutes, visits and motes.")}
+  <section class="card" style="padding: 16px 20px 12px; margin-top: 16px; max-width: 640px" aria-label="Your relevels, like-for-like">
+    <div class="h">Your relevels, like-for-like</div>
+    <div class="sub" style="margin-top: 2px; line-height: 1.4">How fast each relevel went against your other relevels in the same zones, difficulties and levels: solo crawls, with the reincarnation penalty taken out. It says what happened, not what another trio would do.</div>
+    <div style="margin-top: 8px">
+      ${[["WAR/CLR/BRD", "CLR 1→31", "leveling now · 2.4 h to compare · 1 death", "6% faster", "good"],
+         ["WAR/DRU/BRD", "HUM, BRD 1→25", "3.2 h to 25 · stopped · 2.9 h to compare", "3% slower", "warn"],
+         ["PAL/SHD/WIZ", "1→37", "8.1 h to 37 · stopped · 6.0 h to compare · 2 deaths", "8% slower", "warn"],
+         ["MNK/SHM/MAG", "1→50", "7.6 h to 50 · 7.1 h to compare · 1 death", "21% faster", "good"]].map(([t, s, b, p, c]) => `
+      <div class="between" style="padding: 7px 0; border-bottom: 1px solid var(--line2); align-items: center">
+        <div style="min-width: 0"><div style="font-weight: 600">${t} <span class="dim" style="font-weight: 400; font-size: 11.5px">${s}</span></div>
+          <div class="dim" style="font-size: 11.5px">${b}</div></div>
+        <div class="num" style="font-weight: 650; color: var(--${c})">${p}</div></div>`).join("")}
+    </div></section>
+  <div class="ann"><b>The regular, Dec 1, Newest.</b> One row per trio's unbroken leveling, named by its trio and who climbed from where to where.
+    The one on is gold. One that ended because another trio levelled says <b>stopped at N</b>, never "done" or "parked" (it won't resume: picking that trio up again is a new row).
+    Reincarnations are thin lines between rows, in Newest only. Helping is a line under the strip, and a white mark where the helpers start to climb.
+    Like-for-like says <b>leveling now</b> for the one being played only (queue row 14).</div>
+</div>
+<div class="view" id="b">
+  ${card("Hours are re-figured for +0% XP to level (this relevel's); under each is its hours as played. Kill speed needs no re-figuring", "new",
+    row(S.k55, 55) + row(S.k10, 55) + row(S.brd10, 55) + row(S.dru10, 55) + row(S.war10, 55) + evt("Human, WAR, DRU, BRD", "Dec 2") + row(S.three, 55),
+    55, "Each bar runs from level 1 to the cap, so the same levels line up down the column. Stops under half a level fold into the one before; back-to-back stops at one place join. Hover a stop for its minutes, visits and motes.")}
+  <div class="ann"><b>The guildmate who rotates (case 34), after Kunark, Newest.</b> Each class's 1→10 on another trio is a short relevel of its own; WAR/DRU/BRD 10→50 is a new one, not a resumed one.
+    The 50→55 after Kunark is a plain relevel. A climber in the trio that earned nothing says it helped. Several climbers at different levels: the lowest names the row, the others join at the white marks.</div>
+</div>
+<div class="view" id="c">
+  <section class="card" style="padding: 14px 16px">
+  <table class="v"><thead><tr><th class="l">Start</th><th>Time</th><th class="l">Trio</th><th class="l">Zone</th><th class="l">Way</th><th>Levels</th><th>Gained</th><th>Lv/h</th><th class="l">Verdict</th><th>Kills</th></tr></thead><tbody>
+  <tr class="grp"><td colspan="10"><div class="grpline"><b>WAR/CLR/BRD · CLR 1→31 · Human</b> · +30% XP to level · now · D4 1–10 · D1 10–20 · D0 20–31 · 29 T5-eq/h · HUM and BRD helped at 25 while CLR climbed 1→25 · kill speed 104% of your usual over 9 runs: <span class="good">quick</span></div></td></tr>
+  <tr><td class="l">Dec 1, 20:10</td><td>42 min</td><td class="l">WAR/CLR/BRD</td><td class="l">Mistmoore</td><td class="l">Crawl ✓</td><td>27–31</td><td>4.1</td><td>5.9</td><td class="l">Usual levels/h</td><td>212</td></tr>
+  <tr><td class="l">Nov 30, 21:02</td><td>38 min</td><td class="l">WAR/CLR/BRD</td><td class="l">Unrest</td><td class="l">Crawl ✓</td><td>22–25</td><td>3.0</td><td>4.7</td><td class="l">Usual levels/h</td><td>190</td></tr>
+  <tr class="grp"><td colspan="10"><div class="grpline"><b>WAR/DRU/BRD · HUM, BRD 1→25 · Human</b> · +30% XP to level · stopped at 25 · D4 1–11 · D0 11–25 · 19 T5-eq/h · kill speed 97% of your usual over 7 runs: <span>usual</span></div></td></tr>
+  <tr><td class="l">Nov 29, 22:40</td><td>35 min</td><td class="l">WAR/DRU/BRD</td><td class="l">Unrest</td><td class="l">Crawl ✓</td><td>21–25</td><td>3.6</td><td>6.2</td><td class="l">Usual levels/h</td><td>201</td></tr>
+  <tr class="grp"><td colspan="10"><div class="grpline"><span class="dim">◆</span> <b>Reincarnated</b> Human, BRD, CLR, ENC to 1 · Nov 28</div></td></tr>
+  <tr class="grp"><td colspan="10"><div class="grpline"><b>At 50</b></div></td></tr>
+  <tr><td class="l">Nov 28, 19:15</td><td>1.1 h</td><td class="l">PAL/MNK/SHM</td><td class="l">Hate</td><td class="l">Crawl ✓</td><td>50</td><td><span class="dim">bar</span></td><td class="dim">·</td><td class="l">Usual T5-eq/h</td><td>388</td></tr>
+  </tbody></table></section>
+  <div class="ann"><b>Visits, newest first.</b> A relevel's header names it as Every relevel does (trio · who climbed from where to where · race), says <b>stopped at N</b> or <b>now</b>, and the helping line when there is one. A reincarnation is a line of its own where it happened, in time order only.</div>
+</div>`;
+document.getElementById((location.hash || "#a").slice(1)).classList.add("on");
+</script>
+</body></html>

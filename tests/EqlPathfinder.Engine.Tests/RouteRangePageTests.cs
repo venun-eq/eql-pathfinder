@@ -312,18 +312,14 @@ public class HowYouLevelNoticePageTests(HowYouLevelNoticePages p) : IClassFixtur
     }
 }
 
-/// <summary>The same notice once routes are for everyone (docs/specs/routes-one-gate.md): no "beta", and words that hold at the cap.</summary>
+/// <summary>Once routes are for everyone (release-1-0) the beta's notice is gone: the card under Where to level says it (HomeReleaseCardPageTests).</summary>
 public class HowYouLevelNoticeForEveryonePageTests
 {
     [Fact]
-    public async Task TheNoticeSaysNewYourRouteWhenRoutesAreForEveryone()
+    public async Task NoNoticeAtAllWhenRoutesAreForEveryone()
     {
         var d = await RouteRangeData.Load();
         var run = (await PageRuns.AtOnce(h => h.Run("home", PageStep.Send(d.Copy().With("settings.routesForEveryone", true)), PageStep.Read("shown")))).Runs[0];
-        var shown = run.At("shown").Text("homeNotice");
-        Assert.Contains("New: your route", shown);
-        Assert.DoesNotContain("beta", shown);
-        Assert.Contains("Pathfinder now plans each relevel as a route and compares each stretch of levels with your usual there. How do you like to relevel?", shown);
-        Assert.Contains("Later", shown);
+        Assert.Equal("", run.At("shown").Text("homeNotice"));
     }
 }

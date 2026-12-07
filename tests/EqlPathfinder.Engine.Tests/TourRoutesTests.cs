@@ -19,7 +19,7 @@ public class TourRoutesTests
         Assert.Equal(50, t.To);
         Assert.Equal([RoutePrefs.MostMotes, RoutePrefs.Balanced, RoutePrefs.Fastest], t.Choices.Select(c => c.Choice));
         Assert.All(t.Choices, c => { Assert.True(c.Hours > 0); Assert.True(c.T5 > 0); });
-        Assert.True(t.Choices[0].T5 >= t.Choices[2].T5);          // most motes earns the most T5-eq
+        Assert.True(t.Choices[0].T5 >= t.Choices[2].T5);          // most motes earns the most Major-eq
         Assert.True(t.Choices[2].Hours <= t.Choices[0].Hours);    // fastest takes the least time
     }
 

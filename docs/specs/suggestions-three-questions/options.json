@@ -1,0 +1,152 @@
+[
+    {
+        "set":  "before",
+        "id":  "before-guk",
+        "title":  "Today at level 18",
+        "caption":  "Ask offers the Ruins of Old Guk D0 at 18-25 with \"players who share\" and no reason, no other place, and no word on whether you can manage it.",
+        "needs":  "",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/before-guk.png",
+        "jpg":  "docs/specs/suggestions-three-questions/before-guk.jpg"
+    },
+    {
+        "set":  "before",
+        "id":  "before-two-players",
+        "title":  "Today at level 1, two players",
+        "caption":  "A fresh rank-0 character and a rank-3 veteran read the same players-who-share numbers; the fresh one is \"behind\" every night.",
+        "needs":  "",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/before-two-players.png",
+        "jpg":  "docs/specs/suggestions-three-questions/before-two-players.jpg"
+    },
+    {
+        "set":  "before",
+        "id":  "before-new-player",
+        "title":  "Today, the new player\u0027s route card",
+        "caption":  "Every number is from players who share; nothing says why or what else (snapshot from the demo logs).",
+        "needs":  "",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/before-new-player.png",
+        "jpg":  "docs/specs/suggestions-three-questions/before-new-player.jpg"
+    },
+    {
+        "set":  "A",
+        "id":  "A1",
+        "title":  "A reason on every stop",
+        "caption":  "Each stop\u0027s grey line says what it rests on: how many runs, from what levels, solo or grouped, the difficulty and the deaths.",
+        "needs":  "Runs behind each route cell (shared and yours): the app has them; the engine puts them on each leg",
+        "pick":  true,
+        "png":  "docs/specs/suggestions-three-questions/A1.png",
+        "jpg":  "docs/specs/suggestions-three-questions/A1.jpg"
+    },
+    {
+        "set":  "A",
+        "id":  "A2",
+        "title":  "Why here? opens under the stop",
+        "caption":  "A Why here? on each stop opens three lines: how quick it is and the next place\u0027s price, the runs that started near your level, and where most runs start.",
+        "needs":  "As A1 plus the next-best place there (Every place has it): the app has them",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/A2.png",
+        "jpg":  "docs/specs/suggestions-three-questions/A2.jpg"
+    },
+    {
+        "set":  "A",
+        "id":  "A3",
+        "title":  "One sentence for the whole route",
+        "caption":  "Under the hours, one line says why the route goes where it goes: the shared runs at Guk, then the places you have leveled quickest.",
+        "needs":  "As A1, summed up as words: the app has them",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/A3.png",
+        "jpg":  "docs/specs/suggestions-three-questions/A3.jpg"
+    },
+    {
+        "set":  "B",
+        "id":  "B1",
+        "title":  "Other places under each stop",
+        "caption":  "Each stop opens its other places with their price against the route\u0027s, and Use instead pins one there.",
+        "needs":  "Every place\u0027s cells at those levels and pins: the app has both",
+        "pick":  true,
+        "png":  "docs/specs/suggestions-three-questions/B1.png",
+        "jpg":  "docs/specs/suggestions-three-questions/B1.jpg"
+    },
+    {
+        "set":  "B",
+        "id":  "B2",
+        "title":  "A short list of other ideas",
+        "caption":  "Under the route, three ideas of different kinds: somewhere you know, with a friend, toward your token, each with a price and a Preview.",
+        "needs":  "Cells, grouped runs apart, the token\u0027s places: the app has them; the engine picks three",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/B2.png",
+        "jpg":  "docs/specs/suggestions-three-questions/B2.jpg"
+    },
+    {
+        "set":  "B",
+        "id":  "B3",
+        "title":  "A plan B where the route is bold",
+        "caption":  "Only on a bold stop, a dashed plan B under the strip: if Guk is too much, Befallen D0, +20 min, Switch to it.",
+        "needs":  "A1\u0027s facts, a rule for bold, the next-best place: the app has them",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/B3.png",
+        "jpg":  "docs/specs/suggestions-three-questions/B3.jpg"
+    },
+    {
+        "set":  "C",
+        "id":  "C1",
+        "title":  "Their hours at your kill speed",
+        "caption":  "At places you both played you kill about 15% slower than they did, so the stop shows about 1.7 h for you beside their 1.5 h.",
+        "needs":  "Your kills and theirs at the same places: the app has them; the hours are a guess (shown with an approx sign)",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/C1.png",
+        "jpg":  "docs/specs/suggestions-three-questions/C1.jpg"
+    },
+    {
+        "set":  "C",
+        "id":  "C2",
+        "title":  "What players like you did there",
+        "caption":  "Players like you (solo, near your rank, from your level) and how their runs went, with a plain tag; and a plain line when nobody like you has done it yet.",
+        "needs":  "Shared runs by rank, solo/grouped, start level, deaths; your rank: the app has them",
+        "pick":  true,
+        "png":  "docs/specs/suggestions-three-questions/C2.png",
+        "jpg":  "docs/specs/suggestions-three-questions/C2.jpg"
+    },
+    {
+        "set":  "C",
+        "id":  "C3",
+        "title":  "Your first crawl answers it",
+        "caption":  "The stop says your first crawl decides; after it, Home and Ask compare your deaths and kill speed with the runs there and offer to keep Guk or switch.",
+        "needs":  "Your first visit, the runs there, the offer to follow play: the app has them",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/C3.png",
+        "jpg":  "docs/specs/suggestions-three-questions/C3.jpg"
+    },
+    {
+        "set":  "D",
+        "id":  "D1",
+        "title":  "Compared with players at your rank",
+        "caption":  "The route\u0027s hours come from players at your rank who share; everyone\u0027s number sits behind an (i).",
+        "needs":  "The sharer\u0027s rank: sent today; thin at some ranks, and rank is AA, not gear",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/D1.png",
+        "jpg":  "docs/specs/suggestions-three-questions/D1.jpg"
+    },
+    {
+        "set":  "D",
+        "id":  "D2",
+        "title":  "A range, with you placed in it",
+        "caption":  "The route shows how long players who share take, quickest to slowest, with you on it, and your kill speed getting quicker; ahead or behind only against your usual.",
+        "needs":  "Every shared relevel\u0027s hours and yours: the app has them",
+        "pick":  true,
+        "png":  "docs/specs/suggestions-three-questions/D2.png",
+        "jpg":  "docs/specs/suggestions-three-questions/D2.jpg"
+    },
+    {
+        "set":  "D",
+        "id":  "D3",
+        "title":  "Your own pace first",
+        "caption":  "The route\u0027s hours are at your pace so far, with players who share behind an (i).",
+        "needs":  "Your visits re-figured to each place: the app has them; a forecast from few visits",
+        "pick":  false,
+        "png":  "docs/specs/suggestions-three-questions/D3.png",
+        "jpg":  "docs/specs/suggestions-three-questions/D3.jpg"
+    }
+]

@@ -64,7 +64,7 @@ public class MeterViewsSliceTests
         Assert.DoesNotContain("no usual here yet", notKnown);
 
         string noUsual = MeterViews.FormatDamageFooter([f1], oneFight: true, notKnown: false, usual: null, "active", 10, 1000);
-        Assert.Equal("2 mobs · Active 0:10 · 100 DPS · no usual here yet", noUsual);
+        Assert.Equal("2 mobs · Fighting 0:10 · 100 DPS · no usual here yet", noUsual);
     }
 
     [Fact]

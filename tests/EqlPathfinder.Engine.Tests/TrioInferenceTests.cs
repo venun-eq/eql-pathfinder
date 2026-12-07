@@ -233,4 +233,14 @@ public class TrioInferenceTests
         v.Slot = 6;
         Assert.Equal(6, VisitStats.From(v, v.Start.AddHours(1), new TrackerOptions()).Slot);
     }
+
+    [Fact]
+    public void AnItemsClickyIsNotEvidenceOfAClass()
+    {
+        var spells = new Dictionary<string, int>(Spells) { ["Bramblecoat"] = TrioInference.Mask("RNG/DRU") };
+        var a = V(0, 10, "PAL/ROG/BER", true);
+        var b = V(1, 12, null, false, ("Bramblecoat", 5));
+        var c = V(2, 14, "PAL/ROG/BER", true);
+        Assert.Equal("PAL/ROG/BER", TrioInference.Attribute([a, b, c], spells)[b.Id].Trio);
+    }
 }

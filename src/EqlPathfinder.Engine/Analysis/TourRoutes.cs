@@ -3,7 +3,7 @@ using EqlPathfinder.Engine.Tracking;
 
 namespace EqlPathfinder.Engine.Analysis;
 
-/// <summary>One of the tour's three choices: its route's hours and T5-eq, from 1 to <see cref="TourRoutes.To"/>.</summary>
+/// <summary>One of the tour's three choices: its route's hours and Major-eq, from 1 to <see cref="TourRoutes.To"/>.</summary>
 public sealed record TourChoice(string Choice, double Hours, double T5);
 
 /// <summary>

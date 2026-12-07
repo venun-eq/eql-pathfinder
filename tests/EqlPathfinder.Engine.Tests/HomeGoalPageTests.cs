@@ -68,7 +68,7 @@ public sealed class HomeGoalPages : IAsyncLifetime
 
     private static JsonObject Point(double hours, double level) => new() { ["hours"] = hours, ["level"] = level };
 
-    /// <summary>Ask's route as the engine gives it for a goal: the strip's legs, hours and T5-eq, and the word for its difficulty.</summary>
+    /// <summary>Ask's route as the engine gives it for a goal: the strip's legs, hours and Major-eq, and the word for its difficulty.</summary>
     internal static JsonObject Route(string goal, string mostly, int from = 1) => new()
     {
         ["from"] = from,
@@ -160,6 +160,8 @@ public sealed class HomeGoalPages : IAsyncLifetime
     internal PageRun LivePlace { get; private set; } = null!;
     /// <summary>Leveling at 30, 40 seconds behind your best.</summary>
     internal PageRun Behind { get; private set; } = null!;
+    /// <summary>Leveling at 30 where the engine made no race for the open relevel (<c>journeyRaces.now</c> is null, as on a real database).</summary>
+    internal PageRun NoRace { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -179,6 +181,8 @@ public sealed class HomeGoalPages : IAsyncLifetime
         var behindNow = lvBehind["reinc"]!["journeyRaces"]!["now"]!["now"]!.AsObject();
         behindNow["ahead"] = -40.0 / 3600; behindNow["way"] = "behind"; behindNow["gap"] = -40.0 / 3600; behindNow["gapWay"] = "behind";
         behindNow["curveBestAt"] ??= 3.0;
+        var noRace = WithRaces(await Leveling("motes", "D4"));
+        Put(noRace, "reinc.journeyRaces.now", null);
         var many = await AtTheCap("motes", "D2");
         var finishedPlace = await Leveling("motes", "D4");
         foreach (var row in finishedPlace["history"]!.AsArray().OfType<JsonObject>()) { row["start"] = "2026-11-18T13:00:00"; row["difficulty"] = 4; row["kind"] = "leveling"; row["levelStart"] = 22; row["placeVerdict"] = null; row["betterPlace"] = null; }
@@ -209,9 +213,10 @@ public sealed class HomeGoalPages : IAsyncLifetime
             h => h.Run("home", PageStep.Send(WithRaces(many)), PageStep.Click(between), PageStep.Read("many")),
             h => h.Run("home", PageStep.Send(WithRaces(finishedPlace)), PageStep.Read("finished place")),
             h => h.Run("home", PageStep.Send(WithRaces(livePlace)), PageStep.Read("live place")),
-            h => h.Run("home", PageStep.Send(lvBehind), PageStep.Read("behind")));
+            h => h.Run("home", PageStep.Send(lvBehind), PageStep.Read("behind")),
+            h => h.Run("home", PageStep.Send(noRace), PageStep.Read("no race")));
         (Motes, Farming, Level, LevelFast, Many) = (opened.Runs[0], opened.Runs[1], opened.Runs[2], opened.Runs[3], opened.Runs[4]);
-        (FinishedPlace, LivePlace, Behind) = (opened.Runs[5], opened.Runs[6], opened.Runs[7]);
+        (FinishedPlace, LivePlace, Behind, NoRace) = (opened.Runs[5], opened.Runs[6], opened.Runs[7], opened.Runs[8]);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -226,9 +231,9 @@ public class HomeGoalPageTests(HomeGoalPages pages) : IClassFixture<HomeGoalPage
         var hero = pages.Motes.At("motes").Text("homeHero");
         Assert.DoesNotContain("Your goal", hero);
         Assert.Contains("Counting motes: your last relevel, RNG/DRU/BRD, was mostly D4, a difficulty you farm.", hero);
-        Assert.Matches(@"≈ \d+\.\d h · \d+ T5-eq", hero);
+        Assert.Matches(@"≈ \d+\.\d h · \d+ Major-eq", hero);
         Assert.Contains("mostly D4", hero);
-        Assert.Contains("To beat: 9.3 h · 461 T5-eq (RNG/DRU/BRD, mostly D4)", hero);
+        Assert.Contains("To beat: 9.3 h · 461 Major-eq (RNG/DRU/BRD, mostly D4)", hero);
         Assert.DoesNotContain("7.3 h", hero);
     }
 
@@ -239,8 +244,8 @@ public class HomeGoalPageTests(HomeGoalPages pages) : IClassFixture<HomeGoalPage
         var card = pages.Motes.At("motes").Text("homeMain");
         Assert.Contains("Mostly D4, like Ask's route: best 9.3 h · typical 9.5 h", card);
         Assert.Contains("mostly D0", card);
-        Assert.Contains("39 T5-eq", card);
-        Assert.Contains("461 T5-eq", card);
+        Assert.Contains("39 Major-eq", card);
+        Assert.Contains("461 Major-eq", card);
         Assert.Contains("★ RNG/DRU/BRD", card);
         Assert.DoesNotContain("★ SHD/ROG/BER", card);
         Assert.Contains("Faded: mostly at another difficulty, so not compared.", card);
@@ -253,8 +258,15 @@ public class HomeGoalPageTests(HomeGoalPages pages) : IClassFixture<HomeGoalPage
         var hero = pages.Motes.At("fast").Text("homeHero");
         Assert.Contains("Fastest: your last relevel, RNG/DRU/BRD, was mostly D0.", hero);
         Assert.DoesNotContain("Counting motes", hero);
-        Assert.Contains("To beat: 7.3 h · 39 T5-eq (SHD/ROG/BER, mostly D0)", hero);
+        Assert.Contains("To beat: 7.3 h · 39 Major-eq (SHD/ROG/BER, mostly D0)", hero);
         Assert.Contains("Mostly D0, like Ask's route: best 7.3 h", pages.Motes.At("fast").Text("homeMain"));
+    }
+
+    /// <summary>A relevel open with no engine race (a real database) still draws Home's race card: it read <c>race.refigured</c> of null.</summary>
+    [Fact]
+    public void ARelevelWithNoEngineRaceStillDrawsTheRaceCard()
+    {
+        Assert.Contains("The race", pages.NoRace.At("no race").Text("homeMain"));
     }
 
     /// <summary>With none of that kind yet, Home says so and never falls back to another kind; there is no star.</summary>
@@ -356,7 +368,7 @@ public class HomeGoalPageTests(HomeGoalPages pages) : IClassFixture<HomeGoalPage
         Assert.Contains("Your best at D4, RNG/DRU/BRD, reached 30 after 3.7 h", hero);
         Assert.Contains("Counting motes: this relevel is mostly D4, a difficulty you farm.", hero);
         Assert.Contains("Splits against your best at D4", run.Text("homeSide"));
-        Assert.Contains("RNG/DRU/BRD (9.3\u00a0h as played · 461\u00a0T5-eq)", run.Text("homeSide"));
+        Assert.Contains("RNG/DRU/BRD (9.3\u00a0h as played · 461\u00a0Major-eq)", run.Text("homeSide"));
         var race = run.Text("homeMain");
         Assert.Contains("The race at D4", race);
         Assert.Contains("Your best at D4: RNG/DRU/BRD 9.3 h", race);

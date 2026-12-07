@@ -92,9 +92,9 @@ public static class DropBanner
     {
         var all = drops.OrderByDescending(d => T5(d, fragmentValue)).ToList();
         if (all.Count == 0) return new DropBannerAnswer("", "");
-        if (all.Count == 1) return new DropBannerAnswer("★ " + Name(all[0]), $"{T5(all[0], fragmentValue).ToString("0.#", CI)} T5-eq · {all[0].Source}");
-        return new DropBannerAnswer($"★ {all.Count} drops above T5 · {all.Sum(d => T5(d, fragmentValue)).ToString("0.#", CI)} T5-eq",
-            string.Join("\n", all.Select(d => $"{Name(d)} · {T5(d, fragmentValue).ToString("0.#", CI)} T5-eq · {d.Source}")));
+        if (all.Count == 1) return new DropBannerAnswer("★ " + Name(all[0]), $"{T5(all[0], fragmentValue).ToString("0.#", CI)} Major-eq · {all[0].Source}");
+        return new DropBannerAnswer($"★ {all.Count} drops above Major · {all.Sum(d => T5(d, fragmentValue)).ToString("0.#", CI)} Major-eq",
+            string.Join("\n", all.Select(d => $"{Name(d)} · {T5(d, fragmentValue).ToString("0.#", CI)} Major-eq · {d.Source}")));
     }
 
     /// <summary>The drops from the crawl that began at <paramref name="crawlStart"/> on.</summary>

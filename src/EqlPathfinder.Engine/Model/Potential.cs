@@ -63,7 +63,7 @@ public static class Potential
     public static double? GearMajors(LootKind kind, MoteTier tier, int itemTier) =>
         itemTier > GearMaxTier(tier) ? null : Points(kind, tier, UpgradeTarget.Gear) / GearPointsPerMajor(itemTier);
 
-    /// <summary>T5-equivalent on a spell: spell points / 16, so one Major mote = 1 and a Fragment of Major = 2.</summary>
+    /// <summary>Major-equivalent on a spell: spell points / 16, so one Major mote = 1 and a Fragment of Major = 2.</summary>
     public static double SpellT5(LootKind kind, MoteTier tier) => Points(kind, tier, UpgradeTarget.Spell) / 16.0;
 
     /// <summary>

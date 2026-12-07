@@ -164,7 +164,7 @@ public class CommunityTests
                 crawls.Add(new PlayerCrawl(p, Crawl(level: 10, minutes: 30, motes: new() { [5] = 10 }, frags: new() { [5] = 2, [9] = 1 })));
         var file = CommunityBuilder.Build(crawls, new CommunityRules(MinPlayers: 2, MinCrawls: 5), now);
         var place = Assert.Single(file.Places);
-        // Per crawl: 10 Majors = 10 T5-eq of motes; fragments at 1×: 2 + 16 = 18; above T5: the Ascendant's 16.
+        // Per crawl: 10 Majors = 10 Major-eq of motes; fragments at 1×: 2 + 16 = 18; above Major: the Ascendant's 16.
         Assert.Equal(20, place.MoteT5PerHour![9], 1);        // over 30 minutes
         Assert.Equal(36, place.FragmentT5PerHour![9], 1);
         Assert.Equal(32, place.FragmentHighTierPerHour![9], 1);

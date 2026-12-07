@@ -1,0 +1,179 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>relevel-race-by-levels sketches</title>
+<!-- Sketches for docs/specs/relevel-race-by-levels.md, in the app's colours, made-up numbers. Render one with ?shot=<id>
+     in headless Edge (--screenshot, --window-size=1000,<h>). Nothing here is built. -->
+<style>
+  :root { --bg: #11161c; --panel: #19202a; --panel2: #212a35; --inset: #161c24; --line: #29323d; --text: #ece7da; --soft: #c9cfd6;
+    --muted: #a9b1ba; --faint: #8d959e; --gold: #f0c860; --good: #8fd18f; --warn: #e8907e; --blue: #5b9cf0; --gray: #5d6772; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--soft); font: 14px "Segoe UI", system-ui, sans-serif; }
+  .shot { display: none; padding: 18px 22px 22px; width: 1000px; }
+  .shot.on { display: block; }
+  .title { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 14px; }
+  .title b { color: var(--text); font-size: 17px; } .title span { color: var(--faint); font-size: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px 14px; margin-bottom: 14px; }
+  .h { color: var(--text); font-weight: 650; font-size: 17px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .between { display: flex; justify-content: space-between; align-items: baseline; }
+  .link { color: var(--gold); font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; color: var(--soft); }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .legend i.dash { background: repeating-linear-gradient(90deg, #cfd5dc 0 5px, transparent 5px 9px) !important; }
+  .legend i.dot { background: repeating-linear-gradient(90deg, #aab2bb 0 2px, transparent 2px 5px) !important; height: 3px; }
+  .legend i.band { height: 10px; background: #3a4552; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .gold { color: var(--gold); } .dim { color: var(--faint); }
+  .tip { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--faint); border-radius: 50%; font-size: 10px; color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13.5px; }
+  th { text-align: left; color: var(--faint); font-weight: 400; font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 8px; border-bottom: 1px solid #222a34; color: var(--soft); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.total td { color: var(--text); font-weight: 600; border-bottom: 0; }
+  .you { color: var(--gold); } .best { color: #8fb8f5; }
+  .note { font-size: 12px; color: var(--faint); margin-top: 8px; line-height: 1.45; }
+  .verdict { font-size: 18px; font-weight: 600; }
+  .ghost { color: #5d6772; font-size: 12px; border: 1px dashed #333d49; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+  .states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .states .card { margin: 0; }
+  .st { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px; }
+  .why { background: #1d242e; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .why b { color: var(--soft); }
+</style></head>
+<body>
+
+<!-- 1. Home, a relevel still going: SHD/SHM/BRD · BRD 25→38 so far -->
+<section class="shot" id="home-going">
+  <div class="title"><b>Home, releveling (beta): SHD/SHM/BRD · BRD 25→38, still going</b><span>sketch · made-up numbers</span></div>
+  <div class="ghost">The trio's header above is relevel-words' (branch 4). This branch changes the lines below it and the race.</div>
+  <div class="card">
+    <div class="verdict good">4 min ahead of your usual<span class="tip">i</span></div>
+    <div class="sub" style="margin-top: 4px; line-height: 1.5">2.0 h from 25 to 38. Your usual at these levels and difficulties: 2.1 h. Your best played this way: 1.8 h (MNK/SHM/MAG, its 25→38).</div>
+  </div>
+  <div class="card">
+    <div class="between"><div class="h">The race from 25 to 50, all at your +30% XP to level</div><span class="link">All relevels →</span></div>
+    <div class="legend">
+      <span><i style="background: var(--gold)"></i>You · dashed = projected</span>
+      <span><i style="background: var(--blue)"></i>Your usual at the same difficulties</span>
+      <span><i class="dot"></i>Your best played this way: MNK/SHM/MAG, from its 25</span>
+      <span class="good">4 min ahead at 38</span>
+    </div>
+    <svg class="chart" data-chart="going" width="956" height="280"></svg>
+    <div class="note">Your usual: the middle of your visits at those levels and difficulty. Your best: a relevel of yours that played 25–38 at the same difficulties, timed from its own 25.</div>
+  </div>
+</section>
+
+<!-- 2. History → Relevels, a relevel that started at 10: WAR/DRU/BRD · 10→50 -->
+<section class="shot" id="history-from-10">
+  <div class="title"><b>History → Relevels: the race for WAR/DRU/BRD · 10→50 (done)</b><span>sketch · made-up numbers</span></div>
+  <div class="card">
+    <div class="h">The race · WAR/DRU/BRD · 10→50</div>
+    <div class="sub">Raced from 10, all at its +20% XP to level · 5.9 h · typical 6.6 h · best played this way 5.4 h</div>
+    <div class="legend">
+      <span><i style="background: var(--gold)"></i>WAR/DRU/BRD</span>
+      <span><i style="background: var(--blue)"></i>Your best played this way: MNK/SHM/MAG, from its 10</span>
+      <span><i class="band"></i>Middle half of your relevels at these levels</span>
+      <span><i class="dash"></i>Typical</span>
+      <span class="warn">0.5 h behind your best at 50</span>
+    </div>
+    <svg class="chart" data-chart="from10" width="956" height="270"></svg>
+    <table>
+      <tr><th>Levels</th><th>Played at</th><th class="n">This relevel</th><th class="n">Typical</th><th class="n">Your best this way</th><th class="n">Typical from</th></tr>
+      <tr><td>10–20</td><td>D4</td><td class="n you">1.1 h</td><td class="n">1.2 h</td><td class="n best">1.0 h</td><td class="n dim">11 relevels</td></tr>
+      <tr><td>20–30</td><td>D4</td><td class="n you">1.3 h</td><td class="n">1.4 h</td><td class="n best">1.2 h</td><td class="n dim">9 relevels</td></tr>
+      <tr><td>30–36</td><td>D4</td><td class="n you">1.0 h</td><td class="n">1.1 h</td><td class="n best">54 min</td><td class="n dim">9 relevels</td></tr>
+      <tr><td>36–40</td><td>D2</td><td class="n you">30 min</td><td class="n">36 min</td><td class="n best">30 min</td><td class="n dim">7 relevels</td></tr>
+      <tr><td>40–46</td><td>D2</td><td class="n you">1.0 h</td><td class="n">1.2 h</td><td class="n best">54 min</td><td class="n dim">7 relevels</td></tr>
+      <tr><td>46–50</td><td>D2</td><td class="n you">1.0 h</td><td class="n">1.1 h</td><td class="n best">54 min</td><td class="n dim">6 relevels</td></tr>
+      <tr class="total"><td>10→50</td><td></td><td class="n you">5.9 h</td><td class="n">6.6 h</td><td class="n best">5.4 h</td><td></td></tr>
+    </table>
+    <div class="note">Every relevel counts for the levels it covered<span class="tip">i</span> · Typical: the middle of your relevels at each level, at the difficulty this one played it. Your best: MNK/SHM/MAG, D4 to 36 then D2, as played 4.9 h at +10% XP to level.</div>
+  </div>
+</section>
+
+<!-- 3. History → Relevels, a short relevel: WAR/CLR/ROG · WAR 1→10, and the thin states -->
+<section class="shot" id="history-short">
+  <div class="title"><b>History → Relevels: a short relevel, WAR/CLR/ROG · WAR 1→10, and the thin states</b><span>sketch · made-up numbers</span></div>
+  <div class="card">
+    <div class="h">The race · WAR/CLR/ROG · WAR 1→10</div>
+    <div class="sub">All at its +20% XP to level · 41 min · typical 46 min · best played this way 34 min</div>
+    <div class="legend">
+      <span><i style="background: var(--gold)"></i>WAR/CLR/ROG</span>
+      <span><i style="background: var(--blue)"></i>Your best played this way: ENC/DRU/MNK, its DRU 1→10</span>
+      <span><i class="band"></i>Middle half of your relevels at these levels</span>
+      <span><i class="dash"></i>Typical</span>
+      <span class="warn">7 min behind your best at 10</span>
+    </div>
+    <svg class="chart" data-chart="short" width="956" height="220"></svg>
+    <div class="note">Every relevel counts for the levels it covered<span class="tip">i</span> · Typical 1→10 at D4: from 5 relevels.</div>
+    <div class="ghost" style="margin: 8px 0 0">Sketch note: one level range at one difficulty, so no table.</div>
+  </div>
+  <div class="states">
+    <div class="card"><div class="st">Too little: typical</div>
+      <div class="h" style="font-size: 15px">The race · CLR/SHD/WIZ · 10→50</div>
+      <div class="sub">5.7 h · best played this way 5.2 h</div>
+      <div class="note" style="color: var(--muted)">Typical to 44: under 3 relevels played 44–50 at D2.</div>
+      <div class="note">The typical line and the table's typical stop at 44; the best runs on.</div></div>
+    <div class="card"><div class="st">Nothing yet</div>
+      <div class="h" style="font-size: 15px">The race · WAR/CLR/ROG · WAR 1→10</div>
+      <div class="sub">41 min</div>
+      <div class="note" style="color: var(--muted)">No other relevel of yours has played 1–10 yet. Each one counts for the levels it covers.</div>
+      <div class="note">Only your line. Home's usual still fills from players who share.</div></div>
+    <div class="card"><div class="st">Kunark: 50→55</div>
+      <div class="h" style="font-size: 15px">The race · WAR/DRU/BRD · 50→55</div>
+      <div class="sub">1.4 h so far · at +0% XP to level from 51</div>
+      <div class="note" style="color: var(--muted)">No other relevel of yours has played 51–55 yet. Each one counts for the levels it covers.</div>
+      <div class="note">The cap is the data's: 55 for a buyer. Home's usual is players who share.</div></div>
+  </div>
+</section>
+
+<!-- 4. Typical, how it's built (the (i) beside "Every relevel counts for the levels it covered") -->
+<section class="shot" id="typical-built">
+  <div class="title"><b>The (i): how typical at each level is built</b><span>sketch · made-up numbers</span></div>
+  <div class="card" style="max-width: 640px">
+    <div class="h" style="font-size: 15px">Every relevel counts for the levels it covered</div>
+    <p style="line-height: 1.5; margin: 8px 0 0">A WAR 1→10 counts at 1–10. A 10→50 counts from 10. One still going counts for the levels it has finished. Each level's typical is the middle of your relevels that played it at the same difficulty, each re-figured to this relevel's XP to level at that level. A range's typical adds its levels.</p>
+    <p style="line-height: 1.5; margin: 8px 0 0">Your best is one real relevel: the fastest that played every level from this one's first at the same difficulty (D0 to D2 count as one), timed from its own first level here. It's never pieced together from several.</p>
+  </div>
+  <div class="why"><b>Example, levels 36–40 at D2, typical from 7 relevels:</b> MNK/SHM/MAG 1→50 (its 36–40) · RNG/ENC/BST 1→50 · CLR/SHD/WIZ 10→50 · ROG/DRU/CLR 1→50 · PAL/MNK/SHM 30→50 · SHD/SHM/BRD 25→50 · BER/CLR/NEC 20→41 (stopped at 41: counts to 40) · Not counted: this relevel itself; ENC/DRU/MNK DRU 1→10, WAR/CLR/ROG WAR 1→10 (never reached 36); RNG/BRD/CLR 1→50 (played 36–40 at D4).</div>
+</section>
+
+<script>
+const shot = new URLSearchParams(location.search).get("shot") || "home-going";
+document.getElementById(shot).classList.add("on");
+const C = {
+  going: { lo: 25, hi: 50, maxH: 5.5, ticks: [25, 30, 35, 40, 45, 50], xticks: [0, 1, 2, 3, 4, 5], unit: "h",
+    lines: [
+      { pts: [[0,25],[.45,28],[.85,30.5],[1.3,33],[1.7,35.5],[2.1,38],[2.9,42],[3.8,46],[4.9,50]], c: "#5b9cf0", w: 2.5 },
+      { pts: [[0,25],[.35,28],[.75,31],[1.1,33.5],[1.45,36],[1.8,38],[2.5,42],[3.3,46],[4.3,50]], c: "#aab2bb", w: 2, dash: "2 4" },
+      { pts: [[0,25],[.4,28],[.8,30.5],[1.2,33],[1.6,35.6],[2.0,38]], c: "#f0c860", w: 3 },
+      { pts: [[2.0,38],[2.7,42],[3.5,46],[4.6,50]], c: "#f0c860", w: 2, dash: "6 5" } ],
+    dot: [2.0, 38, "38 at 2.0 h"], end: [4.6, 50, "you ≈ 4.6 h"] },
+  from10: { lo: 10, hi: 50, maxH: 8, ticks: [10, 20, 30, 40, 50], xticks: [0, 2, 4, 6, 8], unit: "h",
+    band: { lo: [[0,10],[1.4,20],[3.0,30],[4.2,36],[4.9,40],[6.3,46],[7.6,50]], hi: [[0,10],[1.05,20],[2.4,30],[3.4,36],[3.9,40],[5.0,46],[6.0,50]] },
+    lines: [
+      { pts: [[0,10],[1.2,20],[2.6,30],[3.7,36],[4.3,40],[5.5,46],[6.6,50]], c: "#cfd5dc", w: 1.8, dash: "6 5" },
+      { pts: [[0,10],[1.0,20],[2.2,30],[3.1,36],[3.6,40],[4.5,46],[5.4,50]], c: "#5b9cf0", w: 2.5 },
+      { pts: [[0,10],[1.1,20],[2.4,30],[3.4,36],[3.9,40],[4.9,46],[5.9,50]], c: "#f0c860", w: 3 } ],
+    end: [5.9, 50, "5.9 h"], best: [5.4, 50, "best 5.4 h"] },
+  short: { lo: 1, hi: 10, maxH: 60, ticks: [1, 4, 7, 10], xticks: [0, 15, 30, 45, 60], unit: "min",
+    band: { lo: [[0,1],[9,4],[25,7],[54,10]], hi: [[0,1],[6,4],[17,7],[40,10]] },
+    lines: [
+      { pts: [[0,1],[7,4],[20,7],[46,10]], c: "#cfd5dc", w: 1.8, dash: "6 5" },
+      { pts: [[0,1],[5,4],[14,7],[34,10]], c: "#5b9cf0", w: 2.5 },
+      { pts: [[0,1],[6,4],[17,7],[41,10]], c: "#f0c860", w: 3 } ],
+    end: [41, 10, "41 min"], best: [34, 10, "best 34 min"] },
+};
+for (const svg of document.querySelectorAll("#" + shot + " svg[data-chart]")) {
+  const k = C[svg.dataset.chart], W = +svg.getAttribute("width"), H = +svg.getAttribute("height"), L = 44, R = 20, T = 24, B = 28;
+  const x = h => L + (W - L - R) * h / k.maxH, y = lv => T + (H - T - B) * (1 - (lv - k.lo) / (k.hi - k.lo));
+  const ns = "http://www.w3.org/2000/svg", add = (t, a, txt) => { const e = document.createElementNS(ns, t); for (const n in a) e.setAttribute(n, a[n]); if (txt) e.textContent = txt; svg.appendChild(e); return e; };
+  for (const t of k.ticks) { add("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: "#252e38" }); add("text", { x: L - 10, y: y(t) + 4, fill: "#8d959e", "font-size": 12, "text-anchor": "end" }, t); }
+  for (const t of k.xticks) add("text", { x: x(t), y: H - 6, fill: "#8d959e", "font-size": 12, "text-anchor": "middle" }, t + (t === k.xticks[k.xticks.length - 1] ? " " + k.unit : ""));
+  const P = pts => pts.map(([h, l]) => `${x(h)},${y(l)}`).join(" ");
+  if (k.band) add("polygon", { points: P(k.band.hi) + " " + P([...k.band.lo].reverse()), fill: "#3a4552", opacity: .7 });
+  for (const l of k.lines) add("polyline", { points: P(l.pts), fill: "none", stroke: l.c, "stroke-width": l.w, "stroke-dasharray": l.dash || "", "stroke-linejoin": "round" });
+  if (k.dot) { add("circle", { cx: x(k.dot[0]), cy: y(k.dot[1]), r: 4.5, fill: "#f0c860" }); add("text", { x: x(k.dot[0]) + 10, y: y(k.dot[1]) + 18, fill: "#ece7da", "font-size": 13, "font-weight": 600 }, k.dot[2]); }
+  if (k.end) { add("circle", { cx: x(k.end[0]), cy: y(k.end[1]), r: 5, fill: "none", stroke: "#f0c860", "stroke-width": 2 }); add("text", { x: x(k.end[0]) + 8, y: y(k.end[1]) - 8, fill: "#f0c860", "font-size": 13 }, k.end[2]); }
+  if (k.best) add("text", { x: x(k.best[0]) - 8, y: y(k.best[1]) - 8, fill: "#8fb8f5", "font-size": 13, "text-anchor": "end" }, k.best[2]);
+}
+</script>
+</body></html>

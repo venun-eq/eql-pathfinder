@@ -19,7 +19,7 @@ public class OverlayOffBetaTests
             Assert.NotNull(snap.Journey?.EtaHours);
             Assert.False(snap.OnRoute);
             var eta = OverlayRows.Eta(snap.Journey, snap.OnRoute);
-            Assert.Matches(@"^≈\d+\.\d h to 50$", eta);
+            Assert.Matches(@"^≈ \d+\.\d h to 50$", eta);
         }, []);
 
     [Fact]

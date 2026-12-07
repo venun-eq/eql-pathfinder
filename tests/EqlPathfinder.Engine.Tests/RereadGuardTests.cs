@@ -21,8 +21,8 @@ namespace EqlPathfinder.Engine.Tests;
 public class RereadGuardTests
 {
     // Raise the version and set its hash in the same commit, with the release note's `reread: true`.
-    private const int TrackerVersion = 27;
-    private const string TrackerHash = "703a8fa2dd4b0601";
+    private const int TrackerVersion = 32;
+    private const string TrackerHash = "4fad11e3b9dbde1f";
     private const int MeterVersion = 10;
     private const string MeterHash = "36f83c25986113f9";
 
@@ -170,6 +170,17 @@ public class RereadGuardTests
         ("12:21:00", "You have entered Dagnor's Cauldron."),
     ];
 
+    /// <summary>
+    /// A loadout seen at the cap, the race's reincarnation line alone (the game wrote none for its three classes: they were past 3/3), then a /who of
+    /// the same trio at level 1 (relevel-model): the classes are counted from the two /who's, so a change to that rule moves the hash.
+    /// </summary>
+    private static readonly (string, string)[] TheDropToOne =
+    [
+        ("10:00:00", "[50 SHD/SHM/WIZ] Standin (Human) ZONE: Befallen"),
+        ("12:00:00", "You have improved Race Reincarnation: Human 3 at a cost of 0 ability points."),
+        ("12:05:00", "[1 SHD/SHM/WIZ] Standin (Human) ZONE: Befallen"),
+    ];
+
     /// <summary>The reincarnation token's quest lines in a crawl's ending second (routes-you-can-shape): assigned, two updates, the token given.</summary>
     private static readonly (string, string)[] TokenQuest =
     [
@@ -217,6 +228,7 @@ public class RereadGuardTests
         foreach (var (hms, body) in TheCapsBar) e.ProcessLine($"[Wed Nov 18 {hms} 2026] {body}");
         e.Tracker.Apply(new LoadoutSwapped(new DateTime(2026, 11, 19, 12, 0, 0), 3));
         foreach (var (hms, body) in BurstOnASlot) e.ProcessLine($"[Thu Nov 19 {hms} 2026] {body}");
+        foreach (var (hms, body) in TheDropToOne) e.ProcessLine($"[Fri Nov 20 {hms} 2026] {body}");
         e.Flush();
         Assert.True(sink.Lines.Count(l => l.StartsWith("visit ")) >= 5, "the fixture's crawls weren't read");
         var state = JsonSerializer.SerializeToNode(e.State, Facts)!.AsObject();

@@ -186,6 +186,12 @@ public partial class MainWindow : Window
                 case "campaignOptions":
                     SendCampaignOptions(m.GetProperty("value").Deserialize<CampaignPlan>(PageJson.Options) ?? new CampaignPlan(), m.GetProperty("index").GetInt32());
                     return;
+                // Plan → Leveling's ▲ ▼, Back to Pathfinder's, Change… and its Save (docs/specs/trio-edits-page.md); the preview and Pick are answers of their own name.
+                case "levelingMove": _app.SetLevelingEdits("move", m.GetProperty("number").GetInt32(), m.GetProperty("up").GetBoolean(), [], RowTrio(m), EditN(m)); return;
+                case "levelingBack": _app.SetLevelingEdits("back", 0, false, [], null, EditN(m)); return;
+                case "levelingSave": _app.SetLevelingEdits("save", m.GetProperty("number").GetInt32(), false, Picked(m), RowTrio(m), EditN(m)); return;
+                case "levelingPreview" when RouteSwitch.On(_app.Settings.Beta): SendLeveling(m, "levelingPreview"); return;
+                case "levelingPick" when RouteSwitch.On(_app.Settings.Beta): SendLeveling(m, "levelingPick"); return;
                 case "comboPrice":
                     SendComboPrice(m.GetProperty("value").Deserialize<CampaignPlan>(PageJson.Options) ?? new CampaignPlan(),
                         m.GetProperty("combo").Deserialize<CampaignCombo>(PageJson.Options) ?? new CampaignCombo(),
@@ -250,7 +256,7 @@ public partial class MainWindow : Window
                     var action = m.GetProperty("value").GetString() ?? "";
                     Dispatcher.BeginInvoke(() => _app.RunAction(action));
                     return;
-                default: return;
+                default: AppSettings.LogUnhandled("message", type); return;
             }
             Refresh();
         }
@@ -309,6 +315,33 @@ public partial class MainWindow : Window
             Web.CoreWebView2?.PostWebMessageAsJson(json);
         }
         catch (Exception ex) { AppSettings.LogError("campaign options", ex); }
+    }
+
+    private static string? RowTrio(JsonElement m) => m.TryGetProperty("trio", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+
+    private static int EditN(JsonElement m) => m.TryGetProperty("n", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : 0;
+
+    private static List<string> Picked(JsonElement m) =>
+        m.TryGetProperty("picked", out var p) && p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : [];
+
+    /// <summary>
+    /// Change…'s preview (<c>levelingPreview</c>: the board with the picked trio, see <see cref="BoardPage.Preview"/>) and Pick (<c>levelingPick</c>: the trio it opens on, or null), each
+    /// carrying the page's <c>n</c> back so the page draws only its latest.
+    /// </summary>
+    private async void SendLeveling(JsonElement m, string kind)
+    {
+        var svc = _app.Service;
+        if (!_ready || svc == null || Web.CoreWebView2 == null) return;
+        int number = m.GetProperty("number").GetInt32();
+        int n = m.TryGetProperty("n", out var nn) && nn.ValueKind == JsonValueKind.Number ? nn.GetInt32() : 0;
+        var picked = Picked(m);   // read before the first await: the message is disposed when OnMessage returns
+        try
+        {
+            object? answer = kind == "levelingPick" ? new { trio = await svc.Query(s => s.LevelingPick(number)) } : await svc.Query(s => s.LevelingPreviewFor(number, picked));
+            var json = await Task.Run(() => JsonSerializer.Serialize(new { kind, n, number, answer }, PageJson.Options));
+            Web.CoreWebView2?.PostWebMessageAsJson(json);
+        }
+        catch (Exception ex) { AppSettings.LogError("leveling " + kind, ex); }
     }
 
     /// <summary>Your combos → the form's "What it does": the price of the combo as the form has it, answered with the <paramref name="n"/> it was asked with (the page draws only its latest).</summary>
@@ -563,7 +596,7 @@ public partial class MainWindow : Window
             // The settings are read here, on the UI thread, before the query.
             var settings = App.SettingsForPage(_app.Settings, overlaysLocked: _app.AllOverlaysLocked, arranging: _app.Arranging,
                 version: _app.AppVersion, pendingUpdate: _app.PendingUpdate, updatesEnabled: _app.UpdatesEnabled,
-                gameRunning: _app.GameRunning, onBetaBuild: _app.OnBetaBuild, campaignAnswered: _app.CampaignAnswered,
+                gameRunning: _app.GameRunning, onBetaBuild: _app.OnBetaBuild, campaignAnswered: _app.CampaignAnswered, levelingAnswered: _app.LevelingAnswered,
                 updateCheck: _app.UpdateCheck, whatsNew: _app.WhatsNewForPage());
             var campaign = PlannerSwitch.PlanFor(_app.Settings, svc.Logs.Key);
             // Built on the tracker thread: the engine state isn't safe to read from here. The engine builds it

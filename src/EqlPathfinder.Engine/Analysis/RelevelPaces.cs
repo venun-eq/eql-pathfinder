@@ -7,10 +7,34 @@ namespace EqlPathfinder.Engine.Analysis;
 /// <param name="Pace">×1.00 is your usual; null when it shares too little with the others.</param>
 /// <param name="Kind">"solo": levels per hour on solo crawls; "kills": kills per hour (its crawls were mostly grouped).</param>
 public sealed record TrioPace(string Trio, string TrioKey, double? Pace, string Kind, double SharedHours, double GroupedShare,
-    int Deaths, bool Done, double ActiveHours, int Rank, int Number);
+    int Deaths, bool Done, double ActiveHours, int Rank, int Number)
+{
+    /// <summary>The level it reached, for "3.2 h to 25" on a relevel set down below the cap.</summary>
+    public int Level { get; init; }
+    /// <summary>The relevel the trio on now is playing: the only line that says "leveling now" (History, the beta).</summary>
+    public bool Now { get; init; }
+    /// <summary>When the relevel's play began and ended: how History's rows find the line that holds it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime Start { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime End { get; init; }
+    /// <summary>The line's name on the beta, `WAR/DRU/BRD · HUM, BRD 1→25`: the trio and who climbed how far (<see cref="ClassHistoryPage.NameOf"/>). Null off it.</summary>
+    public string? Name { get; init; }
+}
 
 /// <summary>A stretch of a finished relevel that took longer than your usual hours for those levels.</summary>
-public sealed record RelevelDetour(string Name, double Hours, string Source);
+public sealed record RelevelDetour(string Name, double Hours, string Source)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TrioKey { get; init; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Number { get; init; }
+    /// <summary>What a line says after its trio's name: `3.2 levels/h there, against 2.0 usual for those levels`.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Rest { get; init; } = "";
+    /// <summary>The beta's whole line, the trio named as History names it (null off the beta, where <see cref="Source"/> is read).</summary>
+    public string? Line { get; init; }
+}
 
 public sealed record RelevelPaceResult(IReadOnlyList<TrioPace> Paces, IReadOnlyList<RelevelDetour> Detours);
 
@@ -21,7 +45,7 @@ public sealed record RelevelPaceResult(IReadOnlyList<TrioPace> Paces, IReadOnlyL
 /// </summary>
 public static class RelevelPaces
 {
-    private const double SoloBelow = 0.25, GroupedFrom = 0.5;
+    private const double SoloBelow = 0.25, GroupedFrom = PlayFacts.GroupedFrom;
     /// <summary>How much evidence the default (×1.00 pace) is worth, in hours of crawls.</summary>
     private const double PriorHours = 2;
 
@@ -75,7 +99,8 @@ public static class RelevelPaces
             // A little overlap says little: pull toward ×1.00 as if 2 more hours had run at your usual pace.
             if (pace is { } raw) pace = 1 + (raw - 1) * hours / (hours + PriorHours);
             paces.Add(new TrioPace(j.Trio, j.TrioKey, pace is { } pv ? Math.Round(pv, 2, MidpointRounding.AwayFromZero) : null, kind, Math.Round(hours, 2),
-                Math.Round(grouped, 2), j.Deaths, j.Done, j.ActiveHours, j.Rank, j.Number > 0 ? j.Number : numbers[ji]));
+                Math.Round(grouped, 2), j.Deaths, j.Done, j.ActiveHours, j.Rank, j.Number > 0 ? j.Number : numbers[ji])
+            { Level = j.Level, Start = j.Start, End = j.End });
         }
         return new RelevelPaceResult(paces, Detours(ordered, paces, crawlsOf, o));
     }
@@ -131,7 +156,8 @@ public static class RelevelPaces
                 double extra = leg.ActiveMinutes / 60 - usual;
                 if (extra < 0.25) continue;
                 detours.Add(new RelevelDetour($"{leg.Label} at {a}–{b}", Math.Round(extra, 1),
-                    $"{ordered[i].Trio}, relevel {paces[i].Number}: {leg.LevelsPerHour:0.0} Lv/h there, against {(b - a) / usual:0.0} usual for those levels"));
+                    $"{ordered[i].Trio}, relevel {paces[i].Number}: {leg.LevelsPerHour:0.0} Lv/h there, against {(b - a) / usual:0.0} usual for those levels")
+                { TrioKey = ordered[i].TrioKey, Number = paces[i].Number, Rest = $"{leg.LevelsPerHour:0.0} levels/h there, against {(b - a) / usual:0.0} usual for those levels" });
             }
         return detours.OrderByDescending(d => d.Hours).Take(3).ToList();
     }

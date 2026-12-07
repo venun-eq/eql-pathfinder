@@ -25,7 +25,7 @@ same place. Its engine is `Engine/Combat/`; it reads the same logs on its own an
   each mob from its own first swing.
 - **Same-named mobs:** the log has no mob ids, so "a zombie" ×3 fought together is one fight with 3 kills. A death
   followed within 6 seconds by a hit on the same name means more of them; lists count kills, not fights.
-- **Active time and kill time:** every fight keeps both. Active time is the stretches of fighting (actions within 10
+- **Fighting time and kill time:** every fight keeps both (the saved option value for fighting time is still `active`). Fighting time is the stretches of fighting (actions within 10
   seconds of each other); kill time is first swing to the death, with feigns, mezzes and waits included. The meter leads
   with the one you choose (Settings → Overlays → "DPS counts", or a click on the other clock's line under the bars) and
   shows the other there. Your usual is worked out on both.

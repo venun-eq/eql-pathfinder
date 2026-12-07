@@ -9,7 +9,7 @@ public sealed class TrackerOptions
     public double FragmentValue { get; set; } = Model.Potential.RecommendedFragmentValue;
     /// <summary>Re-entering the same instance within this window continues the visit, unless you were removed from it, camped, finished it or made a new instance (docs/specs/open-world-visits.md).</summary>
     public double ResumeMinutes { get; set; } = 30;
-    /// <summary>The difficulties you farm for motes (Settings → How you play): visits there are judged by T5-eq an hour, the rest as leveling.</summary>
+    /// <summary>The difficulties you farm for motes (Settings → How you play): visits there are judged by Major-eq an hour, the rest as leveling.</summary>
     public IReadOnlyCollection<int> FarmDifficulties { get; set; } = Analysis.VisitKinds.DefaultFarmed;
     /// <summary>
     /// Gaps longer than this (zone-in to first kill, between kills, last kill to end) count as idle beyond the threshold.
@@ -18,17 +18,15 @@ public sealed class TrackerOptions
     public double IdleThresholdSeconds { get; set; } = 180;
     /// <summary>No log lines for this long while inside an instance ends the visit (game closed, server restart).</summary>
     public double SilentLogMinutes { get; set; } = 30;
-    /// <summary>Hits closer together than this belong to one fight.</summary>
-    public double FightGapSeconds { get; set; } = 10;
     /// <summary>A gap since the previous instance longer than this is a break, not a reset.</summary>
     public double ResetCapMinutes { get; set; } = 30;
     /// <summary>best: your best farming zone since the 11-10 patch; usual: the median of all that farming; manual: FarmRateManual.</summary>
     public string FarmRateMode { get; set; } = "best";
     /// <summary>The rate you typed; also the fallback until the logs have three farming crawls since the patch.</summary>
     public double FarmRateManual { get; set; } = DefaultFarmRate;
-    /// <summary>The farm rate before you set one or farm enough (T5-eq/h). Pages call it the default when it's in use.</summary>
+    /// <summary>The farm rate before you set one or farm enough (Major-eq/h). Pages call it the default when it's in use.</summary>
     public const double DefaultFarmRate = 50;
-    /// <summary>What you optimize for: balanced (levels against motes), speed (levels/h), motes (T5-eq/h) or rare (above-T5 drops).</summary>
+    /// <summary>What you optimize for: balanced (levels against motes), speed (levels/h), motes (Major-eq/h) or rare (above Major drops).</summary>
     public string Goal { get; set; } = "balanced";
     /// <summary>Whether the beta's routes are on, and the choices saved for the tracked character: a mirror the App sets in the statement that saves them (never saved from here), so the overlay and the Next line read the route the page does.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -94,6 +92,15 @@ public sealed class Incarnation
     public int? Level { get; set; }
     public DateTime? ReachedCap { get; set; }
     public DateTime? LastActive { get; set; }
+    /// <summary>
+    /// Whether the log (or your count) pins <see cref="Rank"/>: false only where the log came late (<see cref="Roster.LogCameLate"/>), nothing was
+    /// entered, no line names the class and its count is below 3 (it could be at 3/3 already). Set wherever <see cref="Rank"/> is (<see cref="Roster.SetRank"/>).
+    /// </summary>
+    public bool Sure { get; set; } = true;
+    /// <summary>The times in <see cref="Seen"/> that were counted from two /who's, not read from a line: the game writes none past 3/3 (relevel-model, decision 6). They are not sent.</summary>
+    public List<DateTime> Unannounced { get; set; } = new();
+    /// <summary>Each time the log first saw it at the cap, one for each life (<see cref="ReachedCap"/> is cleared at the next reincarnation, so nothing else says who was capped help in an earlier relevel).</summary>
+    public List<DateTime> CapSeen { get; set; } = new();
 
     /// <summary>
     /// The reincarnations that make the bar at <paramref name="level"/> (the XP to go from it to the next) bigger: all of them below
@@ -111,6 +118,19 @@ public sealed class Incarnation
         return n;
     }
 }
+
+/// <summary>A /who (its trio, race and level) and the reincarnation lines read after it, until the next /who.</summary>
+public sealed class WhoPin
+{
+    public DateTime Time { get; set; }
+    public List<string> Classes { get; set; } = new();
+    public string? Race { get; set; }
+    public int Level { get; set; }
+    public List<PinLine> Lines { get; set; } = new();
+}
+
+/// <summary>A reincarnation line of a race or of a class (its abbreviation), at a time.</summary>
+public sealed record PinLine(DateTime Time, bool Race, string Name);
 
 /// <summary>A class reincarnation line, kept for the burst it may be part of.</summary>
 public sealed record BurstClass(DateTime Time, string Name);
@@ -131,25 +151,48 @@ public sealed class Roster
     public Incarnation Race(string name) =>
         Races.TryGetValue(name, out var i) ? i : Races[name] = new Incarnation { Name = name };
 
+    /// <summary>
+    /// Every class's and race's rank, the day its count was typed and whether it is sure, in a fixed order: what the service's saved answers
+    /// are keyed on, so an edit that keeps the total (WAR 2 / CLR 1 to WAR 1 / CLR 2) still moves them (docs/specs/cache-keys-follow-ranks.md).
+    /// </summary>
+    public string RanksKey
+    {
+        get
+        {
+            var b = new System.Text.StringBuilder();
+            void Add(char kind, Dictionary<string, Incarnation> d)
+            {
+                foreach (var (name, i) in d.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+                    b.Append(kind).Append(name.ToUpperInvariant()).Append(':').Append(i.Rank).Append(i.Sure ? "" : "?").Append('@').Append(i.EnteredAsOf?.Ticks).Append(',');
+            }
+            Add('c', Classes);
+            Add('r', Races);
+            return b.ToString();
+        }
+    }
+
     /// <summary>"class:WAR" or "race:Ogre": how entered counts are keyed.</summary>
     public static string Key(bool race, string name) => (race ? "race:" : "class:") + name;
 
     /// <summary>
-    /// The rank: what the log last stated outright when it's newer than your entry (or there's no entry); otherwise the
-    /// count you entered plus what the log saw after you entered it; without either, what the log saw.
+    /// The rank: what the log last stated outright when it's newer than your entry (or there's no entry), plus what the log counted after it;
+    /// otherwise the count you entered plus what the log saw after you entered it. Without an entry it is also never less than what the log
+    /// saw, nor than 3 plus the reincarnations counted from two /who's (the game wrote no line for those, so each was past 3/3 before).
     /// </summary>
     public static int Effective(Incarnation i, EnteredCount? entered)
     {
-        if (entered == null) return Math.Max(i.LoggedRank, i.Seen.Count);
-        if (i.LoggedAt is { } at && at > entered.AsOf) return i.LoggedRank;
+        int stated = i.LoggedRank > 0 && i.LoggedAt is { } at ? i.LoggedRank + i.Seen.Count(t => t > at) : i.LoggedRank;
+        if (entered == null) return Math.Max(Math.Max(i.Seen.Count, stated), i.Unannounced.Count > 0 ? 3 + i.Unannounced.Count : 0);
+        if (i.LoggedAt is { } line && line > entered.AsOf) return stated;
         return Math.Max(0, entered.Count) + i.Seen.Count(t => t > entered.AsOf);
     }
 
-    /// <summary>Sets one rank (<see cref="Effective"/>) and when the count behind it was typed.</summary>
-    public static void SetRank(Incarnation i, EnteredCount? entered)
+    /// <summary>Sets one rank (<see cref="Effective"/>), when the count behind it was typed, and whether it is <see cref="Incarnation.Sure"/>.</summary>
+    public static void SetRank(Incarnation i, EnteredCount? entered, bool logCameLate = false)
     {
         i.Rank = Effective(i, entered);
         i.EnteredAsOf = entered?.AsOf;
+        i.Sure = entered != null || i.Seen.Count > 0 || i.Rank >= 3 || !logCameLate;
     }
 
     /// <summary>The trio's count at a bar: its most-reincarnated class there (classes only, docs/pace.md).</summary>
@@ -162,6 +205,25 @@ public sealed class Roster
     /// </summary>
     public int TrioRank(IEnumerable<string>? classes, DateTime? since = null) => TrioRankAt(classes, 1, int.MaxValue, since);
 
+    /// <summary>
+    /// The log started after the character was already leveling: a member first seen above level 1, or a reincarnation line for one the log never saw at
+    /// the cap. Only then can a count below 3 be wrong (<see cref="Incarnation.Sure"/>), so a new character is never asked.
+    /// </summary>
+    public bool LogCameLate { get; set; }
+
+    /// <summary>
+    /// The count each answer to "Is it at 3/3?" says, as an entered count (the one writer): Yes is 3 (or the log's count when that is higher),
+    /// No is the log's count as it stands. Both are sure from <paramref name="asOf"/> on, and the log's reincarnations after it add as for any entry.
+    /// </summary>
+    public EnteredCount Answer(Incarnation i, bool atThree, DateTime asOf) => new(atThree ? Math.Max(3, i.Rank) : i.Rank, asOf);
+
+    /// <summary>Whether <see cref="TrioRank"/> is sure: reading each unsure class as 3 would not raise it. The "about" before the penalty is drawn from it.</summary>
+    public bool TrioRankSure(IEnumerable<string>? classes, DateTime? since = null)
+    {
+        var list = (classes ?? []).ToList();
+        return list.All(c => Classes.GetValueOrDefault(c) is not { Sure: false }) || TrioRank(list, since) >= 3;
+    }
+
     /// <summary>Sets every rank from the log and your entered counts. Safe to repeat.</summary>
     public void Apply(IReadOnlyDictionary<string, EnteredCount>? entered)
     {
@@ -171,8 +233,8 @@ public sealed class Roster
                 if (key.StartsWith("race:", StringComparison.OrdinalIgnoreCase)) Race(key[5..]);
                 else if (key.StartsWith("class:", StringComparison.OrdinalIgnoreCase)) Class(key[6..]);
             }
-        foreach (var (name, i) in Classes) SetRank(i, entered?.GetValueOrDefault(Key(false, name)));
-        foreach (var (name, i) in Races) SetRank(i, entered?.GetValueOrDefault(Key(true, name)));
+        foreach (var (name, i) in Classes) SetRank(i, entered?.GetValueOrDefault(Key(false, name)), LogCameLate);
+        foreach (var (name, i) in Races) SetRank(i, entered?.GetValueOrDefault(Key(true, name)), LogCameLate);
     }
 }
 
@@ -190,7 +252,7 @@ public sealed class EngineState
     /// "with a bonus", which the parser missed, and the bonus-XP events it marks). A
     /// checkpoint from an older version is rebuilt from the logs.
     /// </summary>
-    public const int CurrentVersion = 27;   // 27 = every stay in the open world is a visit, and leaving an instance and coming back follows one rule: the same name back within 30 minutes with no removal, camp, new instance or crawl done is the same visit (open-world-visits); 26 = every log the game moved aside is read once, oldest first (log-moved-aside); 25 = a charmed pet fighting a mob of its own name stays charmed (only a target noted since the charm began counts), and a /who of the slot on drops a held login swap its slot has no memory of (visit-after-complete); 24 = a jump in levels sets the slot's memory aside, and a swap row back to it brings it back (loadout-swap-relevel, #38-#40); 23 = three classes reincarnated in one burst name the loadout you are in (burst-names-loadout); 22 = a summoned pet is yours only until the next session, another pet, its death or a reincarnation (forget-old-pets); 21 = a visit keeps its kills' percent by level, the ding to the cap, and where each reward stood; a hand-in or reward at the cap is the bar, not levels (at-cap-levels); 20 = the reincarnation token's quest lines are kept (routes-you-can-shape); 19 = a swap seen at login counts once the game confirms it (login-swap); 18 = each reincarnation keeps the level it counts up to, for the XP penalty by level (kunark-cap); 17 = the level cap is read by the day of play, Kunark 55 from 12-08 (kunark-cap); 16 = a /who and the loadout state it fills (the slot on, each slot met), read from logs (current-loadout); 15 = a way back into a D0 instance goes through its open world, and 1-point hits are read (visit-boundaries); 14 = a kill at the cap is never an XP kill, and a kill's level is its XP line's (numbers-check-cap); 13 = XP lines at the cap are not levels (xp-at-cap); 12 = a kill is its slain line, not its XP line (kills-at-cap); 11 = a raid's boss kill is kept (judge-by-play); 10 = a crawl's levels belong to the loadout that played it (report #8)
+    public const int CurrentVersion = 32;   // 32 = a crawl's fighting seconds are the fight meter's count: a kill ends the stretch, the next of a name 6 s on is a new fight, a mob's first hit starts it, swings that missed count (history-fighting-time); 31 = a class at the cap with no place keeps what the log saw as a floor, and each bar remembers when its ding was (one-xp-model); 30 = every class keeps its own place in its level, and a trio's bar is its lowest; the cap's bar is each class's own from its own ding (per-character-xp); 29 = a reincarnation the game wrote no line for is counted from two /who's of the loadout (at the cap, then at 1), the roster keeps when each class was seen at the cap, which reincarnations were counted and whether the log came late, and a stated rank counts what the log saw after it (relevel-model); 28 = a loadout swap row stamped one swap early is read at the time the swap happened (swap-pair-misread); 27 = every stay in the open world is a visit, and leaving an instance and coming back follows one rule: the same name back within 30 minutes with no removal, camp, new instance or crawl done is the same visit (open-world-visits); 26 = every log the game moved aside is read once, oldest first (log-moved-aside); 25 = a charmed pet fighting a mob of its own name stays charmed (only a target noted since the charm began counts), and a /who of the slot on drops a held login swap its slot has no memory of (visit-after-complete); 24 = a jump in levels sets the slot's memory aside, and a swap row back to it brings it back (loadout-swap-relevel, #38-#40); 23 = three classes reincarnated in one burst name the loadout you are in (burst-names-loadout); 22 = a summoned pet is yours only until the next session, another pet, its death or a reincarnation (forget-old-pets); 21 = a visit keeps its kills' percent by level, the ding to the cap, and where each reward stood; a hand-in or reward at the cap is the bar, not levels (at-cap-levels); 20 = the reincarnation token's quest lines are kept (routes-you-can-shape); 19 = a swap seen at login counts once the game confirms it (login-swap); 18 = each reincarnation keeps the level it counts up to, for the XP penalty by level (kunark-cap); 17 = the level cap is read by the day of play, Kunark 55 from 12-08 (kunark-cap); 16 = a /who and the loadout state it fills (the slot on, each slot met), read from logs (current-loadout); 15 = a way back into a D0 instance goes through its open world, and 1-point hits are read (visit-boundaries); 14 = a kill at the cap is never an XP kill, and a kill's level is its XP line's (numbers-check-cap); 13 = XP lines at the cap are not levels (xp-at-cap); 12 = a kill is its slain line, not its XP line (kills-at-cap); 11 = a raid's boss kill is kept (judge-by-play); 10 = a crawl's levels belong to the loadout that played it (report #8)
     public int Version { get; set; } = CurrentVersion;
     public string Character { get; set; } = "";
     /// <summary>The first line in the logs: nothing before it can be known.</summary>
@@ -199,8 +261,32 @@ public sealed class EngineState
 
     // Level and reward sizing
     public int? Level { get; set; }
+    /// <summary>The one number of version 29 and before, kept so <see cref="SeedClassXp"/> can seed the trio on; the place in the level is <see cref="ClassXp"/>'s now.</summary>
     public bool LevelPositionKnown { get; set; }
+    /// <summary>As <see cref="LevelPositionKnown"/>.</summary>
     public double KillPercentInLevel { get; set; }
+    /// <summary>Each class's own place in its level, by abbreviation (per-character-xp). No entry: the log never saw the class.</summary>
+    public Dictionary<string, ClassXp> ClassXp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The segment being played (null before the first line of play).</summary>
+    public XpSegment? Segment { get; set; }
+    public int SegmentSeq { get; set; }
+    /// <summary>The trio a /who named in each segment, by segment id: what a visit with no /who of its own takes for the pages.</summary>
+    public Dictionary<int, string> SegmentTrios { get; set; } = new();
+    /// <summary>A class changed in a loadout (or was reincarnated unseen) and no /who has named the trio since: every swap that follows stays unknown.</summary>
+    public bool ClassesUnnamed { get; set; }
+
+    /// <summary>
+    /// A checkpoint of version 29 or before has one number for the whole character: the trio on now gets it as its classes' place, never sure, and every
+    /// other class waits for its next ding or /who (per-character-xp, decision 3). Used where the logs no longer hold the history to read again.
+    /// </summary>
+    public void SeedClassXp()
+    {
+        if (ClassXp.Count > 0 || Segment != null) return;
+        var trio = Classes?.Select(Model.ClassNames.Abbrev).ToList();
+        if (trio != null && Level is { } lv)
+            foreach (var c in trio) ClassXp[c] = new ClassXp { Level = lv, Percent = LevelPositionKnown ? KillPercentInLevel : null };
+        Segment = new XpSegment { Id = ++SegmentSeq, Known = trio != null ? "carried" : "unknown", Base = Tracking.ClassXp.CopyOf(ClassXp) };
+    }
     /// <summary>Rewards that landed in the open level: (visit id, reward id).</summary>
     public List<RewardRef> OpenLevelRewards { get; set; } = new();
     public RewardRef? LastReward { get; set; }
@@ -282,6 +368,11 @@ public sealed class EngineState
     public List<LoadoutStint> Stints { get; set; } = new();
     /// <summary>The class reincarnation lines of the last <see cref="Roster.Burst"/>, in line order: three different ones name the slot on (burst-names-loadout).</summary>
     public List<BurstClass> BurstClasses { get; set; } = new();
+    /// <summary>
+    /// The last /who, and the reincarnation lines read since it: what a reincarnation with no line (or a race's line alone) is counted from at the next /who
+    /// (<see cref="Tracker"/>, relevel-model decision 6). Dropped by any swap row: rows only ever refuse a count.
+    /// </summary>
+    public WhoPin? Pin { get; set; }
     /// <summary>The last /who seen, or the last burst that named the slot, so a swap read late (an app start reads the log before the files) can take it.</summary>
     public SlotMemory? LastWho { get; set; }
     public DateTime? LastWhoTime { get; set; }

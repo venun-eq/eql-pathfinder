@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A relevel is the trio that levels: your choices</title>
+<style>
+  body { margin: 0; background: #0f1318; color: #e7e9ec; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1320px; margin: 0 auto; padding: 28px 32px 90px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .intro { color: #aab1ba; max-width: 960px; }
+  section.choice { background: #171c23; border: 1px solid #262d36; border-radius: 12px; padding: 20px 22px; margin-top: 22px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .why { color: #aab1ba; margin: 0 0 12px; max-width: 1000px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+  label.opt { display: flex; flex-direction: column; border: 1px solid #2c343e; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  label.opt:has(input:checked) { border-color: #d9b46a; background: #2a2417; }
+  label.opt b { font-weight: 650; }
+  .pick { color: #d9b46a; font-size: 12.5px; margin-left: 6px; white-space: nowrap; }
+  .cost { color: #aab1ba; display: block; margin-top: 6px; font-size: 14px; }
+  .cmp { color: #8fb3e0; display: block; margin-top: 6px; font-size: 13.5px; }
+  .cmp::before { content: "Later, trio vs. sharers' trio: "; color: #8a929c; }
+  label.opt img { width: 100%; margin-top: 8px; border: 1px solid #262d36; border-radius: 8px; cursor: zoom-in; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 60px; margin-top: 12px; background: #0f1318; color: #e7e9ec; border: 1px solid #2c343e; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  ul.changes { color: #c9cfd6; margin: 6px 0 0; padding-left: 20px; } ul.changes li { margin-top: 4px; }
+  .bar { position: sticky; bottom: 0; background: #0f1318ee; border-top: 1px solid #262d36; padding: 12px 32px; display: flex; gap: 12px; align-items: center; justify-content: center; }
+  button { background: #d9b46a; color: #15120a; border: 0; border-radius: 8px; padding: 9px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+  button.plain { background: #232a33; color: #e7e9ec; }
+  #status { color: #aab1ba; }
+  pre#out { display: none; white-space: pre-wrap; background: #171c23; border: 1px solid #262d36; border-radius: 8px; padding: 12px; margin-top: 18px; }
+  .zoom { position: fixed; inset: 0; background: #000d; display: none; align-items: center; justify-content: center; cursor: zoom-out; z-index: 10; }
+  .zoom img { max-width: 96vw; max-height: 96vh; }
+  .lanewrap { overflow-x: auto; margin: 4px 0 10px; }
+  .lanes { display: grid; grid-template-columns: auto 1fr 1fr 1fr 2fr; gap: 4px; font-size: 13.5px; min-width: 600px; }
+  .lanes .h { color: #aab1ba; padding: 4px 6px; } .lanes .h b { display: block; color: #e7e9ec; }
+  .lanes .m { padding: 6px 8px; font-weight: 650; }
+  .lanes .c { border-radius: 6px; padding: 6px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .e1 { background: #c97b5a; color: #140d08; } .e2 { background: #6aa9d9; color: #071320; } .e3 { background: #9b7fd1; color: #0e0a18; } .e4 { background: #d9b46a; color: #15120a; }
+  .lanes .w { background: repeating-linear-gradient(135deg, #2c343e 0 6px, #1d232b 6px 12px); color: #c9cfd6; }
+  .lanes .o { color: #6b7480; border: 1px dashed #2c343e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>A relevel is the trio that levels: your choices</h1>
+  <p class="intro">Questions 1 to 4 are decided (your picks, still editable). Questions 5 to 7 are new, from your note on 1: every swap, case by case. Question 8 is your concept of each class 1&rarr;10 on its own. All of this sits on top of your 12-01 answers (every character in the trio counts; one concept, one name, one number; a partial relevel counts for the levels it covers; who earns XP stays the game's). My pick is preselected in each. The pictures are sketches with made-up numbers. Each option also says what it makes easy or hard for comparing your trio with other sharers' same trio later; that step changes what's sent and is designed on its own. Change a pick, add a note, then press Save. Click a picture to see it full size.</p>
+
+  <section class="choice" data-id="ends">
+    <h2>1. When a relevel ends, and how it resumes <span class="pick">Decided 12-01, still editable</span></h2>
+    <p class="why">Your two cases on every picture: WAR/DRU/BRD takes the BRD 1&rarr;25, then SHD/SHM/BRD takes it 25&rarr;50; and WAR/DRU/BRD set down for a week, other trios played, then picked up. "Ends" here means the ding to 50 of the last character leveling (rule 25: a reincarnation needs only the ding, and the bar after it is banked, with Home on Farming). If "max XP" meant a full bar at 50, say so in the note.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="ends" value="A-runs-to-cap" checked> <b>A. A relevel runs to the cap; each trio that carried it is a stretch</b><span class="pick">Your pick</span></span>
+        <span class="cost">One row per climb to 50, as Campaign plans it. A swap starts a stretch, and each stretch's levels/h and motes/h are its trio's. Picking a trio up again is simply more of the same relevel, because its character is still below 50. A trio carrying two climbs at once (a fresh SHM beside the BRD at 25) is drawn in both, counted once.</span>
+        <span class="cmp">easy. The stretch (trio, levels, hours, difficulty) is the unit to compare, and it's already there; a whole relevel mixes trios, so comparisons use stretches.</span>
+        <img src="q1-a.jpg" data-full="q1-a.png" alt="A: one row per climb, trio stretches on the strip"></label>
+      <label class="opt"><span><input type="radio" name="ends" value="B-swap-ends-linked"> <b>B. A relevel is one trio; a swap ends it, linked to the next</b></span>
+        <span class="cost">Every row is one trio, so every number on it is that trio's. The same three characters picked up again, with nobody reincarnated between, resume it. One climb can be two or three rows, and the count grows with each swap, so Campaign can't say "of 48" ahead of time.</span>
+        <span class="cmp">easiest to say ("your WAR/DRU/BRD relevels against theirs"), but "how long is a 1&rarr;50" has to stitch linked rows back together.</span>
+        <img src="q1-b.jpg" data-full="q1-b.png" alt="B: a row per trio, linked"></label>
+      <label class="opt"><span><input type="radio" name="ends" value="C-player-says"> <b>C. The player says, at the swap</b></span>
+        <span class="cost">Home asks "Same relevel, a new trio" or "A new relevel" when a leveling character turns up on another trio. History reads as you think of it, at the price of a question every swap; rule 19 reads play rather than asking.</span>
+        <span class="cmp">hard. Two players who answer differently have relevels of different shapes, so comparisons would ignore the answer and go back to stretches.</span>
+        <img src="q1-c.jpg" data-full="q1-c.png" alt="C: Home asks at the swap"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="numbering">
+    <h2>2. One number across Campaign, History and Home <span class="pick">Decided 12-01, still editable</span></h2>
+    <p class="why">0.10.60 numbers each relevel by Campaign's count of reincarnations ("relevel 13 of 48 in your campaign"), and Campaign itself still says "Run 13 of 48". Each picture shows today and after, and what someone who reads "relevel 13 of 48" today sees. This follows from 1: A goes with A, B with B.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="numbering" value="A-climbs" checked> <b>A. Number the climbs to 50, in Campaign's order</b><span class="pick">Your pick</span></span>
+        <span class="cost">Same numbers and the same "of 48" as today. Campaign's "Run" becomes "Relevel" everywhere. History's two rows that both said "relevel 11" (one per trio) become one row. The climb before your first reincarnation reads "first time to 50", unnumbered.</span>
+        <span class="cmp">no effect. The number stays on this PC; comparisons go by trio and levels.</span>
+        <img src="q2-a.jpg" data-full="q2-a.png" alt="A: numbers unchanged, Run becomes Relevel"></label>
+      <label class="opt"><span><input type="radio" name="numbering" value="B-every-trio"> <b>B. Number every trio that leveled</b></span>
+        <span class="cost">Numbers move once (relevel 13 becomes 15 for a player who swapped twice) and "of 48" becomes "36 to go", which can grow with play though the plan didn't. A one-time card on Home explains it.</span>
+        <span class="cmp">no effect either. A number means nothing across players.</span>
+        <img src="q2-b.jpg" data-full="q2-b.png" alt="B: numbers move, total becomes to go"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="race">
+    <h2>3. Typical and the race, by levels, with partial relevels in <span class="pick">Decided 12-01, still editable</span></h2>
+    <p class="why">A relevel that started at 25 (or 20, or 26) is raced and its levels count toward typical (your 12-01 answer 3, rule 18). Which past play is it held against? Example: relevel 15, SHD/SHM/BRD, the BRD 25&rarr;38 so far at D4.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="race" value="A-level-by-level" checked> <b>A. Level by level: every relevel counts for the levels it covered</b><span class="pick">Your pick</span></span>
+        <span class="cost">Typical at each stretch of levels and difficulty, from whole and partial relevels alike, so it fills fast; a relevel is raced from the level it started. The best line stays a real relevel played the same way, cut to the same levels. A typical 1&rarr;50 is a sum of levels, not one relevel anyone played.</span>
+        <span class="cmp">easy. The community's side is the same shape (trio, levels, difficulty), and sharers' partial relevels, most of the data, count too.</span>
+        <img src="q3-a.jpg" data-full="q3-a.png" alt="A: by levels, partials in"></label>
+      <label class="opt"><span><input type="radio" name="race" value="B-whole-spans"> <b>B. Whole spans: only relevels that covered the same levels</b></span>
+        <span class="cost">Every line is a real relevel you can click and remember. A partial counts only where it covered the whole span, so odd spans (26&rarr;41) race few or none: your answer 3 is met only in part.</span>
+        <span class="cmp">hard. Few sharers' relevels cover exactly the same span on the same trio.</span>
+        <img src="q3-b.jpg" data-full="q3-b.png" alt="B: whole spans only"></label>
+      <label class="opt"><span><input type="radio" name="race" value="C-same-trio-first"> <b>C. Same trio first, then any trio</b></span>
+        <span class="cost">"How does this trio do" first, from 3 of your relevels on it at these levels, then A below that. A 48-relevel campaign rarely repeats a trio, so most relevels fall back to A, with two verdicts to read.</span>
+        <span class="cmp">it is the later step, done on your own play first; thin until sharers' data joins.</span>
+        <img src="q3-c.jpg" data-full="q3-c.png" alt="C: same trio first"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="penalty">
+    <h2>4. The penalty rank from counted reincarnations, and asking for 3/3 <span class="pick">Decided 12-01, still editable</span></h2>
+    <p class="why">A reincarnation is counted from a drop to 1; ranks from 3/3 on aren't announced, so they come from the count. Where the log began after a class or race was played, it can't say whether it's at 3/3. How does the app get it?</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="penalty" value="A-count-and-ask-where-needed" checked> <b>A. Count from the log; ask one question where it can't see</b><span class="pick">Your pick</span></span>
+        <span class="cost">Nothing to set for a character the log has seen from the start. Where it can't, one yes/no on the card that shows the penalty ("Is it at 3/3?"), kept in Roster's counts. The penalty reads "+&asymp;" until it's answered (rule 2), and says where its count comes from (rule 1).</span>
+        <span class="cmp">easy. Your rank at each level is known, so the penalty can be adjusted at view time against sharers at other ranks (facts raw, adjusted when compared).</span>
+        <img src="q5-a.jpg" data-full="q5-a.png" alt="A: counted, one question inline"></label>
+      <label class="opt"><span><input type="radio" name="penalty" value="B-set-all-up-front"> <b>B. Set every rank once, up front; count forward</b></span>
+        <span class="cost">One sitting, then exact everywhere. But 32 rows and a total, most of which the log could have found (rule 6); a casual player skips it and gets wrong hours.</span>
+        <span class="cmp">easy once answered; a skipped answer leaves this player's adjusted numbers wrong beside everyone's.</span>
+        <img src="q5-b.jpg" data-full="q5-b.png" alt="B: a grid of ranks"></label>
+      <label class="opt"><span><input type="radio" name="penalty" value="C-log-only"> <b>C. The log alone: show what it proves</b></span>
+        <span class="cost">Nothing asked, nothing invented: "at least 2/3", "at least +55%". For anyone who played before logging, the penalty and every hour figured from it run low until they reincarnate again.</span>
+        <span class="cmp">hard. An undercounted rank makes this player look slow against sharers at the same rank.</span>
+        <img src="q5-c.jpg" data-full="q5-c.png" alt="C: at least"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="swap-1">
+    <h2>5. Reincarnated together, climbed apart: what is relevel 14?</h2>
+    <p class="why">From your note on 1: every swap, case by case (33 cases in the spec, "Swap cases"). The game drops the race and three classes to 1 together. Say HUM, BRD, CLR and ENC on Nov 28; CLR and ENC are set down at 1 while WAR 50 and DRU 50 carry the BRD and HUM, and they climb two weeks later with an SHD.</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="swap-1" value="A-the-four-to-the-cap" checked> <b>A. The four it reincarnated, until all four are at the cap</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">One row per number, Campaign's relevel (rule 17 already shows it leveling). Every stretch names its trio and who climbed. It stays "leveling" until the last of the four is at the cap, and its hours add stretches weeks apart.</span>
+        <img src="s1-a.png" alt="A: one row, open until all four are at the cap"></label>
+      <label class="opt"><span><input type="radio" name="swap-1" value="B-a-row-per-climb"> <b>B. A row for each climb, under the reincarnation's number</b></span>
+        <span class="cost">"BRD + HUM 1&rarr;50 &middot; relevel 14" is done when they reach 50; "CLR + ENC 1&rarr;50 &middot; relevel 14" is its own row. Closest to "the trio that goes from 1 &rarr; 50", but one number sits on two rows (what question 2 merged) and "how long was relevel 14" has two answers.</span>
+        <img src="s1-b.png" alt="B: a row per climb"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="swap-2">
+    <h2>6. Your case: the BRD in the trio while the SHM levels</h2>
+    <p class="why">WAR 50 and DRU 50 carry the BRD 1&rarr;25. SHM 10 (relevel 12) comes in for the DRU: the SHM earns alone 10&rarr;25, the BRD and the race wait, then all three climb 25&rarr;50. The same happens when a higher character comes in (CLR 30 with BRD 25: the CLR waits), with three climbers at different levels, and after a helper's reincarnation (the new race at 1 makes the BRD wait). What does the BRD's relevel show while it waits?</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="swap-2" value="A-it-waits" checked> <b>A. It waits: "helping relevel 12"</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">A grey stretch on relevel 14, not counted in its hours (they're relevel 12's). Home: "Relevel 12 &middot; WAR/BRD/SHM 14 / 50 &middot; BRD and HUM wait at 25 for relevel 14". From 25 the stretch is on both rows, counted once. Each stretch shows its own XP to level, since the trio's highest rank sets it.</span>
+        <img src="s2-a.png" alt="A: a grey wait, helping relevel 12"></label>
+      <label class="opt"><span><input type="radio" name="swap-2" value="B-set-down"> <b>B. It's set down, as when the trio is put away</b></span>
+        <span class="cost">One kind of gap. But Home lists "Parked: relevel 14 &middot; BRD 25 / 50" while the BRD is in the trio on screen, and the row can't tell "it waited" from "I didn't play it".</span>
+        <img src="s2-b.png" alt="B: a dashed gap, parked"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="swap-3">
+    <h2>7. Kunark: relevels finished at 50 that level on to 55</h2>
+    <p class="why">On 12-08 the cap is 55 for buyers. A relevel still climbing then ends at 55 (reincarnating needs 55); without Kunark it ends at 50. But WAR, DRU and BRD, each finished at 50 in a different relevel, now level 50&rarr;55 together. Where do those levels go? (The end stays the ding: the bar you filled at 50 before 12-08 is this climb's head start.)</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="swap-3" value="A-to-55-unnumbered" checked> <b>A. A climb of its own, "To 55", unnumbered</b><span class="pick">Designer's pick</span></span>
+        <span class="cost">What finished stays finished, like "first time to 50". The levels count toward typical at 51&ndash;55. A row without a number beside numbered ones.</span>
+        <img src="s3-a.png" alt="A: To 55, its own row"></label>
+      <label class="opt"><span><input type="radio" name="swap-3" value="B-reopen"> <b>B. Reopen the relevels it continues</b></span>
+        <span class="cost">A relevel is always "to the cap", but relevels 10, 12 and 14 go back to "Leveling" a week after Campaign called them done, and one stretch is drawn on three rows.</span>
+        <img src="s3-b.png" alt="B: three relevels reopened"></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="concept">
+    <h2>8. Your concept: each class 1&rarr;10 on its own, then the three together</h2>
+    <p class="why">WAR, DRU and BRD reincarnated to 1 with the race (HUM here); every other class at 50. WAR/CLR/ROG takes the WAR 1&rarr;10, ENC/DRU/MNK the DRU, SHD/WIZ/BRD the BRD, each at D4 in New Sebilis; then WAR/DRU/BRD takes all four 10&rarr;50. Under your picks it is one relevel, 14, made of four stretches. Hours are made up; columns aren't to scale.</p>
+    <div class="lanewrap"><div class="lanes">
+      <div></div>
+      <div class="h"><b>WAR/CLR/ROG</b>D4 New Seb &middot; 0.7 h</div>
+      <div class="h"><b>ENC/DRU/MNK</b>D4 New Seb &middot; 0.6 h</div>
+      <div class="h"><b>SHD/WIZ/BRD</b>D4 New Seb &middot; 0.6 h</div>
+      <div class="h"><b>WAR/DRU/BRD</b>22.2 h</div>
+      <div class="m">HUM</div><div class="c e1">1&rarr;10</div><div class="c w">waits at 10</div><div class="c w">waits at 10</div><div class="c e4">10&rarr;50</div>
+      <div class="m">WAR</div><div class="c e1">1&rarr;10</div><div class="c o">10, not in the trio</div><div class="c o">10, not in the trio</div><div class="c e4">10&rarr;50</div>
+      <div class="m">DRU</div><div class="c o">1, not in the trio</div><div class="c e2">1&rarr;10</div><div class="c o">10, not in the trio</div><div class="c e4">10&rarr;50</div>
+      <div class="m">BRD</div><div class="c o">1, not in the trio</div><div class="c o">1, not in the trio</div><div class="c e3">1&rarr;10</div><div class="c e4">10&rarr;50</div>
+    </div></div>
+    <ul class="changes">
+      <li><b>History:</b> one row, "Relevel 14 &middot; HUM/WAR/DRU/BRD &middot; 4 trios &middot; 24.1 h", with these four stretches on its strip.</li>
+      <li><b>Home, stretch by stretch:</b> "Relevel 14 &middot; WAR/CLR/ROG &middot; WAR and HUM 6 / 10"; then "&middot; ENC/DRU/MNK &middot; DRU 4 &middot; HUM waits at 10"; then the BRD the same way; then "Relevel 14 &middot; WAR/DRU/BRD &middot; 23 / 50 &middot; all four level together".</li>
+      <li><b>The race (HUM)</b> levels with the WAR in the first stretch, both at 1 (rule 30), then waits at 10 while the DRU and BRD catch up: a wait inside its own relevel, not "helping" another one.</li>
+      <li><b>Typical at levels 1&ndash;10, D4 New Sebilis:</b> three stretches, each its own trio with two capped helpers. At 10&ndash;50, one. Nothing counts twice.</li>
+      <li><b>XP to level</b> is each stretch's: CLR and ROG's ranks set the WAR's bar, ENC and MNK's the DRU's, and so on (rule: the penalty is the stretch's).</li>
+      <li><b>Later, the insight:</b> because each pass is a stretch with its own trio and hours, "one class at a time with two capped helpers, then together" can be held against "all three from 1 together", for you and then for sharers doing the same.</li>
+    </ul>
+    <p class="why" style="margin-top:14px">The one new question: how far along is relevel 14 during the three 1&rarr;10 passes, and where does its race line stand?</p>
+    <div class="opts">
+      <label class="opt"><span><input type="radio" name="concept" value="A-lowest-member-with-pips" checked> <b>A. Its lowest member, with each member beside it</b><span class="pick">Lead's pick</span></span>
+        <span class="cost">"Relevel 14 &middot; at 1 &middot; HUM 10 &middot; WAR 10 &middot; DRU 4 &middot; BRD 1". Its race line reaches 10 when the last of the four does, after 1.9 h, and is held against your best relevel at 10 the same way. Honest about the whole, and the members show the partial progress.</span>
+        <span class="cmp">easy. "Hours until all four are at 10" is one number to compare between ways of playing the same levels.</span></label>
+      <label class="opt"><span><input type="radio" name="concept" value="B-levels-earned"> <b>B. Levels earned across the four</b></span>
+        <span class="cost">"Relevel 14 &middot; 21 of 196 levels" (4 &times; 49). Moves with every ding, but the race against a relevel at "level 10" needs its own scale, and 196 is a number nobody plays by.</span>
+        <span class="cmp">harder. Sharers' relevels with a different number of climbers don't line up.</span></label>
+    </div>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+
+  <section class="choice" data-id="changes">
+    <h2>What shipped that changes under these picks</h2>
+    <p class="why">Nothing to pick here; a note if any of it should stay as it is.</p>
+    <ul class="changes">
+      <li><b>0.10.60's numbers:</b> stay. History's rows that share a number (one per trio played on one climb) become one row with its stretches; report #44's fixes (a parked relevel listed, Newest by number) come with it.</li>
+      <li><b>Campaign's runs:</b> the word goes. "Run 13 of 48" &rarr; "Relevel 13 of 48", "Runs 1&ndash;12 earn" &rarr; "Relevels 1&ndash;12 earn", and Home's "(run 14 in your campaign)" and "Up next &middot; run 13" (ranks unconfirmed) &rarr; "relevel". A planned relevel is a climb to 50 with its planned trio; a played one may show "2 trios".</li>
+      <li><b>Rule 30's last half:</b> "a relevel, a level, a penalty and a comparison follow the members that level, and the campaign groups members by the reincarnations made together" becomes "a relevel is the climb of its leveling characters to the cap, made of trio stretches; each number belongs to its stretch's trio; a reincarnation is an event in it".</li>
+      <li><b>Home's "Up next":</b> words unchanged. New: "Back on relevel 15 &middot; WAR/DRU/BRD 30 / 50 &middot; set down 7 days" when a parked climb is picked up, and parked relevels (rule 16) are climbs below 50 whose characters aren't on.</li>
+      <li><b>The penalty</b> on Home, Ask and Campaign: "+&asymp;" with its source until an unknown 3/3 is answered.</li>
+    </ul>
+    <textarea placeholder="Notes"></textarea>
+  </section>
+  <pre id="out"></pre>
+</main>
+<div class="bar"><button id="save">Save</button><button class="plain" id="copy">Copy as text</button><span id="status"></span></div>
+<div class="zoom" id="zoom"><img alt=""></div>
+<script>
+  const KEY = "eqlpf-relevel-model-choices";
+  const sections = [...document.querySelectorAll("section.choice")];
+  window.collectChoices = function () {
+    const o = {};
+    for (const s of sections) {
+      const r = s.querySelector("input:checked");
+      o[s.dataset.id] = { pick: r ? r.value : null, note: s.querySelector("textarea").value.trim() };
+    }
+    return o;
+  };
+  function restore() {
+    let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { return; }
+    if (!o) return;
+    for (const s of sections) {
+      const c = o[s.dataset.id]; if (!c) continue;
+      const r = c.pick && s.querySelector(`input[value="${c.pick}"]`); if (r) r.checked = true;
+      s.querySelector("textarea").value = c.note || "";
+    }
+    document.getElementById("status").textContent = "Your saved picks are back.";
+  }
+  function show(o) { const p = document.getElementById("out"); p.textContent = JSON.stringify(o, null, 2); p.style.display = "block"; }
+  function asText(o) {
+    return Object.entries(o).map(([id, c]) => `${id}: ${c.pick ?? "-"}${c.note ? `\n  note: ${c.note}` : ""}`).join("\n");
+  }
+  document.getElementById("save").onclick = async () => {
+    const o = window.collectChoices(), st = document.getElementById("status");
+    if (typeof window.saveChoices === "function") {
+      try { await window.saveChoices(o); st.textContent = "Saved."; } catch (e) { st.textContent = "Save failed: " + e; }
+    } else {
+      try { localStorage.setItem(KEY, JSON.stringify(o)); st.textContent = "Saved in this browser."; } catch { st.textContent = "Couldn't save here: use Copy as text."; }
+    }
+    show(o);
+  };
+  document.getElementById("copy").onclick = async () => {
+    const o = window.collectChoices(), t = asText(o); show(o);
+    try { await navigator.clipboard.writeText(t); document.getElementById("status").textContent = "Copied."; }
+    catch { document.getElementById("status").textContent = "Select the text below and copy it."; }
+  };
+  const z = document.getElementById("zoom");
+  document.querySelectorAll("label.opt img").forEach(i => i.addEventListener("click", e => {
+    e.preventDefault(); z.querySelector("img").src = i.dataset.full || i.src; z.style.display = "flex";
+  }));
+  z.onclick = () => z.style.display = "none";
+  document.addEventListener("keydown", e => { if (e.key === "Escape") z.style.display = "none"; });
+  restore();
+</script>
+</body>
+</html>

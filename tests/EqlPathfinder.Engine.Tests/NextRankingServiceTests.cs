@@ -22,7 +22,9 @@ public class NextRankingServiceTests
         var o = Assert.Single(next!.Options);
         Assert.Equal("Befallen D1", o.Label);
         Assert.True(o.Again);
-        Assert.Equal("0.960|0.000|52.08|3|", $"{o.LevelsPerHour:0.000}|{o.T5PerHour:0.000}|{o.Cost:0.00}|{o.Crawls}|{o.FromLevel}");
+        // All four crawls: the first step closes the last visit. 0.960|...|3 was the state before that step, which a query
+        // asked straight after Start could see or not by thread timing (it failed ship once, 11-29), and no overlay draws.
+        Assert.Equal("1.003|0.000|49.83|4|", $"{o.LevelsPerHour:0.000}|{o.T5PerHour:0.000}|{o.Cost:0.00}|{o.Crawls}|{o.FromLevel}");
     }
 
     /// <summary>Crawls long past (over 6 hours) leave no "last crawl", but the history still has places to offer: the card shows with options only.</summary>
@@ -63,8 +65,7 @@ public class NextRankingServiceTests
             using var store = new PathfinderStore(Path.Combine(dir, "t.db"));
             using var svc = new TrackerService(store, new CharacterLogs("Venun", "oggok", log, [log]), new TrackerOptions(), new FixedClock(now)) { ModeSetting = "Leveling" };
             await svc.ImportHistoryAsync();
-            svc.Start();
-            return (await svc.Query(s => s.BuildSnapshot())).Next;
+            return (await svc.StartAndFirstSnapshot()).Next;   // what the overlay draws first, the last visit closed
         }
         finally
         {
